@@ -63,11 +63,17 @@ this repository.
 
 The A2 foundation is locally verified on macOS with Eclipse Temurin JDK 17.0.20.1,
 Android SDK Platform 36, Build Tools 36.0.0, and platform-tools: `clean assembleDebug
-lintDebug` succeeds. No physical device was attached to ADB, so install/launch remains
-an A2 exit gate. CI is supplementary and does not replace clean-shell or
+lintDebug` succeeds. CI is supplementary and does not replace clean-shell or
 physical-device verification. Lint's policy-controlled target/version update notices are expected:
 the frozen API-36 baseline and portrait-only V1 support envelope must not be widened
 merely to silence an update check.
+
+Physical-device smoke evidence on 2026-09-01: the debug APK installed and cold-launched
+twice on an authorized Xiaomi `2201116SG` running Android 13/API 33 (1080×2400), with
+`MainActivity` focused after the second launch in 1.49 seconds. The A2 shell declares no
+camera, location, network, or other sensitive app permission. This is one mid-range
+device smoke check only; the API 26 and current-API device matrix plus clean Windows
+PowerShell clone are still required before A2 exit.
 
 ## References
 
