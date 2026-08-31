@@ -1,7 +1,9 @@
 # Dependency Inventory — A2
 
 This foundation intentionally has a small, pinned dependency set. Versions are owned
-by `gradle/libs.versions.toml`; dynamic versions are forbidden.
+by `gradle/libs.versions.toml`; dynamic versions are forbidden. The AndroidX versions
+are intentionally API-36-compatible; do not raise `compileSdk` or `targetSdk` merely to
+adopt a newer library without a reviewed platform decision.
 
 | Dependency group | Purpose | License family / review note |
 |---|---|---|
@@ -13,4 +15,3 @@ by `gradle/libs.versions.toml`; dynamic versions are forbidden.
 No networking, persistence, camera, location, analytics, crash reporting, token, or
 third-party DI dependency is present in A2. Additions require a concrete owner,
 license/security review, and a phase-authorized use case.
-

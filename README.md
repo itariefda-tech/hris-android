@@ -12,7 +12,7 @@ location, camera, notification, or production configuration.
 | Language / UI | Kotlin / Jetpack Compose / Material 3 |
 | Minimum SDK | API 26 (Android 8.0) |
 | Target / compile SDK | API 36 |
-| Build | Gradle Wrapper, AGP 9.3.0, JDK 17 |
+| Build | Gradle Wrapper, AGP 9.3.0, Kotlin Compose Compiler 2.3.21, JDK 17 |
 | Distribution | Personal publisher account; internal/closed testing only when separately approved |
 
 ## Prerequisites
@@ -61,11 +61,13 @@ this repository.
 
 ## Verification status
 
-The repository was created on 2026-08-31. The current authoring machine has no JDK or
-Android SDK command-line tools, so local Android compilation/install remains a
-documented A2 verification blocker. Run the commands above on a disposable developer
-machine before marking A2 complete. CI provides additional evidence but does not
-replace clean-shell and physical-device verification.
+The A2 foundation is locally verified on macOS with Eclipse Temurin JDK 17.0.20.1,
+Android SDK Platform 36, Build Tools 36.0.0, and platform-tools: `clean assembleDebug
+lintDebug` succeeds. No physical device was attached to ADB, so install/launch remains
+an A2 exit gate. CI is supplementary and does not replace clean-shell or
+physical-device verification. Lint's policy-controlled target/version update notices are expected:
+the frozen API-36 baseline and portrait-only V1 support envelope must not be widened
+merely to silence an update check.
 
 ## References
 
@@ -73,4 +75,3 @@ replace clean-shell and physical-device verification.
   `contracts/mobile/openapi-v1.yaml` and is not copied here until reviewed provenance
   and a checksum are recorded.
 - Android architecture and phase gates: `hris-saas/docs/05-MODULES/android-mobile-blueprint.md`.
-
