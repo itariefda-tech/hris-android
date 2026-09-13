@@ -3,65 +3,48 @@ package id.my.feira.app.hris.mobile
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import id.my.feira.app.hris.mobile.auth.AuthPresenter
+import id.my.feira.app.hris.mobile.auth.AuthRepository
+import id.my.feira.app.hris.mobile.auth.AuthRoot
+import id.my.feira.app.hris.mobile.auth.AuthState
+import id.my.feira.app.hris.mobile.auth.HttpMobileApi
+import id.my.feira.app.hris.mobile.auth.InstallationIdentityStore
+import id.my.feira.app.hris.mobile.auth.SecureBootstrapCache
+import id.my.feira.app.hris.mobile.auth.SecureSessionStore
 
 class MainActivity : ComponentActivity() {
+    private val state = mutableStateOf<AuthState>(AuthState.Loading)
+    private lateinit var presenter: AuthPresenter
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val repository = AuthRepository(
+            api = HttpMobileApi(BuildConfig.HRIS_BASE_URL),
+            installationIdentityStore = InstallationIdentityStore(this),
+            secureSessionStore = SecureSessionStore(this),
+            bootstrapCache = SecureBootstrapCache(this),
+        )
+        presenter = AuthPresenter(repository, publish = { next -> runOnUiThread { state.value = next } })
         setContent {
             HrisMobileTheme {
-                FoundationShell()
+                val current by state
+                AuthRoot(current, presenter::signIn, presenter::logout)
             }
         }
+        presenter.start(BuildConfig.HRIS_BASE_URL.startsWith("https://"))
+    }
+
+    override fun onDestroy() {
+        presenter.close()
+        super.onDestroy()
     }
 }
 
-@Composable
-private fun HrisMobileTheme(content: @Composable () -> Unit) {
+@androidx.compose.runtime.Composable
+private fun HrisMobileTheme(content: @androidx.compose.runtime.Composable () -> Unit) {
     MaterialTheme(content = content)
-}
-
-@Composable
-fun FoundationShell() {
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(text = "HRIS Mobile", style = MaterialTheme.typography.headlineMedium)
-            Text(
-                text = "Fondasi aplikasi siap untuk integrasi yang diotorisasi.",
-                modifier = Modifier.padding(top = 12.dp),
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                text = "Versi ${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}",
-                modifier = Modifier.padding(top = 24.dp),
-                style = MaterialTheme.typography.labelMedium,
-            )
-        }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun FoundationShellPreview() {
-    HrisMobileTheme {
-        FoundationShell()
-    }
 }
 

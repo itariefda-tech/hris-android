@@ -1,8 +1,9 @@
 # HRIS Mobile Android
 
-Native Android companion shell for HRIS SaaS. This is Phase A2 only: it renders a
-non-sensitive build shell and intentionally has no login, API call, Attendance flow,
-location, camera, notification, or production configuration.
+Native Android companion for HRIS SaaS. A3 provides an HTTPS-only Mobile API client,
+secure authentication/bootstrap foundation, and a non-sensitive sign-in shell. It has
+no Attendance flow, location, camera, notification, production URL, or production
+enablement.
 
 ## Baseline
 
@@ -41,7 +42,7 @@ Windows PowerShell:
 
 ```powershell
 ./gradlew.bat --version
-./gradlew.bat clean assembleDebug lintDebug
+./gradlew.bat testDebugUnitTest assembleDebug lintDebug
 ./scripts/check-debug-artifact.ps1
 ```
 
@@ -54,10 +55,17 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Environment boundary
 
-`hrisDebugBaseUrl` is an optional local Gradle property for a future A3 debug build.
-It defaults to empty, is never required for A2, and release builds always contain an
-empty value. Never use a production URL or a secret in a Gradle property committed to
-this repository.
+`hrisDebugBaseUrl` is an optional local debug property. It must be an HTTPS Mobile API
+base URL; the app deliberately refuses an empty or non-HTTPS URL. Release builds always
+contain an empty value. Never commit a URL, secret, or token in this repository.
+
+## A3 security boundary
+
+Access tokens live only in process memory. The rotating refresh token, device-session
+identifier, and bootstrap cache are encrypted using an Android Keystore AES-GCM key;
+they are not stored in DataStore, Room, backups, or logs. A rejected/revoked refresh
+clears the local credential and account cache. The server remains the authorization
+authority: bootstrap roles/capabilities are presentation state only.
 
 ## Verification status
 
@@ -68,12 +76,44 @@ physical-device verification. Lint's policy-controlled target/version update not
 the frozen API-36 baseline and portrait-only V1 support envelope must not be widened
 merely to silence an update check.
 
-Physical-device smoke evidence on 2026-09-01: the debug APK installed and cold-launched
-twice on an authorized Xiaomi `2201116SG` running Android 13/API 33 (1080×2400), with
-`MainActivity` focused after the second launch in 1.49 seconds. The A2 shell declares no
-camera, location, network, or other sensitive app permission. This is one mid-range
-device smoke check only; the API 26 and current-API device matrix plus clean Windows
-PowerShell clone are still required before A2 exit.
+Windows PowerShell verification on 2026-09-01 used Temurin JDK 17.0.17 and Android SDK
+Platform 36, Build Tools 36.0.0, and platform-tools. `clean assembleDebug lintDebug`
+passed in the normal checkout with 49 tasks (23 executed, 26 cached) and produced debug
+APK SHA-256 `13e5e685da48170a65a3b0c6376b389d51c0524eca60474c9a3f0abb1a2e1b46`. A fresh
+`origin/main` clone at `1108b08a2dbad64478eaf634f1e405e04fe82113` repeated the gate in
+22 seconds (22 executed, 26 cached, 1 up-to-date), generated HTML/SARIF lint reports,
+and reproduced the same APK checksum.
+
+Physical-device smoke evidence on 2026-09-01: that exact debug APK installed and
+cold-launched twice on an authorized Xiaomi `2201116SG` running Android 13/API 33
+(1080×2400), with `MainActivity` focused after 2.582 seconds and 2.223 seconds. UI
+automation confirmed the non-sensitive shell and `0.1.0-a2-debug` metadata. A3 adds only
+the normal `INTERNET` permission for its HTTPS client; it still declares no camera,
+location, or other sensitive permission. This is one
+mid-range device smoke check only; the API 26 and current-API device matrix is still
+required before A2 exit.
+
+A3 local verification on 2026-09-01: `testDebugUnitTest` passed 2/2 (concurrent
+refresh serialisation and revoked-refresh fail-closed cache clearing), `assembleDebug`
+and `lintDebug` passed. APK SHA-256
+`3d6e023f7dfa097f876093d4501ccf0603368aceac386df07a52d2055cfd7ddc` installed and
+cold-launched on the same Android 13/API 33 device. A live login/revocation UI test is
+deferred: the local client has no configured HTTPS endpoint and the backend remains
+`MOBILE_API_ENABLED=0`. The device was locked when the post-install UI hierarchy was
+captured, so this is launch/install evidence, not UI acceptance evidence.
+
+## A4 local sync scaffold
+
+A4 is started as a contained local scaffold. Room 2.8.4, KSP 2.3.6, and WorkManager
+2.11.2 provide a reviewable version-1 outbox schema, account-bound compare-and-set
+claims, lease recovery, bounded retry/backoff with jitter, terminal states, and unique
+work names derived from opaque server account references. The only accepted operation
+type is `synthetic.echo`. The worker currently recovers expired leases only; network
+submission, Attendance operations, and production enablement remain disabled.
+
+Local JVM verification now has 7 PASS / 0 FAIL / 0 SKIP across authentication refresh,
+revocation clearing, outbox state transitions, bounded backoff, and account-isolated
+work naming. Room's exported schema is under `app/schemas/`.
 
 ## References
 
