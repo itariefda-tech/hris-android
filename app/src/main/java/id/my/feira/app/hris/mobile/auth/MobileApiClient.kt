@@ -2,6 +2,13 @@ package id.my.feira.app.hris.mobile.auth
 
 import android.os.Build
 import id.my.feira.app.hris.mobile.BuildConfig
+import id.my.feira.app.hris.mobile.attendance.AttendancePolicy
+import id.my.feira.app.hris.mobile.attendance.AttendanceReceipt
+import id.my.feira.app.hris.mobile.attendance.AttendanceShift
+import id.my.feira.app.hris.mobile.attendance.AttendanceSite
+import id.my.feira.app.hris.mobile.attendance.AttendanceSubmitRequest
+import id.my.feira.app.hris.mobile.attendance.AttendanceTodayContext
+import id.my.feira.app.hris.mobile.attendance.DutyStatus
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
@@ -14,6 +21,12 @@ interface MobileApi {
     fun refresh(credential: MobileTokenPair): MobileResult<MobileTokenPair>
     fun logout(credential: MobileTokenPair): MobileResult<Unit>
     fun bootstrap(accessToken: String, deviceSessionId: String): MobileResult<BootstrapSnapshot>
+    fun getAttendanceToday(accessToken: String, deviceSessionId: String): MobileResult<AttendanceTodayContext> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
+    fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
+    fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
 }
 
 class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
@@ -56,6 +69,96 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             BootstrapSnapshotParser.fromJson(data.toString())?.let { MobileResult.Success(it) }
                 ?: MobileResult.Failure(MobileApiError("INVALID_BOOTSTRAP", "Respons bootstrap tidak valid.", false))
         }
+
+    override fun getAttendanceToday(accessToken: String, deviceSessionId: String): MobileResult<AttendanceTodayContext> =
+        request("GET", "/attendance/today", null, accessToken, deviceSessionId).flatMap { data ->
+            val dutyStr = data.optString("duty_status", "OFF_DUTY")
+            val duty = when (dutyStr.uppercase()) {
+                "ON_DUTY" -> DutyStatus.ON_DUTY
+                "SHIFT_CLOSED" -> DutyStatus.SHIFT_CLOSED
+                else -> DutyStatus.OFF_DUTY
+            }
+            val siteObj = data.optJSONObject("site")
+            val site = siteObj?.let {
+                AttendanceSite(
+                    id = it.optLong("id").takeIf { id -> id > 0 },
+                    name = it.optString("name", "Site"),
+                    lat = it.optDouble("lat").takeIf { !it.isNaN() },
+                    lng = it.optDouble("lng").takeIf { !it.isNaN() },
+                    radiusMeters = it.optDouble("radius_meters", 100.0),
+                )
+            }
+            val shiftObj = data.optJSONObject("shift")
+            val shift = shiftObj?.let {
+                AttendanceShift(
+                    name = it.optString("name", "Shift"),
+                    startTime = it.optString("start_time").takeIf { s -> s.isNotBlank() },
+                    endTime = it.optString("end_time").takeIf { s -> s.isNotBlank() },
+                )
+            }
+            val policyObj = data.optJSONObject("policy")
+            val policy = AttendancePolicy(
+                allowGps = policyObj?.optBoolean("allow_gps", true) ?: true,
+                allowQr = policyObj?.optBoolean("allow_qr", true) ?: true,
+                requireSelfie = policyObj?.optBoolean("require_selfie", false) ?: false,
+            )
+            val readinessObj = data.optJSONObject("readiness")
+            val isReady = readinessObj?.optBoolean("ready", false) ?: false
+            MobileResult.Success(
+                AttendanceTodayContext(
+                    date = data.optString("date"),
+                    dutyStatus = duty,
+                    checkinTime = data.optString("checkin_time").takeIf { it.isNotBlank() },
+                    checkoutTime = data.optString("checkout_time").takeIf { it.isNotBlank() },
+                    site = site,
+                    shift = shift,
+                    policy = policy,
+                    ready = isReady,
+                )
+            )
+        }
+
+    override fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> {
+        val payload = JSONObject().apply {
+            put("client_event_id", request.clientEventId)
+            put("method", request.method)
+            request.lat?.let { put("lat", it) }
+            request.lon?.let { put("lon", it) }
+            request.accuracy?.let { put("accuracy", it.toDouble()) }
+            request.selfieBase64?.let { put("selfie_base64", it) }
+            request.deviceTimestamp?.let { put("device_timestamp", it) }
+        }
+        return request("POST", "/attendance/checkin", payload, accessToken, deviceSessionId).flatMap(::parseAttendanceReceipt)
+    }
+
+    override fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> {
+        val payload = JSONObject().apply {
+            put("client_event_id", request.clientEventId)
+            put("method", request.method)
+            request.lat?.let { put("lat", it) }
+            request.lon?.let { put("lon", it) }
+            request.accuracy?.let { put("accuracy", it.toDouble()) }
+            request.selfieBase64?.let { put("selfie_base64", it) }
+            request.deviceTimestamp?.let { put("device_timestamp", it) }
+        }
+        return request("POST", "/attendance/checkout", payload, accessToken, deviceSessionId).flatMap(::parseAttendanceReceipt)
+    }
+
+    private fun parseAttendanceReceipt(data: JSONObject): MobileResult<AttendanceReceipt> =
+        MobileResult.Success(
+            AttendanceReceipt(
+                receiptId = data.optString("receipt_id"),
+                clientEventId = data.optString("client_event_id"),
+                serverEventId = data.optLong("server_event_id").takeIf { it > 0 },
+                action = data.optString("action"),
+                status = data.optString("status"),
+                occurredAt = data.optString("occurred_at"),
+                date = data.optString("date").takeIf { it.isNotBlank() },
+                time = data.optString("time").takeIf { it.isNotBlank() },
+                siteName = data.optString("site_name").takeIf { it.isNotBlank() },
+                message = data.optString("message", "Presensi berhasil dicatat."),
+            )
+        )
 
     private fun request(
         method: String,

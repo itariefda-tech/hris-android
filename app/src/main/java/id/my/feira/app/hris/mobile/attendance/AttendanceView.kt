@@ -1,0 +1,293 @@
+package id.my.feira.app.hris.mobile.attendance
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.io.ByteArrayOutputStream
+
+@Composable
+fun AttendanceScreen(
+    todayContext: AttendanceTodayContext?,
+    loading: Boolean,
+    errorMessage: String?,
+    latestReceipt: AttendanceReceipt?,
+    onRefresh: () -> Unit,
+    onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?) -> Unit,
+    onLogout: () -> Unit,
+) {
+    var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var currentLat by remember { mutableStateOf<Double?>(null) }
+    var currentLon by remember { mutableStateOf<Double?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview(),
+    ) { bitmap ->
+        if (bitmap != null) {
+            capturedBitmap = bitmap
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { permissions ->
+        // If granted, we could fetch location
+    }
+
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(16.dp)
+            .verticalScroll(scrollState),
+        verticalArrangement = Arrangement.Top,
+        horizontalAlignment = Alignment.Start,
+    ) {
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(
+                    text = "Presensi Karyawan",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = todayContext?.date ?: "Memuat...",
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            OutlinedButton(onClick = onLogout) {
+                Text("Keluar", fontSize = 12.sp)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        if (loading && todayContext == null) {
+            Box(modifier = Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            return
+        }
+
+        if (errorMessage != null) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            ) {
+                Text(
+                    text = errorMessage,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp),
+                    fontSize = 14.sp,
+                )
+            }
+        }
+
+        // Status Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = when (todayContext?.dutyStatus) {
+                    DutyStatus.ON_DUTY -> Color(0xFFE8F5E9)
+                    DutyStatus.SHIFT_CLOSED -> Color(0xFFE3F2FD)
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
+            ),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(text = "Status Kehadiran Hari Ini", fontSize = 13.sp, color = Color.Gray)
+                Spacer(modifier = Modifier.height(4.dp))
+                val statusText = when (todayContext?.dutyStatus) {
+                    DutyStatus.ON_DUTY -> "SEDANG DINAS (ON DUTY)"
+                    DutyStatus.SHIFT_CLOSED -> "SELESAI DINAS (CLOSED)"
+                    else -> "BELUM ABSEN (OFF DUTY)"
+                }
+                Text(
+                    text = statusText,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = when (todayContext?.dutyStatus) {
+                        DutyStatus.ON_DUTY -> Color(0xFF2E7D32)
+                        DutyStatus.SHIFT_CLOSED -> Color(0xFF1565C0)
+                        else -> Color(0xFFC62828)
+                    },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(text = "Masuk: ${todayContext?.checkinTime ?: "--:--"}", fontSize = 14.sp)
+                    Text(text = "Pulang: ${todayContext?.checkoutTime ?: "--:--"}", fontSize = 14.sp)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Site & Shift Info
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(text = "Penempatan & Jadwal", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(text = "Site: ${todayContext?.site?.name ?: "Belum ada site"}", fontSize = 14.sp)
+                Text(
+                    text = "Shift: ${todayContext?.shift?.name ?: "-"} (${todayContext?.shift?.startTime ?: "--"} - ${todayContext?.shift?.endTime ?: "--"})",
+                    fontSize = 14.sp,
+                )
+                if (todayContext?.site?.radiusMeters != null) {
+                    Text(text = "Radius Geofence: ${todayContext.site.radiusMeters.toInt()} meter", fontSize = 12.sp, color = Color.Gray)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Selfie Section
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = if (todayContext?.policy?.requireSelfie == true) "Foto Selfie (Wajib)" else "Foto Selfie (Opsional)",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    modifier = Modifier.align(Alignment.Start),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(140.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp))
+                        .background(Color.DarkGray.copy(alpha = 0.05f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (capturedBitmap != null) {
+                        Image(
+                            bitmap = capturedBitmap!!.asImageBitmap(),
+                            contentDescription = "Foto Selfie",
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text("Belum ada foto", fontSize = 12.sp, color = Color.Gray)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(onClick = { takePictureLauncher.launch(null) }) {
+                    Text(if (capturedBitmap == null) "Buka Kamera Selfie" else "Ambil Ulang Foto")
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Action Buttons
+        val canCheckin = todayContext?.dutyStatus == DutyStatus.OFF_DUTY
+        val canCheckout = todayContext?.dutyStatus == DutyStatus.ON_DUTY
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    isSubmitting = true
+                    val b64 = capturedBitmap?.toBase64()
+                    val latToSend = currentLat ?: todayContext?.site?.lat
+                    val lonToSend = currentLon ?: todayContext?.site?.lng
+                    onSubmitAttendance("checkin", latToSend, lonToSend, b64)
+                    isSubmitting = false
+                },
+                enabled = canCheckin && !isSubmitting,
+                modifier = Modifier.weight(1f).height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
+            ) {
+                Text("Absen Masuk", fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+                onClick = {
+                    isSubmitting = true
+                    val b64 = capturedBitmap?.toBase64()
+                    val latToSend = currentLat ?: todayContext?.site?.lat
+                    val lonToSend = currentLon ?: todayContext?.site?.lng
+                    onSubmitAttendance("checkout", latToSend, lonToSend, b64)
+                    isSubmitting = false
+                },
+                enabled = canCheckout && !isSubmitting,
+                modifier = Modifier.weight(1f).height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+            ) {
+                Text("Absen Pulang", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (latestReceipt != null) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F8E9)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Bukti Presensi (Receipt)", fontWeight = FontWeight.Bold, color = Color(0xFF33691E))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("ID Tanda Terima: ${latestReceipt.receiptId}", fontSize = 12.sp)
+                    Text("Aksi: ${latestReceipt.action.uppercase()}", fontSize = 12.sp)
+                    Text("Waktu Server: ${latestReceipt.occurredAt}", fontSize = 12.sp)
+                    Text("Pesan: ${latestReceipt.message}", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+private fun Bitmap.toBase64(): String {
+    val outputStream = ByteArrayOutputStream()
+    compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
+    val byteArray = outputStream.toByteArray()
+    return Base64.encodeToString(byteArray, Base64.NO_WRAP)
+}

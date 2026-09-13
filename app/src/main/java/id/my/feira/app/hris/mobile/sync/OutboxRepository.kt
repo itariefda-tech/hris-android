@@ -11,11 +11,11 @@ import java.util.UUID
 class OutboxRepository private constructor(private val database: OutboxDatabase) {
     private val dao = database.outboxDao()
 
-    fun saveLocally(accountScope: String, operationType: String, requestJson: String, nowEpochMs: Long): String {
+    fun saveLocally(accountScope: String, operationType: String, requestJson: String, nowEpochMs: Long, clientEventId: String? = null): String {
         require(accountScope.startsWith("usr_")) { "A server-issued account scope is required." }
-        require(operationType == SYNTHETIC_OPERATION) { "Only the A4 synthetic operation is allowed." }
+        require(operationType in ALLOWED_OPERATIONS) { "Unsupported operation type: $operationType" }
         require(requestJson.isNotBlank() && requestJson.length <= 65_536) { "Invalid request payload." }
-        val eventId = UUID.randomUUID().toString()
+        val eventId = clientEventId ?: UUID.randomUUID().toString()
         dao.insert(
             OutboxEventEntity(
                 clientEventId = eventId,
@@ -56,6 +56,9 @@ class OutboxRepository private constructor(private val database: OutboxDatabase)
 
     companion object {
         const val SYNTHETIC_OPERATION = "synthetic.echo"
+        const val ATTENDANCE_CHECKIN = "attendance.checkin"
+        const val ATTENDANCE_CHECKOUT = "attendance.checkout"
+        val ALLOWED_OPERATIONS = setOf(SYNTHETIC_OPERATION, ATTENDANCE_CHECKIN, ATTENDANCE_CHECKOUT)
         @Volatile private var instance: OutboxRepository? = null
 
         fun from(context: Context): OutboxRepository = instance ?: synchronized(this) {

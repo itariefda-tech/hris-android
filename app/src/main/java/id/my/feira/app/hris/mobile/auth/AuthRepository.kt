@@ -11,6 +11,8 @@ class AuthRepository(
 
     fun cachedBootstrap(): BootstrapSnapshot? = bootstrapCache.load()
 
+    fun activeSession(): MobileTokenPair? = inMemorySession
+
     fun resume(): MobileResult<BootstrapSnapshot> {
         val stored = secureSessionStore.load() ?: return MobileResult.Failure(sessionRequired())
         return serializedRefresh(observedAccessToken = "", fallback = stored).flatMap(::loadBootstrap)
