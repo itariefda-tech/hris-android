@@ -1,5 +1,7 @@
 package id.my.feira.app.hris.mobile.attendance
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -40,9 +42,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import java.io.ByteArrayOutputStream
 
 @Composable
@@ -59,12 +63,28 @@ fun AttendanceScreen(
     var currentLat by remember { mutableStateOf<Double?>(null) }
     var currentLon by remember { mutableStateOf<Double?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
+    var cameraError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
 
     val takePictureLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview(),
     ) { bitmap ->
         if (bitmap != null) {
             capturedBitmap = bitmap
+            cameraError = null
+        } else {
+            cameraError = "Kamera tidak menghasilkan foto. Coba lagi."
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            cameraError = null
+            takePictureLauncher.launch(null)
+        } else {
+            cameraError = "Izin kamera diperlukan untuk mengambil foto selfie."
         }
     }
 
@@ -220,7 +240,26 @@ fun AttendanceScreen(
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
-                Button(onClick = { takePictureLauncher.launch(null) }) {
+                if (cameraError != null) {
+                    Text(
+                        text = cameraError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                Button(onClick = {
+                    val hasCameraPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.CAMERA,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasCameraPermission) {
+                        cameraError = null
+                        takePictureLauncher.launch(null)
+                    } else {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                }) {
                     Text(if (capturedBitmap == null) "Buka Kamera Selfie" else "Ambil Ulang Foto")
                 }
             }
