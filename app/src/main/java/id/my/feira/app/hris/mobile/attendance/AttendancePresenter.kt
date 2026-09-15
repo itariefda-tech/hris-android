@@ -19,6 +19,7 @@ class AttendancePresenter(
     private val onStateChanged: (today: AttendanceTodayContext?, loading: Boolean, error: String?, receipt: AttendanceReceipt?) -> Unit,
 ) {
     private var currentContext: AttendanceTodayContext? = null
+    private var contextAccount: String? = null
     private var lastReceipt: AttendanceReceipt? = null
 
     fun loadToday() {
@@ -29,9 +30,11 @@ class AttendancePresenter(
                 onStateChanged(null, false, "Sesi login tidak ditemukan.", null)
                 return@launch
             }
+            if (contextAccount != account) { currentContext = null; lastReceipt = null; contextAccount = account }
             val result = withContext(Dispatchers.IO) {
                 authRepository.authorized(account) { session -> api.getAttendanceToday(session.accessToken, session.deviceSessionId) }
             }
+            if (authRepository.cachedBootstrap()?.accountReference != account) return@launch
             when (result) {
                 is MobileResult.Success -> {
                     currentContext = result.value
@@ -62,7 +65,7 @@ class AttendancePresenter(
         onStateChanged(currentContext, true, null, lastReceipt)
         scope.launch {
             val account = authRepository.cachedBootstrap()?.accountReference
-            if (account.isNullOrBlank() || currentContext == null) {
+            if (account.isNullOrBlank() || currentContext == null || contextAccount != account) {
                 onStateChanged(currentContext, false, "Buka jadwal saat online sebelum menyimpan presensi.", lastReceipt)
                 return@launch
             }

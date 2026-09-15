@@ -144,10 +144,12 @@ private fun RequestForm(tab: String, path: String, account: String, runtime: Mob
     val typeKey = if (tab == "Izin") "permission_type" else "regularization_type"
     val choices = if (tab == "Izin") linkedMapOf("izin" to "Izin", "annual" to "Cuti tahunan", "sakit" to "Sakit", "special" to "Cuti khusus", "unpaid" to "Tanpa upah")
         else linkedMapOf("missing_checkin" to "Lupa masuk", "missing_checkout" to "Lupa pulang", "update_checkin" to "Koreksi masuk", "update_checkout" to "Koreksi pulang")
-    fun edit(field: String, value: String) { form = JSONObject(form.toString()).put(field, value) }
-    LaunchedEffect(form.toString()) {
-        delay(150)
-        withContext(Dispatchers.IO) { runtime.features.save(account, key, form.toString()) }
+    fun edit(field: String, value: String) {
+        val updated = JSONObject(form.toString()).put(field, value)
+        try {
+            runtime.features.save(account, key, updated.toString())
+            form = updated
+        } catch (_: Exception) { message = "Draft belum tersimpan. Periksa ruang penyimpanan." }
     }
     val attachment = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -210,9 +212,10 @@ private fun RequestForm(tab: String, path: String, account: String, runtime: Mob
                 }
                 is MobileResult.Failure -> {
                     message = result.error.message
-                    if (!result.error.retryable && result.error.code !in setOf("SESSION_REQUIRED", "INVALID_RESPONSE")) {
+                    if (!result.error.retryable && result.error.code in setOf("VALIDATION_FAILED", "IDEMPOTENCY_CONFLICT", "FORBIDDEN")) {
                         uncertain = false
                         form = JSONObject(form.toString()).apply { remove("_attempted"); put("client_event_id", UUID.randomUUID().toString()) }
+                        withContext(Dispatchers.IO) { runtime.features.save(account, key, form.toString()) }
                     } else message += " Coba kirim lagi dengan ID yang sama; jangan buat pengajuan baru."
                 }
             }

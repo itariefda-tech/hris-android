@@ -149,3 +149,25 @@ passed 17/17 on disposable databases. Device/E2E acceptance remains pending.
   `contracts/mobile/openapi-v1.yaml` and is not copied here until reviewed provenance
   and a checksum are recorded.
 - Android architecture and phase gates: `hris-saas/docs/05-MODULES/android-mobile-blueprint.md`.
+
+## Accelerated A4/A6/A7 delivery (2026-09-15)
+
+This checkpoint supersedes the earlier capability-only/A4 scaffold descriptions.
+Attendance is encrypted before transactional enqueue, delivered by an account-bound
+WorkManager worker, and shown separately as pending/accepted/rejected in Antrean.
+The activity and worker share one serialized refresh gate. Terminal payloads retain
+only the server receipt/error. Private today context supports cached startup.
+
+Employee tabs include schedule, Leave, correction and sanitized notifications when
+server capabilities allow them. Drafts are encrypted and account-scoped; attachments
+are bounded to 2 MB. Online submissions preserve their UUID across uncertain replies.
+Server approval rules remain canonical.
+
+Offline acceptance is server-controlled: default age setting zero permits only a
+60-second delivery window. Changed business dates/expired captures require correction.
+Server receipt time remains authoritative; this is not multi-day offline timekeeping.
+QR must pass server signature/expiry/Site/action validation when delivered.
+
+The earlier checkpoint compiled; later changes were published without new tests/build
+at the user's request. Device acceptance for the changed delivery, QR and ESS flows
+remains pending. Source promotion does not deploy or enable the backend.

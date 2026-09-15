@@ -103,7 +103,7 @@ class SecureSessionStore(context: Context) : SessionCredentialStore {
             put("refresh_idle_expires_at", pair.refreshIdleExpiresAt)
             put("refresh_absolute_expires_at", pair.refreshAbsoluteExpiresAt)
         }.toString()
-        preferences.edit().putString("credential", cipher.encrypt(encoded)).apply()
+        check(preferences.edit().putString("credential", cipher.encrypt(encoded)).commit())
     }
 
     override fun load(): MobileTokenPair? {
