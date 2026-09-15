@@ -10,7 +10,7 @@ class AuthPresenter(
 ) {
     fun start(isConfigured: Boolean) {
         if (!isConfigured) {
-            publish(AuthState.ConfigRequired("URL debug HTTPS belum dikonfigurasi pada mesin ini."))
+            publish(AuthState.ConfigRequired("URL debug belum dikonfigurasi atau bukan http(s) valid untuk perangkat lokal."))
             return
         }
         val cached = repository.cachedBootstrap()

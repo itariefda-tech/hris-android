@@ -43,7 +43,14 @@ class AttendancePresenter(
         }
     }
 
-    fun submit(action: String, lat: Double?, lon: Double?, selfieBase64: String?) {
+    fun submit(
+        action: String,
+        lat: Double?,
+        lon: Double?,
+        selfieBase64: String?,
+        method: String? = null,
+        qrData: String? = null,
+    ) {
         onStateChanged(currentContext, true, null, lastReceipt)
         scope.launch {
             val session = authRepository.activeSession()
@@ -51,12 +58,18 @@ class AttendancePresenter(
                 onStateChanged(currentContext, false, "Sesi login tidak ditemukan.", lastReceipt)
                 return@launch
             }
+            val resolvedMethod = when {
+                method != null -> method
+                selfieBase64 != null -> "gps_selfie"
+                else -> "gps"
+            }
             val request = AttendanceSubmitRequest(
                 clientEventId = UUID.randomUUID().toString(),
-                method = if (selfieBase64 != null) "gps_selfie" else "gps",
+                method = resolvedMethod,
                 lat = lat,
                 lon = lon,
                 selfieBase64 = selfieBase64,
+                qrData = qrData,
             )
             val result = withContext(Dispatchers.IO) {
                 if (action.lowercase() == "checkin") {

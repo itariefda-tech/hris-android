@@ -120,26 +120,14 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
 
     override fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> {
         val payload = JSONObject().apply {
-            put("client_event_id", request.clientEventId)
-            put("method", request.method)
-            request.lat?.let { put("lat", it) }
-            request.lon?.let { put("lon", it) }
-            request.accuracy?.let { put("accuracy", it.toDouble()) }
-            request.selfieBase64?.let { put("selfie_base64", it) }
-            request.deviceTimestamp?.let { put("device_timestamp", it) }
+            request.asPayloadMap().forEach { (key, value) -> put(key, value) }
         }
         return request("POST", "/attendance/checkin", payload, accessToken, deviceSessionId).flatMap(::parseAttendanceReceipt)
     }
 
     override fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> {
         val payload = JSONObject().apply {
-            put("client_event_id", request.clientEventId)
-            put("method", request.method)
-            request.lat?.let { put("lat", it) }
-            request.lon?.let { put("lon", it) }
-            request.accuracy?.let { put("accuracy", it.toDouble()) }
-            request.selfieBase64?.let { put("selfie_base64", it) }
-            request.deviceTimestamp?.let { put("device_timestamp", it) }
+            request.asPayloadMap().forEach { (key, value) -> put(key, value) }
         }
         return request("POST", "/attendance/checkout", payload, accessToken, deviceSessionId).flatMap(::parseAttendanceReceipt)
     }
@@ -167,7 +155,9 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         accessToken: String?,
         sessionId: String?,
     ): MobileResult<JSONObject> = runCatching {
-        require(baseUrl.startsWith("https://")) { "HRIS debug URL harus HTTPS dan dikonfigurasi lokal." }
+        require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
+            "HRIS URL harus diawali http:// atau https://."
+        }
         val connection = (URL("$baseUrl/api/v1/mobile$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000

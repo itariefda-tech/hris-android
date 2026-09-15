@@ -57,7 +57,15 @@ class RefreshGateTest {
 
     private fun pair(access: String) = MobileTokenPair(access, "mr_placeholder", "", "", "", "ms_placeholder")
 
-    private fun snapshot() = BootstrapSnapshot("Test User", "usr_test", emptyList(), "SUPPORTED", "", "{}")
+    private fun snapshot() = BootstrapSnapshot(
+        displayName = "Test User",
+        accountReference = "usr_test",
+        roles = emptyList(),
+        compatibilityStatus = "SUPPORTED",
+        compatibilityMessage = "",
+        capabilities = emptyMap(),
+        rawJson = "{}",
+    )
 
     private class FakeInstallation : InstallationIdentity {
         override fun id() = "11111111-1111-1111-1111-111111111111"

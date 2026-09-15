@@ -1,9 +1,10 @@
 package id.my.feira.app.hris.mobile.attendance
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.google.zxing.integration.android.IntentIntegrator
 import java.io.ByteArrayOutputStream
 
 @Composable
@@ -56,14 +58,17 @@ fun AttendanceScreen(
     errorMessage: String?,
     latestReceipt: AttendanceReceipt?,
     onRefresh: () -> Unit,
-    onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?) -> Unit,
+    onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?, method: String, qrData: String?) -> Unit,
     onLogout: () -> Unit,
 ) {
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var currentLat by remember { mutableStateOf<Double?>(null) }
     var currentLon by remember { mutableStateOf<Double?>(null) }
+    var selectedMethod by remember { mutableStateOf("gps") }
+    var qrValue by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var qrError by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
 
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -92,6 +97,45 @@ fun AttendanceScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { permissions ->
         // If granted, we could fetch location
+    }
+
+    val qrScanLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data ?: return@rememberLauncherForActivityResult
+        val activity = context as? Activity
+        if (activity == null) {
+            qrError = "Scanner QR tidak dapat dijalankan pada konteks saat ini."
+            return@rememberLauncherForActivityResult
+        }
+        val scanResult = IntentIntegrator.parseActivityResult(result.resultCode, data)
+        if (scanResult == null) {
+            qrError = "Pemindaian QR dibatalkan."
+            return@rememberLauncherForActivityResult
+        }
+        val raw = scanResult.contents?.trim()
+        if (raw.isNullOrBlank()) {
+            qrError = "QR tidak terbaca. Coba pindai ulang."
+            return@rememberLauncherForActivityResult
+        }
+        qrValue = raw
+        qrError = null
+        selectedMethod = "qr"
+    }
+
+    fun launchQrScanner() {
+        val activity = context as? Activity ?: run {
+            qrError = "Scanner QR tidak tersedia pada perangkat ini."
+            return
+        }
+        val integrator = IntentIntegrator(activity).apply {
+            setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+            setPrompt("Pindai QR presensi")
+            setBeepEnabled(false)
+            setOrientationLocked(true)
+            setBarcodeImageEnabled(false)
+        }
+        qrScanLauncher.launch(integrator.createScanIntent())
     }
 
     val scrollState = rememberScrollState()
@@ -209,6 +253,49 @@ fun AttendanceScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        // Attendance Method Section
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(text = "Metode Presensi", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { selectedMethod = "gps" },
+                        enabled = todayContext?.policy?.allowGps != false,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedMethod == "gps") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (selectedMethod == "gps") MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    ) {
+                        Text("GPS")
+                    }
+                    Button(
+                        onClick = { if (todayContext?.policy?.allowQr == true) launchQrScanner() else qrError = "QR belum tersedia untuk struktur absen ini." },
+                        enabled = todayContext?.policy?.allowQr == true,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (selectedMethod == "qr") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (selectedMethod == "qr") MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    ) {
+                        Text("QR")
+                    }
+                }
+                if (selectedMethod == "qr") {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = qrValue ?: "Belum ada QR yang dipindai.",
+                        fontSize = 12.sp,
+                        color = if (qrValue != null) MaterialTheme.colorScheme.primary else Color.Gray,
+                    )
+                    if (qrError != null) {
+                        Text(text = qrError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
         // Selfie Section
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -278,10 +365,10 @@ fun AttendanceScreen(
                     val b64 = capturedBitmap?.toBase64()
                     val latToSend = currentLat ?: todayContext?.site?.lat
                     val lonToSend = currentLon ?: todayContext?.site?.lng
-                    onSubmitAttendance("checkin", latToSend, lonToSend, b64)
+                    onSubmitAttendance("checkin", latToSend, lonToSend, b64, selectedMethod, qrValue)
                     isSubmitting = false
                 },
-                enabled = canCheckin && !isSubmitting,
+                enabled = canCheckin && !isSubmitting && (selectedMethod != "qr" || !qrValue.isNullOrBlank()),
                 modifier = Modifier.weight(1f).height(48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
             ) {
@@ -294,10 +381,10 @@ fun AttendanceScreen(
                     val b64 = capturedBitmap?.toBase64()
                     val latToSend = currentLat ?: todayContext?.site?.lat
                     val lonToSend = currentLon ?: todayContext?.site?.lng
-                    onSubmitAttendance("checkout", latToSend, lonToSend, b64)
+                    onSubmitAttendance("checkout", latToSend, lonToSend, b64, selectedMethod, qrValue)
                     isSubmitting = false
                 },
-                enabled = canCheckout && !isSubmitting,
+                enabled = canCheckout && !isSubmitting && (selectedMethod != "qr" || !qrValue.isNullOrBlank()),
                 modifier = Modifier.weight(1f).height(48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
             ) {
