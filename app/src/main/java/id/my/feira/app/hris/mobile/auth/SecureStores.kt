@@ -88,7 +88,14 @@ class SecureFeatureStore(context: Context) {
     fun save(account: String, key: String, value: String) {
         check(preferences.edit().putString("$account:$key", cipher.encrypt(value)).commit())
     }
-    fun load(account: String, key: String): String? = preferences.getString("$account:$key", null)?.let(cipher::decrypt)
+    fun load(account: String, key: String): String? {
+        val storageKey = "$account:$key"
+        val encoded = preferences.getString(storageKey, null) ?: return null
+        return cipher.decrypt(encoded) ?: run {
+            preferences.edit().remove(storageKey).commit()
+            null
+        }
+    }
     fun remove(account: String, key: String) { preferences.edit().remove("$account:$key").commit() }
     fun clearAccount(account: String) {
         val prefix = "$account:"
@@ -144,9 +151,12 @@ class SecureBootstrapCache(context: Context) : BootstrapCache {
         preferences.edit().putString("snapshot", cipher.encrypt(snapshot.rawJson)).apply()
     }
 
-    override fun load(): BootstrapSnapshot? = preferences.getString("snapshot", null)
-        ?.let(cipher::decrypt)
-        ?.let(BootstrapSnapshotParser::fromJson)
+    override fun load(): BootstrapSnapshot? {
+        val encoded = preferences.getString("snapshot", null) ?: return null
+        val snapshot = cipher.decrypt(encoded)?.let(BootstrapSnapshotParser::fromJson)
+        if (snapshot == null) clear()
+        return snapshot
+    }
 
     override fun clear() { preferences.edit().clear().apply() }
 }

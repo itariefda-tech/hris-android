@@ -1,6 +1,7 @@
 package id.my.feira.app.hris.mobile
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val runtime = id.my.feira.app.hris.mobile.auth.MobileRuntime.from(applicationContext)
         val api = runtime.api
         val repository = runtime.auth
@@ -55,8 +57,10 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     state.value = next
                     if (next is AuthState.Ready) {
-                        attendancePresenter.loadToday()
-                        if (next.bootstrap.accountReference.startsWith("usr_")) {
+                        if (next.bootstrap.capabilities["attendance"]?.enabled == true) {
+                            attendancePresenter.loadToday()
+                        }
+                        if (next.bootstrap.capabilities["attendance"]?.enabled == true && next.bootstrap.accountReference.startsWith("usr_")) {
                             id.my.feira.app.hris.mobile.sync.OutboxWorkScheduler(applicationContext).enqueue(next.bootstrap.accountReference)
                         }
                     } else {
@@ -77,7 +81,8 @@ class MainActivity : ComponentActivity() {
 
                 if (current is AuthState.Ready) {
                     val snapshot = (current as AuthState.Ready).bootstrap
-                    androidx.compose.runtime.LaunchedEffect(snapshot.accountReference) {
+                    androidx.compose.runtime.LaunchedEffect(snapshot.accountReference, snapshot.capabilities["attendance"]?.enabled) {
+                        if (snapshot.capabilities["attendance"]?.enabled != true) return@LaunchedEffect
                         var lastSynced = ""
                         while (true) {
                             val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
