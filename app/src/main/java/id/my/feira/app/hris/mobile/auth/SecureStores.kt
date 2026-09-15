@@ -90,6 +90,12 @@ class SecureFeatureStore(context: Context) {
     }
     fun load(account: String, key: String): String? = preferences.getString("$account:$key", null)?.let(cipher::decrypt)
     fun remove(account: String, key: String) { preferences.edit().remove("$account:$key").commit() }
+    fun clearAccount(account: String) {
+        val prefix = "$account:"
+        val editor = preferences.edit()
+        preferences.all.keys.filter { it.startsWith(prefix) }.forEach(editor::remove)
+        check(editor.commit())
+    }
 }
 
 class SecureSessionStore(context: Context) : SessionCredentialStore {

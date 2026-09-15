@@ -32,13 +32,15 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
         if (snapshot.capabilities["leave"]?.enabled == true) add("Izin")
         if (snapshot.capabilities["regularizations"]?.enabled == true) add("Koreksi")
         if (snapshot.capabilities["notifications"]?.enabled == true) add("Notifikasi")
+        if (snapshot.capabilities["payslips"]?.enabled == true) add("Gaji")
     }
     var tab by remember { mutableStateOf("Presensi") }
     var data by remember { mutableStateOf(JSONObject()) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var cursor by remember { mutableStateOf<String?>(null) }
-    val path = when (tab) { "Izin" -> "/leave/requests"; "Koreksi" -> "/regularizations"; "Notifikasi" -> "/notifications"; else -> "/schedule" }
+    var payslipDetail by remember { mutableStateOf<JSONObject?>(null) }
+    val path = when (tab) { "Izin" -> "/leave/requests"; "Koreksi" -> "/regularizations"; "Notifikasi" -> "/notifications"; "Gaji" -> "/payroll/payslips"; else -> "/schedule" }
 
     fun refresh(more: Boolean = false) {
         if (busy) return
@@ -69,7 +71,7 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
     }
 
     LaunchedEffect(tab) {
-        data = JSONObject(); cursor = null; message = null
+        data = JSONObject(); cursor = null; message = null; payslipDetail = null
         if (tab !in setOf("Presensi", "Antrean")) {
             val cached = withContext(Dispatchers.IO) { runtime.features.load(account, "list:$tab") }
             data = cached?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
@@ -91,6 +93,20 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
                 }
                 Button(onClick = { refresh() }, enabled = !busy) { Text(if (busy) "Memuat..." else "Perbarui") }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (tab == "Gaji") Text("Data rahasia. Slip hanya ditampilkan di aplikasi dan tidak diunduh ke penyimpanan publik.")
+                payslipDetail?.let { slip ->
+                    Text("Slip ${slip.optString("period")}", style = MaterialTheme.typography.titleLarge)
+                    val amounts = slip.optJSONObject("amounts") ?: JSONObject()
+                    Text("Gaji pokok: ${rupiah(amounts.optDouble("base_salary"))}")
+                    Text("Bruto: ${rupiah(amounts.optDouble("gross_salary"))}")
+                    Text("Tunjangan: ${rupiah(amounts.optDouble("allowances"))}")
+                    Text("Potongan: ${rupiah(amounts.optDouble("deductions"))}")
+                    Text("Gaji bersih: ${rupiah(amounts.optDouble("net_salary"))}", style = MaterialTheme.typography.titleMedium)
+                    val attendanceSummary = slip.optJSONObject("attendance") ?: JSONObject()
+                    Text("Kehadiran ${attendanceSummary.optInt("attendance_days")}/${attendanceSummary.optInt("working_days")} hari • Izin ${attendanceSummary.optInt("leave_days")} • Terlambat ${attendanceSummary.optInt("late_days")} • Absen ${attendanceSummary.optInt("absent_days")}")
+                    TextButton(onClick = { payslipDetail = null }) { Text("Tutup detail") }
+                    HorizontalDivider()
+                }
                 val items = data.optJSONArray("items") ?: JSONArray()
                 if (items.length() == 0 && !busy) Text("Belum ada data.")
                 for (i in 0 until items.length()) {
@@ -111,6 +127,21 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
                                 }
                             }, enabled = !busy) { Text("Tandai dibaca") }
                         }
+                        "Gaji" -> Column {
+                            Text("Periode ${row.optString("period")}", style = MaterialTheme.typography.titleSmall)
+                            Text("Dipublikasikan ${row.optString("published_at")}")
+                            Text("Gaji bersih ${rupiah(row.optJSONObject("amounts")?.optDouble("net_salary") ?: 0.0)}")
+                            TextButton(onClick = {
+                                busy = true
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { runtime.auth.authorized(account) {
+                                        runtime.api.employeeRequest("GET", "/payroll/payslips/${row.optString("reference")}", null, it.accessToken, it.deviceSessionId)
+                                    } }
+                                    busy = false
+                                    if (result is MobileResult.Success) payslipDetail = result.value else message = (result as MobileResult.Failure).error.message
+                                }
+                            }, enabled = !busy) { Text("Lihat slip") }
+                        }
                         else -> Column {
                             Text("#${row.optLong("id")} • ${statusLabel(row.optString("status"))}", style = MaterialTheme.typography.titleSmall)
                             Text(if (tab == "Izin") "${row.optString("date_from")} – ${row.optString("date_to")}" else row.optString("work_date"))
@@ -128,6 +159,8 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
 private fun statusLabel(status: String): String = when (status.uppercase()) {
     "APPROVED" -> "Disetujui"; "REJECTED" -> "Ditolak"; "PENDING" -> "Menunggu persetujuan"; "DRAFT" -> "Draft"; "CANCELLED" -> "Dibatalkan"; else -> status
 }
+
+private fun rupiah(value: Double): String = "Rp " + java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID")).format(value)
 
 @Composable
 private fun RequestForm(tab: String, path: String, account: String, runtime: MobileRuntime, onSubmitted: () -> Unit) {
