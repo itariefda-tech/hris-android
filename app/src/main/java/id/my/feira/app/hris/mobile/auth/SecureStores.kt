@@ -136,14 +136,37 @@ class SecureBootstrapCache(context: Context) : BootstrapCache {
 object BootstrapSnapshotParser {
     fun fromJson(rawJson: String): BootstrapSnapshot? = runCatching {
         val json = JSONObject(rawJson)
-        val identity = json.getJSONObject("identity")
-        val roles = identity.optJSONArray("roles")
+        val identity = json.optJSONObject("identity") ?: JSONObject()
+        val rolesArray = identity.optJSONArray("roles")
+        val roles = buildList {
+            if (rolesArray != null) {
+                for (index in 0 until rolesArray.length()) {
+                    val role = rolesArray.getString(index).trim()
+                    if (role.isNotEmpty()) add(role)
+                }
+            }
+        }
+        val authorization = json.optJSONObject("authorization") ?: JSONObject()
+        val capabilitiesObject = authorization.optJSONObject("capabilities") ?: JSONObject()
+        val capabilities = linkedMapOf<String, CapabilityState>()
+        val capabilityIterator = capabilitiesObject.keys()
+        while (capabilityIterator.hasNext()) {
+            val key = capabilityIterator.next()
+            val node = capabilitiesObject.optJSONObject(key) ?: continue
+            val reason = node.optString("reason", "").takeIf { it.isNotBlank() }
+            capabilities[key] = CapabilityState(
+                enabled = node.optBoolean("enabled", false),
+                reason = reason,
+                version = node.optInt("version", 1),
+            )
+        }
         BootstrapSnapshot(
             displayName = identity.optString("display_name", "Pengguna HRIS"),
             accountReference = identity.optString("user_id", ""),
-            roles = buildList { for (index in 0 until (roles?.length() ?: 0)) add(roles!!.getString(index)) },
+            roles = roles,
             compatibilityStatus = json.optJSONObject("compatibility")?.optString("status", "UNKNOWN") ?: "UNKNOWN",
             compatibilityMessage = json.optJSONObject("compatibility")?.optString("message", "") ?: "",
+            capabilities = capabilities,
             rawJson = rawJson,
         )
     }.getOrNull()

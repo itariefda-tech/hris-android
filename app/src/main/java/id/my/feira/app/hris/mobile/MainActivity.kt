@@ -80,7 +80,9 @@ class MainActivity : ComponentActivity() {
                         errorMessage = error,
                         latestReceipt = receipt,
                         onRefresh = attendancePresenter::loadToday,
-                        onSubmitAttendance = attendancePresenter::submit,
+                        onSubmitAttendance = { action, lat, lon, selfie, method, qrData ->
+                            attendancePresenter.submit(action, lat, lon, selfie, method, qrData)
+                        },
                         onLogout = presenter::logout,
                     )
                 } else {
@@ -88,7 +90,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        presenter.start(BuildConfig.HRIS_BASE_URL.startsWith("https://"))
+        val hasUsableBaseUrl = BuildConfig.HRIS_BASE_URL.startsWith("http://") || BuildConfig.HRIS_BASE_URL.startsWith("https://")
+        presenter.start(hasUsableBaseUrl)
     }
 
     override fun onDestroy() {

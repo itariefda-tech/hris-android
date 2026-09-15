@@ -1,5 +1,7 @@
 package id.my.feira.app.hris.mobile.auth
 
+import org.json.JSONObject
+
 data class MobileTokenPair(
     val accessToken: String,
     val refreshToken: String,
@@ -9,12 +11,19 @@ data class MobileTokenPair(
     val deviceSessionId: String,
 )
 
+data class CapabilityState(
+    val enabled: Boolean,
+    val reason: String?,
+    val version: Int,
+)
+
 data class BootstrapSnapshot(
     val displayName: String,
     val accountReference: String,
     val roles: List<String>,
     val compatibilityStatus: String,
     val compatibilityMessage: String,
+    val capabilities: Map<String, CapabilityState>,
     val rawJson: String,
 )
 

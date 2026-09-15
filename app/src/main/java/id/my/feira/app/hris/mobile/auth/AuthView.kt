@@ -41,6 +41,14 @@ fun AuthRoot(state: AuthState, onLogin: (String, String) -> Unit, onLogout: () -
                 Text("Halo, ${state.bootstrap.displayName}", modifier = Modifier.padding(top = 24.dp))
                 Text("Peran: ${state.bootstrap.roles.joinToString().ifBlank { "Tidak tersedia" }}")
                 Text("Kompatibilitas: ${state.bootstrap.compatibilityStatus}")
+                val leaveState = state.bootstrap.capabilities["leave"]
+                val notificationsState = state.bootstrap.capabilities["notifications"]
+                if (leaveState != null) {
+                    Text("Izin: ${if (leaveState.enabled) "diizinkan" else "ditutup (${leaveState.reason ?: "tidak tersedia"})"}")
+                }
+                if (notificationsState != null) {
+                    Text("Notifikasi: ${if (notificationsState.enabled) "diizinkan" else "ditutup (${notificationsState.reason ?: "tidak tersedia"})"}")
+                }
                 if (state.stale) Text("Menampilkan cache aman; pembaruan sedang diperiksa.")
                 Button(onClick = onLogout, modifier = Modifier.padding(top = 24.dp)) { Text("Keluar") }
             }
