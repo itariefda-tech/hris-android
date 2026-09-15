@@ -89,8 +89,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     androidx.compose.runtime.key(snapshot.accountReference) {
-                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) {
-                    AttendanceScreen(
+                    if (snapshot.capabilities["supervisor_approvals"]?.enabled == true && snapshot.roles.contains("supervisor")) {
+                        id.my.feira.app.hris.mobile.supervisor.SupervisorWorkspace(snapshot, presenter::logout)
+                    } else {
+                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { AttendanceScreen(
                         todayContext = today,
                         loading = loading,
                         errorMessage = error,
@@ -100,7 +102,7 @@ class MainActivity : ComponentActivity() {
                             attendancePresenter.submit(action, lat, lon, selfie, method, qrData)
                         },
                         onLogout = presenter::logout,
-                    )
+                    ) }
                     }
                     }
                 } else {
