@@ -28,8 +28,8 @@ android {
         applicationId = "id.my.feira.app.hris.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.0-a3"
+        versionCode = 3
+        versionName = "1.0.0-a7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

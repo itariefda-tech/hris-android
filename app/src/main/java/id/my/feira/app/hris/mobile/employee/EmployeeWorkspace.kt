@@ -89,14 +89,14 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
                     HorizontalDivider()
                     Text("Riwayat pengajuan", style = MaterialTheme.typography.titleMedium)
                 }
-                Button(onClick = { refresh() }, enabled = !busy) { Text(if (busy) "Memuatâ€¦" else "Perbarui") }
+                Button(onClick = { refresh() }, enabled = !busy) { Text(if (busy) "Memuat..." else "Perbarui") }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 val items = data.optJSONArray("items") ?: JSONArray()
                 if (items.length() == 0 && !busy) Text("Belum ada data.")
                 for (i in 0 until items.length()) {
                     val row = items.getJSONObject(i)
                     when (tab) {
-                        "Jadwal" -> Text("${row.optString("date")} â€¢ ${row.optString("shift_name", "Belum ada shift")} â€¢ ${if (row.optBoolean("off_day")) "Libur" else if (row.optBoolean("ready")) "Siap" else "Belum siap"}")
+                        "Jadwal" -> Text("${row.optString("date")} • ${row.optString("shift_name", "Belum ada shift")} • ${if (row.optBoolean("off_day")) "Libur" else if (row.optBoolean("ready")) "Siap" else "Belum siap"}")
                         "Notifikasi" -> Column {
                             Text(row.optString("title"), style = MaterialTheme.typography.titleSmall)
                             Text(row.optString("message"))
@@ -112,8 +112,8 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
                             }, enabled = !busy) { Text("Tandai dibaca") }
                         }
                         else -> Column {
-                            Text("#${row.optLong("id")} â€¢ ${statusLabel(row.optString("status"))}", style = MaterialTheme.typography.titleSmall)
-                            Text(if (tab == "Izin") "${row.optString("date_from")} â€“ ${row.optString("date_to")}" else row.optString("work_date"))
+                            Text("#${row.optLong("id")} • ${statusLabel(row.optString("status"))}", style = MaterialTheme.typography.titleSmall)
+                            Text(if (tab == "Izin") "${row.optString("date_from")} – ${row.optString("date_to")}" else row.optString("work_date"))
                             Text(row.optString("reason"))
                         }
                     }
@@ -221,7 +221,7 @@ private fun RequestForm(tab: String, path: String, account: String, runtime: Mob
             }
             busy = false
         }
-    }) { Text(if (busy) "Mengirimâ€¦" else if (uncertain) "Periksa / kirim ulang" else "Kirim pengajuan") }
+    }) { Text(if (busy) "Mengirim..." else if (uncertain) "Periksa / kirim ulang" else "Kirim pengajuan") }
 }
 
 @Composable
@@ -245,8 +245,8 @@ private fun OutboxView(account: String, runtime: MobileRuntime) {
         Button(onClick = { OutboxWorkScheduler(context).enqueue(account) }) { Text("Coba sinkronkan") }
         if (rows.isEmpty()) Text("Tidak ada antrean.")
         rows.forEach { (row, message) ->
-            Text("${if (row.operationType.endsWith("checkin")) "Masuk" else "Pulang"} â€¢ ${when (row.state) {
-                OutboxState.SYNCED -> "Diterima server"; OutboxState.REJECTED -> "Ditolak"; OutboxState.CONFLICT -> "Konflik"; OutboxState.EXPIRED -> "Kedaluwarsa â€” ajukan koreksi"
+            Text("${if (row.operationType.endsWith("checkin")) "Masuk" else "Pulang"} • ${when (row.state) {
+                OutboxState.SYNCED -> "Diterima server"; OutboxState.REJECTED -> "Ditolak"; OutboxState.CONFLICT -> "Konflik"; OutboxState.EXPIRED -> "Kedaluwarsa — ajukan koreksi"
                 OutboxState.SYNCING -> "Mengirim"; else -> "Menunggu koneksi / kirim ulang"
             }}")
             if (message.isNotBlank()) Text(message)
