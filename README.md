@@ -115,6 +115,34 @@ Local JVM verification now has 7 PASS / 0 FAIL / 0 SKIP across authentication re
 revocation clearing, outbox state transitions, bounded backoff, and account-isolated
 work naming. Room's exported schema is under `app/schemas/`.
 
+## A7 capability checkpoint
+
+The resumed A7 slice parses server-returned Employee capabilities from bootstrap.
+Local JVM tests use `org.json:json` through `testImplementation` because the Android
+SDK JSON stubs do not execute on the JVM. The dependency is not packaged in the app.
+Malformed JSON returns no snapshot; absent capabilities do not enable features.
+
+This is not a completed Employee self-service flow. The backend still disables Leave
+and Notifications with `NOT_RELEASED_IN_A1`; their submission/feed adapters and the
+regularization flow are not implemented here. The current signed-in activity renders
+Attendance, so capability text in `AuthRoot` is not proof of an accessible ESS screen.
+Device acceptance and full A7 exit remain pending.
+
+Targeted regression:
+
+```powershell
+./gradlew.bat testDebugUnitTest --tests 'id.my.feira.app.hris.mobile.auth.BootstrapSnapshotParserTest' --tests 'id.my.feira.app.hris.mobile.auth.RefreshGateTest'
+```
+
+Full local gate: `./gradlew.bat clean testDebugUnitTest assembleDebug lintDebug`.
+
+Resumed verification on 2026-09-15: targeted parser/refresh tests passed 5/5; the
+full JVM suite passed 14/14 with no failures or skips; debug APK assembly passed.
+Lint initially failed on the SDK path's unescaped Windows drive separator in ignored
+`local.properties`. After correcting it, `lintDebug --rerun-tasks` passed without
+adding a baseline or suppression. The backend Mobile API/Attendance regression
+passed 17/17 on disposable databases. Device/E2E acceptance remains pending.
+
 ## References
 
 - HRIS Mobile API contract is owned by the backend repository at

@@ -17,6 +17,8 @@ import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 interface MobileApi {
+    fun employeeRequest(method: String, path: String, body: JSONObject?, accessToken: String, sessionId: String): MobileResult<JSONObject> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Fitur belum tersedia.", false))
     fun login(email: String, password: String, installationId: String): MobileResult<MobileTokenPair>
     fun refresh(credential: MobileTokenPair): MobileResult<MobileTokenPair>
     fun logout(credential: MobileTokenPair): MobileResult<Unit>
@@ -31,6 +33,8 @@ interface MobileApi {
 
 class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
     private val baseUrl = configuredBaseUrl.trim().removeSuffix("/")
+    override fun employeeRequest(method: String, path: String, body: JSONObject?, accessToken: String, sessionId: String): MobileResult<JSONObject> =
+        request(method, path, body, accessToken, sessionId)
 
     override fun login(email: String, password: String, installationId: String): MobileResult<MobileTokenPair> {
         val payload = JSONObject().apply {
@@ -99,7 +103,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             val policyObj = data.optJSONObject("policy")
             val policy = AttendancePolicy(
                 allowGps = policyObj?.optBoolean("allow_gps", true) ?: true,
-                allowQr = policyObj?.optBoolean("allow_qr", true) ?: true,
+                allowQr = policyObj?.optBoolean("allow_qr", false) ?: false,
                 requireSelfie = policyObj?.optBoolean("require_selfie", false) ?: false,
             )
             val readinessObj = data.optJSONObject("readiness")
@@ -189,7 +193,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         val envelope = runCatching { JSONObject(raw) }.getOrElse {
             return MobileResult.Failure(MobileApiError("INVALID_RESPONSE", "Respons HRIS tidak dapat diproses.", status >= 500))
         }
-        if (envelope.optBoolean("ok", false)) {
+        if (status in 200..299 && envelope.optBoolean("ok", false)) {
             return MobileResult.Success(envelope.optJSONObject("data") ?: JSONObject())
         }
         return MobileResult.Failure(

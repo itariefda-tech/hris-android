@@ -32,6 +32,17 @@ data class OutboxEventEntity(
 
 @Dao
 interface OutboxDao {
+    @Query("SELECT * FROM mobile_outbox_events WHERE accountScope=:accountScope ORDER BY createdAtEpochMs DESC LIMIT 30")
+    fun recent(accountScope: String): List<OutboxEventEntity>
+
+    @Query("SELECT COUNT(*) FROM mobile_outbox_events WHERE accountScope=:accountScope AND state IN ('LOCAL_SAVED','PENDING_SYNC','RETRYING','SYNCING')")
+    fun pendingCount(accountScope: String): Int
+
+    @Query("UPDATE mobile_outbox_events SET state='PENDING_SYNC' WHERE accountScope=:accountScope AND state='LOCAL_SAVED'")
+    fun recoverLocal(accountScope: String): Int
+
+    @Query("UPDATE mobile_outbox_events SET requestJson=:encoded WHERE clientEventId=:eventId AND accountScope=:accountScope")
+    fun updatePayload(eventId: String, accountScope: String, encoded: String): Int
     @Insert(onConflict = OnConflictStrategy.ABORT)
     fun insert(event: OutboxEventEntity)
 

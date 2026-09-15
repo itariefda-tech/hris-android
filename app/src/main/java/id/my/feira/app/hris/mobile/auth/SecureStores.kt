@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import org.json.JSONException
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
@@ -41,7 +42,7 @@ class InstallationIdentityStore(context: Context) : InstallationIdentity {
         ?: UUID.randomUUID().toString().also { value -> preferences.edit().putString("installation_id", value).apply() }
 }
 
-private class KeystoreCipher {
+internal class KeystoreCipher {
     private fun key(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE_NAME).apply { load(null) }
         val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
@@ -78,6 +79,17 @@ private class KeystoreCipher {
         }
         String(cipher.doFinal(Base64.decode(segments[1], Base64.NO_WRAP)), StandardCharsets.UTF_8)
     }.getOrNull()
+}
+
+/** Account-scoped private feature data; the same encrypted boundary as bootstrap. */
+class SecureFeatureStore(context: Context) {
+    private val preferences = context.getSharedPreferences("hris_mobile_features", Context.MODE_PRIVATE)
+    private val cipher = KeystoreCipher()
+    fun save(account: String, key: String, value: String) {
+        check(preferences.edit().putString("$account:$key", cipher.encrypt(value)).commit())
+    }
+    fun load(account: String, key: String): String? = preferences.getString("$account:$key", null)?.let(cipher::decrypt)
+    fun remove(account: String, key: String) { preferences.edit().remove("$account:$key").commit() }
 }
 
 class SecureSessionStore(context: Context) : SessionCredentialStore {
@@ -134,7 +146,7 @@ class SecureBootstrapCache(context: Context) : BootstrapCache {
 }
 
 object BootstrapSnapshotParser {
-    fun fromJson(rawJson: String): BootstrapSnapshot? = runCatching {
+    fun fromJson(rawJson: String): BootstrapSnapshot? = try {
         val json = JSONObject(rawJson)
         val identity = json.optJSONObject("identity") ?: JSONObject()
         val rolesArray = identity.optJSONArray("roles")
@@ -169,5 +181,7 @@ object BootstrapSnapshotParser {
             capabilities = capabilities,
             rawJson = rawJson,
         )
-    }.getOrNull()
+    } catch (_: JSONException) {
+        null
+    }
 }

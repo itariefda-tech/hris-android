@@ -13,18 +13,18 @@ class AuthRepository(
 
     fun activeSession(): MobileTokenPair? = inMemorySession
 
-    fun resume(): MobileResult<BootstrapSnapshot> {
+    @Synchronized fun resume(): MobileResult<BootstrapSnapshot> {
         val stored = secureSessionStore.load() ?: return MobileResult.Failure(sessionRequired())
         return serializedRefresh(observedAccessToken = "", fallback = stored).flatMap(::loadBootstrap)
     }
 
-    fun signIn(email: String, password: String): MobileResult<BootstrapSnapshot> =
+    @Synchronized fun signIn(email: String, password: String): MobileResult<BootstrapSnapshot> =
         api.login(email, password, installationIdentityStore.id()).flatMap { pair ->
             persist(pair)
             loadBootstrap(pair)
         }
 
-    fun logout(): MobileResult<Unit> {
+    @Synchronized fun logout(): MobileResult<Unit> {
         val session = inMemorySession ?: secureSessionStore.load()
         val result = session?.let(api::logout) ?: MobileResult.Success(Unit)
         // Local credential material is always removed, including a network failure.
@@ -35,6 +35,22 @@ class AuthRepository(
     fun withRefreshedSession(observedAccessToken: String): MobileResult<MobileTokenPair> {
         val active = inMemorySession ?: return MobileResult.Failure(sessionRequired())
         return serializedRefresh(observedAccessToken, active)
+    }
+
+    /** Serialize foreground/background auth and hold the account boundary through each call. */
+    @Synchronized fun <T> authorized(account: String, call: (MobileTokenPair) -> MobileResult<T>): MobileResult<T> {
+        if (cachedBootstrap()?.accountReference != account) return MobileResult.Failure(sessionRequired())
+        if (inMemorySession == null) {
+            val resumed = resume()
+            if (resumed is MobileResult.Failure) return resumed
+        }
+        if (cachedBootstrap()?.accountReference != account) return MobileResult.Failure(sessionRequired())
+        val session = inMemorySession ?: return MobileResult.Failure(sessionRequired())
+        val first = call(session)
+        if (first is MobileResult.Failure && first.error.code in setOf("INVALID_ACCESS_TOKEN", "AUTHENTICATION_REQUIRED")) {
+            return serializedRefresh(session.accessToken, session).flatMap { call(it) }
+        }
+        return first
     }
 
     private fun refresh(credential: MobileTokenPair): MobileResult<MobileTokenPair> = api.refresh(credential).also { result ->

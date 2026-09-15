@@ -31,17 +31,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val sessionStore = SecureSessionStore(this)
-        val api = HttpMobileApi(BuildConfig.HRIS_BASE_URL)
-        val repository = AuthRepository(
-            api = api,
-            installationIdentityStore = InstallationIdentityStore(this),
-            secureSessionStore = sessionStore,
-            bootstrapCache = SecureBootstrapCache(this),
-        )
+        val runtime = id.my.feira.app.hris.mobile.auth.MobileRuntime.from(applicationContext)
+        val api = runtime.api
+        val repository = runtime.auth
 
         attendancePresenter = AttendancePresenter(
             api = api,
+            context = applicationContext,
             authRepository = repository,
             onStateChanged = { today, loading, error, receipt ->
                 runOnUiThread {
@@ -60,6 +56,12 @@ class MainActivity : ComponentActivity() {
                     state.value = next
                     if (next is AuthState.Ready) {
                         attendancePresenter.loadToday()
+                        if (next.bootstrap.accountReference.startsWith("usr_")) {
+                            id.my.feira.app.hris.mobile.sync.OutboxWorkScheduler(applicationContext).enqueue(next.bootstrap.accountReference)
+                        }
+                    } else {
+                        attendanceToday.value = null
+                        attendanceReceipt.value = null
                     }
                 }
             },
@@ -74,6 +76,20 @@ class MainActivity : ComponentActivity() {
                 val receipt by attendanceReceipt
 
                 if (current is AuthState.Ready) {
+                    val snapshot = (current as AuthState.Ready).bootstrap
+                    androidx.compose.runtime.LaunchedEffect(snapshot.accountReference) {
+                        var lastSynced = ""
+                        while (true) {
+                            val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                id.my.feira.app.hris.mobile.sync.OutboxRepository.from(applicationContext).recent(snapshot.accountReference)
+                                    .filter { it.state == id.my.feira.app.hris.mobile.sync.OutboxState.SYNCED }.joinToString { it.clientEventId }
+                            }
+                            if (next != lastSynced) { lastSynced = next; attendancePresenter.loadToday() }
+                            kotlinx.coroutines.delay(3000)
+                        }
+                    }
+                    androidx.compose.runtime.key(snapshot.accountReference) {
+                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) {
                     AttendanceScreen(
                         todayContext = today,
                         loading = loading,
@@ -85,6 +101,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onLogout = presenter::logout,
                     )
+                    }
+                    }
                 } else {
                     AuthRoot(current, presenter::signIn, presenter::logout)
                 }

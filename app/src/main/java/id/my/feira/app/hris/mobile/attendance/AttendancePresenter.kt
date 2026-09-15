@@ -13,6 +13,7 @@ import java.util.UUID
 
 class AttendancePresenter(
     private val api: MobileApi,
+    private val context: android.content.Context,
     private val authRepository: AuthRepository,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     private val onStateChanged: (today: AttendanceTodayContext?, loading: Boolean, error: String?, receipt: AttendanceReceipt?) -> Unit,
@@ -23,20 +24,27 @@ class AttendancePresenter(
     fun loadToday() {
         onStateChanged(currentContext, true, null, lastReceipt)
         scope.launch {
-            val session = authRepository.activeSession()
-            if (session == null) {
+            val account = authRepository.cachedBootstrap()?.accountReference
+            if (account.isNullOrBlank()) {
                 onStateChanged(null, false, "Sesi login tidak ditemukan.", null)
                 return@launch
             }
             val result = withContext(Dispatchers.IO) {
-                api.getAttendanceToday(session.accessToken, session.deviceSessionId)
+                authRepository.authorized(account) { session -> api.getAttendanceToday(session.accessToken, session.deviceSessionId) }
             }
             when (result) {
                 is MobileResult.Success -> {
                     currentContext = result.value
+                    withContext(Dispatchers.IO) {
+                        id.my.feira.app.hris.mobile.auth.MobileRuntime.from(context).features.save(account, "attendance_today",
+                            AttendanceTodayCodec.encode(result.value))
+                    }
                     onStateChanged(result.value, false, null, lastReceipt)
                 }
                 is MobileResult.Failure -> {
+                    if (currentContext == null) currentContext = withContext(Dispatchers.IO) {
+                        id.my.feira.app.hris.mobile.auth.MobileRuntime.from(context).features.load(account, "attendance_today")?.let(AttendanceTodayCodec::decode)
+                    }
                     onStateChanged(currentContext, false, result.error.message, lastReceipt)
                 }
             }
@@ -53,45 +61,35 @@ class AttendancePresenter(
     ) {
         onStateChanged(currentContext, true, null, lastReceipt)
         scope.launch {
-            val session = authRepository.activeSession()
-            if (session == null) {
-                onStateChanged(currentContext, false, "Sesi login tidak ditemukan.", lastReceipt)
+            val account = authRepository.cachedBootstrap()?.accountReference
+            if (account.isNullOrBlank() || currentContext == null) {
+                onStateChanged(currentContext, false, "Buka jadwal saat online sebelum menyimpan presensi.", lastReceipt)
                 return@launch
             }
-            val resolvedMethod = when {
-                method != null -> method
-                selfieBase64 != null -> "gps_selfie"
-                else -> "gps"
-            }
-            val request = AttendanceSubmitRequest(
-                clientEventId = UUID.randomUUID().toString(),
-                method = resolvedMethod,
-                lat = lat,
-                lon = lon,
-                selfieBase64 = selfieBase64,
-                qrData = qrData,
-            )
-            val result = withContext(Dispatchers.IO) {
-                if (action.lowercase() == "checkin") {
-                    api.attendanceCheckin(session.accessToken, session.deviceSessionId, request)
-                } else {
-                    api.attendanceCheckout(session.accessToken, session.deviceSessionId, request)
-                }
-            }
-            when (result) {
-                is MobileResult.Success -> {
-                    lastReceipt = result.value
-                    val todayRes = withContext(Dispatchers.IO) {
-                        api.getAttendanceToday(session.accessToken, session.deviceSessionId)
+            if (action !in setOf("checkin", "checkout")) return@launch
+            try {
+                withContext(Dispatchers.IO) {
+                    val outbox = id.my.feira.app.hris.mobile.sync.OutboxRepository.from(context)
+                    if (outbox.recent(account).any { it.operationType == "attendance.$action" && it.state in setOf(
+                        id.my.feira.app.hris.mobile.sync.OutboxState.PENDING_SYNC,
+                        id.my.feira.app.hris.mobile.sync.OutboxState.RETRYING,
+                        id.my.feira.app.hris.mobile.sync.OutboxState.SYNCING) }) {
+                        error("Presensi ini masih menunggu sinkronisasi. Jangan kirim ulang.")
                     }
-                    if (todayRes is MobileResult.Success) {
-                        currentContext = todayRes.value
-                    }
-                    onStateChanged(currentContext, false, null, lastReceipt)
+                    val eventId = UUID.randomUUID().toString()
+                    val payload = org.json.JSONObject(AttendanceSubmitRequest(
+                        clientEventId = eventId, method = method ?: if (selfieBase64 != null) "gps_selfie" else "gps",
+                        lat = lat, lon = lon, selfieBase64 = selfieBase64, qrData = qrData,
+                        deviceTimestamp = java.time.Instant.now().toString(),
+                    ).asPayloadMap()).put("delivery_version", 1)
+                        .put("site_id", currentContext?.site?.id)
+                        .put("business_date", currentContext?.date)
+                    outbox.saveLocally(account, "attendance.$action", payload.toString(), System.currentTimeMillis(), eventId)
+                    id.my.feira.app.hris.mobile.sync.OutboxWorkScheduler(context).enqueue(account)
                 }
-                is MobileResult.Failure -> {
-                    onStateChanged(currentContext, false, result.error.message, lastReceipt)
-                }
+                onStateChanged(currentContext, false, "Tersimpan di perangkat, menunggu bukti dari server. Lihat tab Antrean.", lastReceipt)
+            } catch (failure: Exception) {
+                onStateChanged(currentContext, false, failure.message ?: "Presensi belum tersimpan. Coba lagi.", lastReceipt)
             }
         }
     }
