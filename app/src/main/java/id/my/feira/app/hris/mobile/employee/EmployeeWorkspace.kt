@@ -79,7 +79,7 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
         }
     }
     Column(Modifier.fillMaxSize()) {
-        ScrollableTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
+        PrimaryScrollableTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
             tabs.forEach { label -> Tab(selected = tab == label, onClick = { if (!busy) tab = label }, text = { Text(label) }) }
         }
         when (tab) {
@@ -93,25 +93,28 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
                 }
                 Button(onClick = { refresh() }, enabled = !busy) { Text(if (busy) "Memuat..." else "Perbarui") }
                 message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (tab == "Gaji") Text("Data rahasia. Slip hanya ditampilkan di aplikasi dan tidak diunduh ke penyimpanan publik.")
+                if (tab == "Gaji") Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium) {
+                    Text("Data rahasia • Slip hanya ditampilkan di aplikasi.", color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.padding(12.dp))
+                }
                 payslipDetail?.let { slip ->
-                    Text("Slip ${slip.optString("period")}", style = MaterialTheme.typography.titleLarge)
-                    val amounts = slip.optJSONObject("amounts") ?: JSONObject()
-                    Text("Gaji pokok: ${rupiah(amounts.optDouble("base_salary"))}")
-                    Text("Bruto: ${rupiah(amounts.optDouble("gross_salary"))}")
-                    Text("Tunjangan: ${rupiah(amounts.optDouble("allowances"))}")
-                    Text("Potongan: ${rupiah(amounts.optDouble("deductions"))}")
-                    Text("Gaji bersih: ${rupiah(amounts.optDouble("net_salary"))}", style = MaterialTheme.typography.titleMedium)
-                    val attendanceSummary = slip.optJSONObject("attendance") ?: JSONObject()
-                    Text("Kehadiran ${attendanceSummary.optInt("attendance_days")}/${attendanceSummary.optInt("working_days")} hari • Izin ${attendanceSummary.optInt("leave_days")} • Terlambat ${attendanceSummary.optInt("late_days")} • Absen ${attendanceSummary.optInt("absent_days")}")
-                    TextButton(onClick = { payslipDetail = null }) { Text("Tutup detail") }
-                    HorizontalDivider()
+                    ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Slip ${slip.optString("period")}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                        val amounts = slip.optJSONObject("amounts") ?: JSONObject()
+                        Text("Gaji pokok: ${rupiah(amounts.optDouble("base_salary"))}")
+                        Text("Bruto: ${rupiah(amounts.optDouble("gross_salary"))}")
+                        Text("Tunjangan: ${rupiah(amounts.optDouble("allowances"))}")
+                        Text("Potongan: ${rupiah(amounts.optDouble("deductions"))}")
+                        Text("Gaji bersih: ${rupiah(amounts.optDouble("net_salary"))}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
+                        val attendanceSummary = slip.optJSONObject("attendance") ?: JSONObject()
+                        Text("Kehadiran ${attendanceSummary.optInt("attendance_days")}/${attendanceSummary.optInt("working_days")} hari • Izin ${attendanceSummary.optInt("leave_days")} • Terlambat ${attendanceSummary.optInt("late_days")} • Absen ${attendanceSummary.optInt("absent_days")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TextButton(onClick = { payslipDetail = null }) { Text("Tutup detail") }
+                    } }
                 }
                 val items = data.optJSONArray("items") ?: JSONArray()
                 if (items.length() == 0 && !busy) Text("Belum ada data.")
                 for (i in 0 until items.length()) {
                     val row = items.getJSONObject(i)
-                    when (tab) {
+                    ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { when (tab) {
                         "Jadwal" -> Text("${row.optString("date")} • ${row.optString("shift_name", "Belum ada shift")} • ${if (row.optBoolean("off_day")) "Libur" else if (row.optBoolean("ready")) "Siap" else "Belum siap"}")
                         "Notifikasi" -> Column {
                             Text(row.optString("title"), style = MaterialTheme.typography.titleSmall)
@@ -147,8 +150,7 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
                             Text(if (tab == "Izin") "${row.optString("date_from")} – ${row.optString("date_to")}" else row.optString("work_date"))
                             Text(row.optString("reason"))
                         }
-                    }
-                    HorizontalDivider()
+                    } } }
                 }
                 if (cursor != null) TextButton(onClick = { refresh(true) }, enabled = !busy) { Text("Muat berikutnya") }
             }

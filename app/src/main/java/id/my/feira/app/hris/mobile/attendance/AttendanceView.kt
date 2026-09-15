@@ -201,14 +201,14 @@ fun AttendanceScreen(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
                 containerColor = when (todayContext?.dutyStatus) {
-                    DutyStatus.ON_DUTY -> Color(0xFFE8F5E9)
-                    DutyStatus.SHIFT_CLOSED -> Color(0xFFE3F2FD)
+                    DutyStatus.ON_DUTY -> MaterialTheme.colorScheme.secondaryContainer
+                    DutyStatus.SHIFT_CLOSED -> MaterialTheme.colorScheme.primaryContainer
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 },
             ),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text(text = "Status Kehadiran Hari Ini", fontSize = 13.sp, color = Color.Gray)
+                Text(text = "Status Kehadiran Hari Ini", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(modifier = Modifier.height(4.dp))
                 val statusText = when (todayContext?.dutyStatus) {
                     DutyStatus.ON_DUTY -> "SEDANG DINAS (ON DUTY)"
@@ -220,9 +220,9 @@ fun AttendanceScreen(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = when (todayContext?.dutyStatus) {
-                        DutyStatus.ON_DUTY -> Color(0xFF2E7D32)
-                        DutyStatus.SHIFT_CLOSED -> Color(0xFF1565C0)
-                        else -> Color(0xFFC62828)
+                        DutyStatus.ON_DUTY -> MaterialTheme.colorScheme.secondary
+                        DutyStatus.SHIFT_CLOSED -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.error
                     },
                 )
                 Spacer(modifier = Modifier.height(8.dp))
@@ -246,7 +246,7 @@ fun AttendanceScreen(
                     fontSize = 14.sp,
                 )
                 if (todayContext?.site?.radiusMeters != null) {
-                    Text(text = "Radius Geofence: ${todayContext.site.radiusMeters.toInt()} meter", fontSize = 12.sp, color = Color.Gray)
+                    Text(text = "Radius Geofence: ${todayContext.site.radiusMeters.toInt()} meter", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -285,7 +285,7 @@ fun AttendanceScreen(
                     Text(
                         text = qrValue ?: "Belum ada QR yang dipindai.",
                         fontSize = 12.sp,
-                        color = if (qrValue != null) MaterialTheme.colorScheme.primary else Color.Gray,
+                        color = if (qrValue != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (qrError != null) {
                         Text(text = qrError!!, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
@@ -311,8 +311,8 @@ fun AttendanceScreen(
                     modifier = Modifier
                         .size(140.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .border(1.dp, Color.LightGray, RoundedCornerShape(8.dp))
-                        .background(Color.DarkGray.copy(alpha = 0.05f)),
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (capturedBitmap != null) {
@@ -322,7 +322,7 @@ fun AttendanceScreen(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        Text("Belum ada foto", fontSize = 12.sp, color = Color.Gray)
+                        Text("Belum ada foto", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
@@ -370,7 +370,7 @@ fun AttendanceScreen(
                 },
                 enabled = canCheckin && !isSubmitting && (selectedMethod != "qr" || !qrValue.isNullOrBlank()),
                 modifier = Modifier.weight(1f).height(48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32)),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
             ) {
                 Text("Absen Masuk", fontWeight = FontWeight.Bold)
             }
@@ -386,7 +386,7 @@ fun AttendanceScreen(
                 },
                 enabled = canCheckout && !isSubmitting && (selectedMethod != "qr" || !qrValue.isNullOrBlank()),
                 modifier = Modifier.weight(1f).height(48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             ) {
                 Text("Absen Pulang", fontWeight = FontWeight.Bold)
             }
@@ -395,11 +395,11 @@ fun AttendanceScreen(
         if (latestReceipt != null) {
             Spacer(modifier = Modifier.height(16.dp))
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFF1F8E9)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Bukti Presensi (Receipt)", fontWeight = FontWeight.Bold, color = Color(0xFF33691E))
+                    Text("Bukti Presensi", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("ID Tanda Terima: ${latestReceipt.receiptId}", fontSize = 12.sp)
                     Text("Aksi: ${latestReceipt.action.uppercase()}", fontSize = 12.sp)

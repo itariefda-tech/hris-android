@@ -64,12 +64,14 @@ fun SupervisorWorkspace(snapshot: BootstrapSnapshot, onLogout: () -> Unit) {
             Column { Text("Persetujuan Supervisor", style = MaterialTheme.typography.headlineSmall); Text(snapshot.displayName) }
             TextButton(onClick = onLogout) { Text("Keluar") }
         }
-        TabRow(selectedTabIndex = if (tab == "Inbox") 0 else 1) {
+        PrimaryTabRow(selectedTabIndex = if (tab == "Inbox") 0 else 1) {
             listOf("Inbox", "Riwayat").forEach { value ->
                 Tab(selected = tab == value, onClick = { tab = value }, text = { Text(value) })
             }
         }
-        message?.let { Text(it, color = if (online) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error) }
+        message?.let { Surface(color = if (online) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
+            Text(it, color = if (online) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
+        } }
         Button(onClick = { load() }, enabled = !busy) { Text(if (busy) "Memuat…" else "Muat ulang") }
         if (tasks.length() == 0 && !busy) Text(if (tab == "Inbox") "Tidak ada tugas yang ditugaskan kepada Anda." else "Belum ada riwayat keputusan.")
         for (index in 0 until tasks.length()) {
@@ -94,17 +96,25 @@ fun SupervisorWorkspace(snapshot: BootstrapSnapshot, onLogout: () -> Unit) {
             }
         }
         detail?.let { task ->
-            HorizontalDivider()
-            Text(task.optString("label"), style = MaterialTheme.typography.titleLarge)
-            Text("Periode: ${task.optString("date_from")} – ${task.optString("date_to")}")
-            Text("Status domain: ${task.optString("domain_status")}")
-            Text("Batas waktu: ${task.optString("due_at")}")
-            task.optJSONObject("summary")?.let { summary -> Text("Ringkasan: ${summary.toString()}") }
-            if (!task.optBoolean("action_available")) Text("Tugas sedang diblokir. Muat ulang setelah kendala diselesaikan.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { decision = "APPROVE" }, enabled = online && task.optBoolean("action_available") && !busy) { Text("Setujui") }
-                OutlinedButton(onClick = { decision = "REJECT" }, enabled = online && task.optBoolean("action_available") && !busy) { Text("Tolak") }
-            }
+            ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(task.optString("label"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                Text("Periode: ${task.optString("date_from")} – ${task.optString("date_to")}")
+                Text("Status: ${task.optString("domain_status")}")
+                Text("Batas waktu: ${task.optString("due_at")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                task.optJSONObject("summary")?.let { summary ->
+                    val parts = buildList {
+                        summary.optString("request_kind").takeIf { it.isNotBlank() }?.let { add("Jenis: ${it.replace('_', ' ')}") }
+                        summary.optString("mode").takeIf { it.isNotBlank() }?.let { add("Mode: ${it.replace('_', ' ')}") }
+                        if (summary.has("replacement_selected")) add(if (summary.optBoolean("replacement_selected")) "Pengganti tersedia" else "Pengganti belum tersedia")
+                    }
+                    if (parts.isNotEmpty()) Text(parts.joinToString(" • "))
+                }
+                if (!task.optBoolean("action_available")) Text("Tugas sedang diblokir. Muat ulang setelah kendala diselesaikan.", color = MaterialTheme.colorScheme.error)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { decision = "APPROVE" }, enabled = online && task.optBoolean("action_available") && !busy) { Text("Setujui") }
+                    OutlinedButton(onClick = { decision = "REJECT" }, enabled = online && task.optBoolean("action_available") && !busy) { Text("Tolak") }
+                }
+            } }
         }
     }
     decision?.let { selected ->

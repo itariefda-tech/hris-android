@@ -4,10 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +15,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import id.my.feira.app.hris.mobile.BuildConfig
 
@@ -26,8 +28,9 @@ fun AuthRoot(state: AuthState, onLogin: (String, String) -> Unit, onLogout: () -
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.Start,
     ) {
-        Text("HRIS Mobile")
-        Text("Versi ${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}", modifier = Modifier.padding(top = 8.dp))
+        Text("HRIS Mobile", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+        Text("Employee Workspace", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
+        Text("Versi ${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
         when (state) {
             AuthState.Loading -> Text("Memeriksa sesi aman…", modifier = Modifier.padding(top = 24.dp))
             AuthState.SignedOut -> LoginForm(onLogin)
@@ -60,13 +63,19 @@ fun AuthRoot(state: AuthState, onLogin: (String, String) -> Unit, onLogout: () -
 private fun LoginForm(onLogin: (String, String) -> Unit) {
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    OutlinedTextField(email, { email = it }, label = { Text("Email") }, modifier = Modifier.fillMaxWidth().padding(top = 24.dp))
-    OutlinedTextField(
-        password,
-        { password = it },
-        label = { Text("Kata sandi") },
-        visualTransformation = PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-    )
-    Button(onClick = { onLogin(email, password) }, modifier = Modifier.padding(top = 16.dp)) { Text("Masuk") }
+    ElevatedCard(modifier = Modifier.fillMaxWidth().padding(top = 24.dp)) {
+        Column(Modifier.padding(20.dp)) {
+            Text("Masuk ke akun", style = MaterialTheme.typography.titleLarge)
+            Text("Gunakan akun HRIS yang sudah diaktifkan.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(email, { email = it.take(254) }, label = { Text("Email") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth().padding(top = 16.dp))
+            OutlinedTextField(password, { password = it.take(1024) }, label = { Text("Kata sandi") }, singleLine = true,
+                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+            Button(onClick = { onLogin(email.trim(), password) }, enabled = email.isNotBlank() && password.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 16.dp)) {
+                Text("Masuk", fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
 }

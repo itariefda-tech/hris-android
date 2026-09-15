@@ -4,9 +4,11 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
 import id.my.feira.app.hris.mobile.attendance.AttendancePresenter
 import id.my.feira.app.hris.mobile.attendance.AttendanceReceipt
 import id.my.feira.app.hris.mobile.attendance.AttendanceScreen
@@ -132,6 +134,12 @@ class MainActivity : ComponentActivity() {
 
 @androidx.compose.runtime.Composable
 private fun HrisMobileTheme(content: @androidx.compose.runtime.Composable () -> Unit) {
-    MaterialTheme(content = content)
+    id.my.feira.app.hris.mobile.ui.HrisEmployeeV2Theme {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = androidx.compose.material3.MaterialTheme.colorScheme.background,
+            content = content,
+        )
+    }
 }
 
