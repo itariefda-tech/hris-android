@@ -23,10 +23,11 @@ if ($Serial) {
 $model = (adb -s $device shell getprop ro.product.model).Trim()
 $sdk = (adb -s $device shell getprop ro.build.version.sdk).Trim()
 $package = adb -s $device shell dumpsys package $packageName
-if ($LASTEXITCODE -ne 0 -or -not ($package -match 'versionCode=8')) {
+$packageText = $package -join "`n"
+if ($LASTEXITCODE -ne 0 -or $packageText -notmatch 'versionCode=8') {
     throw "Expected A13 debug candidate versionCode 8 is not installed."
 }
-$versionName = ([regex]::Match(($package -join "`n"), 'versionName=([^\s]+)')).Groups[1].Value
+$versionName = ([regex]::Match($packageText, 'versionName=([^\s]+)')).Groups[1].Value
 
 adb -s $device shell am force-stop $packageName | Out-Null
 $launch = adb -s $device shell am start -W -n "$packageName/$activityName"
@@ -34,7 +35,7 @@ if ($LASTEXITCODE -ne 0 -or -not ($launch -match 'Status: ok')) {
     throw "Cold launch did not report Status: ok."
 }
 $resumed = adb -s $device shell dumpsys activity activities
-if ($resumed -notmatch [regex]::Escape("$packageName/$activityName")) {
+if (($resumed -join "`n") -notmatch [regex]::Escape("$packageName/$activityName")) {
     throw "MainActivity is not present in the resumed activity state."
 }
 

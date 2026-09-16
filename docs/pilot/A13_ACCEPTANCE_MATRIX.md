@@ -27,6 +27,13 @@ human acceptance of an HRIS workflow or authorize production data use.
 | Android 16/API 36 current | Install, permissions, background restrictions | PENDING |
 | Representative low-memory phone | Lifecycle, camera, GPS, outbox recovery | PENDING |
 
+Latest Redmi evidence (2026-09-16): APK SHA-256
+`16a673c1487061b3184db2b150457a03c50313684c7a38b19d497c1768373060` installed with
+`adb install -r`; the A13 smoke script confirmed model `2201116SG`, API 33, version
+`1.0.0-rc1-debug`, focused `MainActivity`, and a 1,807 ms cold launch. UI hierarchy
+confirmed the application root was visible. This is launch evidence, not acceptance of
+the unchecked business workflows below.
+
 ## Employee acceptance
 
 - [ ] Login, bootstrap identity, tenant, Site, role, and version compatibility are correct.
