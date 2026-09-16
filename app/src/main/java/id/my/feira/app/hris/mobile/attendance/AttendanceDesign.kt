@@ -1,0 +1,475 @@
+package id.my.feira.app.hris.mobile.attendance
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.my.feira.app.hris.mobile.R
+
+internal object AttendanceColors {
+    val Navy = Color(0xFF102D51)
+    val Teal = Color(0xFF087F79)
+    val Blue = Color(0xFF2677A0)
+    val Gold = Color(0xFFC19945)
+    val Muted = Color(0xFF6B7B8C)
+    val Paper = Color(0xFFFFFCF5)
+}
+
+/** Presentation only. Null actions open a labelled mock, never pretend to save data. */
+@Composable
+internal fun AttendanceDashboard(
+    today: AttendanceTodayContext?,
+    loading: Boolean,
+    error: String?,
+    receipt: AttendanceReceipt?,
+    selectedMethod: String,
+    hasSelfie: Boolean,
+    hasQr: Boolean,
+    canCheckin: Boolean,
+    canCheckout: Boolean,
+    deviceTime: String,
+    onRefresh: () -> Unit,
+    onSelfie: () -> Unit,
+    onSelectGps: () -> Unit,
+    onScanQr: () -> Unit,
+    onCheckin: () -> Unit,
+    onCheckout: () -> Unit,
+    onLogout: () -> Unit,
+    availableSections: List<String>,
+    onOpenSection: (String) -> Unit,
+    selfieContent: @Composable () -> Unit,
+    gpsBusy: Boolean = false,
+    gpsAccuracyMeters: Float? = null,
+    onCaptureGps: () -> Unit = {},
+    designPreview: Boolean = false,
+) {
+    val colors = lightColorScheme(
+        primary = AttendanceColors.Navy, secondary = AttendanceColors.Teal,
+        background = Color(0xFFF3F5F3), surface = Color.White,
+        onSurface = AttendanceColors.Navy, onBackground = AttendanceColors.Navy,
+        onSurfaceVariant = AttendanceColors.Muted,
+        outlineVariant = Color(0xFFDFE8EA),
+    )
+    MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography) {
+        var mockTitle by remember { mutableStateOf<String?>(null) }
+        var showMenu by remember { mutableStateOf(false) }
+        var showProfile by remember { mutableStateOf(false) }
+        var showSelfie by remember { mutableStateOf(false) }
+        var activePage by remember { mutableStateOf("Masuk / Pulang") }
+        fun openSection(label: String) {
+            if (label in availableSections) onOpenSection(label) else mockTitle = label
+        }
+        Box(Modifier.fillMaxSize()) {
+            AttendanceWaves(Modifier.matchParentSize())
+            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Image(painterResource(R.drawable.gmi_logo), "Logo Group Mitra Indonesia", Modifier.size(42.dp))
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text("PT. Group Mitra Indonesia", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                            color = AttendanceColors.Navy)
+                        Text("H R I S", fontSize = 10.sp, letterSpacing = 2.sp, color = AttendanceColors.Muted)
+                    }
+                    Text("People\nEmpower\nProgress", fontSize = 9.sp, lineHeight = 13.sp,
+                        letterSpacing = 1.sp, color = AttendanceColors.Muted, modifier = Modifier.padding(start = 6.dp))
+                }
+                if (designPreview) Notice("PRATINJAU DESAIN • DATA CONTOH", false)
+                AttendancePanel {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
+                                Image(painterResource(R.drawable.gmi_logo), null, Modifier.size(42.dp).padding(6.dp))
+                            }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(today?.site?.name ?: "Penempatan Anda", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                                Text(today?.date ?: "Data hari ini belum tersedia", fontSize = 12.sp,
+                                    color = AttendanceColors.Muted)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            RoundAction(AttendanceGlyph.Bell, "Notifikasi") { openSection("Notifikasi") }
+                            RoundAction(AttendanceGlyph.Language, "Bahasa • Mock") { mockTitle = "Pilihan bahasa" }
+                            RoundAction(AttendanceGlyph.Person, "Menu akun") { showProfile = true }
+                            RoundAction(AttendanceGlyph.Apps, "Layanan pegawai") { showMenu = true }
+                        }
+                    }
+                }
+                Surface(shape = RoundedCornerShape(24.dp), color = AttendanceColors.Navy) {
+                    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
+                        listOf(AttendanceColors.Navy, Color(0xFF124E68), AttendanceColors.Teal)))) {
+                        HeroArchitecture(Modifier.matchParentSize())
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("ATTENDANCE", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp, letterSpacing = 1.sp)
+                                Surface(shape = CircleShape, color = Color.White.copy(alpha = .1f),
+                                    border = BorderStroke(1.dp, Color(0xFFE7C575).copy(alpha = .6f))) {
+                                    Text(when (today?.dutyStatus) {
+                                        DutyStatus.ON_DUTY -> "● ON Duty"
+                                        DutyStatus.OFF_DUTY -> "● OFF Duty"
+                                        DutyStatus.SHIFT_CLOSED -> "● Selesai"
+                                        null -> "Belum tersedia"
+                                    }, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        color = Color(0xFFFFE3A5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text("Masuk / Pulang", color = Color.White, fontSize = 29.sp, lineHeight = 34.sp,
+                                fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
+                            Text("Tetap fokus, bekerja aman,\ndan selesaikan tugas terbaikmu.",
+                                color = Color(0xFFCFDFE9), fontSize = 14.sp, lineHeight = 20.sp)
+                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom,
+                                horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column {
+                                    Text(deviceTime, color = Color(0xFF9EEBCC), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                    Text("Waktu perangkat", color = Color(0xFFC4DCE4), fontSize = 9.sp)
+                                }
+                                Text("DISCIPLINE CREATES\nA BRIGHTER TOMORROW", color = Color(0xFFCCE4E8),
+                                    fontSize = 8.sp, lineHeight = 13.sp, letterSpacing = 1.sp, textAlign = TextAlign.End)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang") { activePage = "Masuk / Pulang" }
+                    Shortcut("Selfie", AttendanceGlyph.Camera, false) { showSelfie = true }
+                    Shortcut("Izin", AttendanceGlyph.Document, false, "Izin" !in availableSections) { openSection("Izin") }
+                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report") { activePage = "Report" }
+                    Shortcut("Data record", AttendanceGlyph.Records, false, mock = true) { mockTitle = "Riwayat presensi lengkap" }
+                }
+                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
+                error?.takeIf(String::isNotBlank)?.let { Notice(it, true) }
+                if (today == null && !loading) Notice("Jadwal dan status belum tersedia. Tekan Refresh untuk memuat ulang.", false)
+                if (activePage == "Masuk / Pulang") {
+                    AttendancePanel {
+                        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MetricTile("Jadwal hari ini", today?.shift?.name ?: "—",
+                                today?.shift?.let { "${it.startTime ?: "—"} – ${it.endTime ?: "—"}" } ?: "Belum tersedia",
+                                AttendanceGlyph.Calendar, AttendanceColors.Gold, Modifier.weight(1.2f))
+                            MetricTile("Status", if (today?.ready == true) "Ready" else "Belum siap", "",
+                                AttendanceGlyph.Shield, AttendanceColors.Teal, Modifier.weight(1f))
+                            MetricTile("Radius", today?.site?.radiusMeters?.let { "${it.toInt()} m" } ?: "—", "",
+                                AttendanceGlyph.Pin, AttendanceColors.Blue, Modifier.weight(1f))
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricTile("GPS", if (gpsBusy) "Mencari…" else if (gpsAccuracyMeters != null) "Tersedia" else "Belum diambil",
+                            gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" } ?: "Lokasi perangkat",
+                            AttendanceGlyph.Gps, AttendanceColors.Teal, Modifier.weight(1f))
+                        MetricTile("Internet", "Belum dicek", "Mock", AttendanceGlyph.Wifi, AttendanceColors.Blue, Modifier.weight(1f))
+                        MetricTile("Waktu", "Perangkat", "Belum verifikasi server", AttendanceGlyph.Clock, Color(0xFF8964B3), Modifier.weight(1f))
+                    }
+                    AttendancePanel(warm = true) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onSelectGps, enabled = !loading && !gpsBusy && today?.policy?.allowGps == true,
+                                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                                    AttendanceIcon(AttendanceGlyph.Pin, Modifier.size(20.dp), AttendanceColors.Teal)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (today?.policy?.requireSelfie == true) "GPS + Selfie" else "GPS", fontSize = 12.sp)
+                                }
+                                OutlinedButton(onClick = onCaptureGps, enabled = !loading && !gpsBusy && today?.policy?.allowGps == true,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(14.dp)) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(if (gpsBusy) "Mencari GPS…" else if (gpsAccuracyMeters != null) "Ambil ulang GPS" else "Ambil GPS", fontSize = 12.sp)
+                                        Text(if (gpsBusy) "Maks. $LOCATION_TIMEOUT_SECONDS detik" else "Lokasi presisi", fontSize = 9.sp, color = AttendanceColors.Muted)
+                                    }
+                                }
+                            }
+                            Text(if (selectedMethod == "qr") {
+                                if (hasQr) "QR telah dipindai; validasi mengikuti server." else "Belum ada QR yang dipindai."
+                            } else when {
+                                gpsBusy -> "Mencari lokasi perangkat, maksimal $LOCATION_TIMEOUT_SECONDS detik…"
+                                gpsAccuracyMeters != null -> "Lokasi tersedia. Akurasi ±${kotlin.math.ceil(gpsAccuracyMeters.toDouble()).toInt()} m; radius divalidasi server."
+                                else -> "Ambil GPS di area terbuka. Lokasi hanya diakses saat Anda menekan tombol."
+                            },
+                                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                                fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { showSelfie = true }, enabled = !loading && !gpsBusy) {
+                                    AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(19.dp), AttendanceColors.Teal)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (hasSelfie) "Selfie siap" else "Ambil selfie", fontSize = 12.sp)
+                                }
+                                if (today?.policy?.allowQr == true) TextButton(onClick = onScanQr, enabled = !loading && !gpsBusy) {
+                                    AttendanceIcon(AttendanceGlyph.Qr, Modifier.size(19.dp), AttendanceColors.Blue)
+                                    Spacer(Modifier.width(6.dp)); Text("Pindai QR", fontSize = 12.sp)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AttendanceAction("MASUK", "Mulai bekerja\ndengan semangat", AttendanceGlyph.Enter,
+                                    listOf(AttendanceColors.Teal, Color(0xFF37B3A9)), canCheckin, Modifier.weight(1f), onCheckin)
+                                AttendanceAction("PULANG", "Akhiri hari\ndengan pencapaian", AttendanceGlyph.Exit,
+                                    listOf(AttendanceColors.Navy, AttendanceColors.Blue), canCheckout, Modifier.weight(1f), onCheckout)
+                            }
+                            if (!canCheckin && !canCheckout && today != null && !loading) {
+                                Text(when {
+                                    !today.ready -> "Presensi belum siap. Periksa jadwal dan kebijakan Anda."
+                                    today.dutyStatus == DutyStatus.SHIFT_CLOSED -> "Presensi hari ini sudah selesai."
+                                    gpsBusy -> "Sedang mengambil lokasi perangkat."
+                                    selectedMethod == "gps" && gpsAccuracyMeters == null -> "Pengiriman GPS menunggu koordinat perangkat yang valid."
+                                    selectedMethod == "qr" && !hasQr -> "Pindai QR terlebih dahulu."
+                                    today.policy.requireSelfie && !hasSelfie -> "Selfie wajib diambil sebelum mengirim."
+                                    else -> "Periksa persyaratan presensi sebelum mengirim."
+                                }, style = MaterialTheme.typography.bodySmall, color = AttendanceColors.Muted)
+                            }
+                        }
+                    }
+                }
+                AttendanceReport(today, receipt, loading, onRefresh) { openSection("Antrean") }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("PT. GROUP MITRA INDONESIA", fontSize = 8.sp, letterSpacing = 1.sp, color = AttendanceColors.Muted)
+                    Text("HUMAN CAPITAL\nFOR A BETTER TOMORROW", fontSize = 8.sp, lineHeight = 12.sp,
+                        textAlign = TextAlign.End, color = AttendanceColors.Muted)
+                }
+            }
+        }
+        mockTitle?.let { title -> AlertDialog(onDismissRequest = { mockTitle = null },
+            title = { Text("$title • Mock") },
+            text = { Text("Tampilan contoh. Fitur ini belum tersambung dan tidak menyimpan atau mengirim data.") },
+            confirmButton = { TextButton(onClick = { mockTitle = null }) { Text("Mengerti") } }) }
+        if (showMenu) AlertDialog(onDismissRequest = { showMenu = false }, title = { Text("Layanan pegawai") },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                availableSections.forEach { name -> TextButton(onClick = { showMenu = false; onOpenSection(name) }) { Text(name) } }
+                if (availableSections.isEmpty()) Text("Layanan belum tersedia untuk akun ini.")
+            } }, confirmButton = { TextButton(onClick = { showMenu = false }) { Text("Tutup") } })
+        if (showProfile) AlertDialog(onDismissRequest = { showProfile = false }, title = { Text("Akun Anda") },
+            text = { Text("Gunakan Keluar untuk mengakhiri sesi pada perangkat ini.") },
+            dismissButton = { TextButton(onClick = { showProfile = false }) { Text("Tutup") } },
+            confirmButton = { TextButton(onClick = { showProfile = false; onLogout() }) { Text("Keluar") } })
+        if (showSelfie) AlertDialog(onDismissRequest = { showSelfie = false },
+            title = { Text(if (today?.policy?.requireSelfie == true) "Selfie wajib" else "Selfie presensi") },
+            text = { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                selfieContent()
+                Text("Foto ini menjadi bukti presensi, bukan validasi pengenalan wajah.",
+                    Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall)
+            } }, dismissButton = { TextButton(onClick = { showSelfie = false }) { Text("Tutup") } },
+            confirmButton = { TextButton(onClick = onSelfie, enabled = !loading) { Text(if (hasSelfie) "Ambil ulang" else "Buka kamera") } })
+    }
+}
+
+@Composable
+private fun AttendancePanel(warm: Boolean = false, content: @Composable () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        color = if (warm) AttendanceColors.Paper.copy(alpha = .96f) else Color.White.copy(alpha = .9f),
+        border = BorderStroke(1.dp, Color.White), shadowElevation = 3.dp, content = content)
+}
+
+@Composable
+private fun RoundAction(icon: AttendanceGlyph, label: String, action: () -> Unit) {
+    IconButton(onClick = action, modifier = Modifier.padding(start = 6.dp).size(48.dp)
+        .background(AttendanceColors.Teal.copy(alpha = .08f), CircleShape)) {
+        Box(Modifier.semantics { contentDescription = label }) {
+            AttendanceIcon(icon, Modifier.size(22.dp), AttendanceColors.Navy)
+        }
+    }
+}
+
+@Composable
+private fun Shortcut(label: String, icon: AttendanceGlyph, selected: Boolean, mock: Boolean = false, action: () -> Unit) {
+    Surface(onClick = action, modifier = Modifier.width(94.dp).heightIn(min = 100.dp), shape = RoundedCornerShape(19.dp),
+        color = if (selected) AttendanceColors.Teal else Color.White.copy(alpha = .92f),
+        contentColor = if (selected) Color.White else AttendanceColors.Navy,
+        border = BorderStroke(1.dp, if (selected) Color(0xFFDDC77B) else Color.White)) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            AttendanceIcon(icon, Modifier.size(28.dp), if (selected) Color.White else AttendanceColors.Navy)
+            Text(label, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
+            if (selected) Box(Modifier.width(26.dp).height(2.dp).background(AttendanceColors.Gold))
+            if (mock) Text("Mock", fontSize = 9.sp, color = AttendanceColors.Muted)
+        }
+    }
+}
+
+@Composable
+private fun MetricTile(label: String, value: String, detail: String, icon: AttendanceGlyph, tint: Color, modifier: Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .88f),
+        border = BorderStroke(1.dp, tint.copy(alpha = .12f))) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            AttendanceIcon(icon, Modifier.size(23.dp), tint)
+            Text(label, fontSize = 10.sp, lineHeight = 13.sp, color = AttendanceColors.Muted)
+            Text(value, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
+            if (detail.isNotBlank()) Text(detail, fontSize = 10.sp, lineHeight = 13.sp, color = AttendanceColors.Muted)
+        }
+    }
+}
+
+@Composable
+private fun AttendanceAction(title: String, subtitle: String, icon: AttendanceGlyph, colors: List<Color>,
+                             enabled: Boolean, modifier: Modifier, action: () -> Unit) {
+    Surface(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 124.dp),
+        shape = RoundedCornerShape(19.dp), color = Color.Transparent) {
+        Column(Modifier.background(Brush.linearGradient(colors.map { it.copy(alpha = if (enabled) 1f else .53f) }))
+            .padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            AttendanceIcon(icon, Modifier.size(26.dp), Color.White)
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Text(subtitle, color = Color.White, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+    }
+}
+
+@Composable
+private fun AttendanceReport(today: AttendanceTodayContext?, receipt: AttendanceReceipt?, loading: Boolean,
+                             onRefresh: () -> Unit, onQueue: () -> Unit) {
+    AttendancePanel(warm = true) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("REPORT", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                OutlinedButton(onClick = onRefresh, enabled = !loading, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(18.dp), AttendanceColors.Navy)
+                    Spacer(Modifier.width(6.dp)); Text("Refresh", fontSize = 11.sp)
+                }
+            }
+            Text("Attendance Hari Ini", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            if (today?.checkinTime == null && today?.checkoutTime == null) Text(
+                "Belum ada presensi yang terkonfirmasi untuk hari ini.", fontSize = 13.sp, color = AttendanceColors.Muted)
+            listOf("Masuk" to today?.checkinTime, "Pulang" to today?.checkoutTime).forEach { (label, time) ->
+                if (time != null) Surface(shape = RoundedCornerShape(14.dp), color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE4E7E8))) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AttendanceIcon(AttendanceGlyph.Document, Modifier.size(26.dp), AttendanceColors.Navy)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(label, fontWeight = FontWeight.Bold)
+                            Text(time, fontSize = 13.sp, color = AttendanceColors.Muted)
+                        }
+                    }
+                }
+            }
+            receipt?.let {
+                Notice("${it.message}\nStatus: ${it.status}\nBukti: ${it.receiptId}\nWaktu server: ${it.occurredAt}", false)
+            }
+            TextButton(onClick = onQueue) { Text("Lihat antrean & bukti pengiriman", fontSize = 12.sp) }
+        }
+    }
+}
+
+@Composable
+private fun Notice(message: String, error: Boolean) {
+    Surface(shape = RoundedCornerShape(12.dp), color = if (error) Color(0xFFFFECE8) else Color(0xFFEAF3F5),
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+        Text(message, Modifier.padding(12.dp), fontSize = 12.sp, lineHeight = 17.sp,
+            color = if (error) Color(0xFF8E3532) else AttendanceColors.Navy)
+    }
+}
+
+@Composable
+private fun AttendanceWaves(modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        drawRect(Brush.linearGradient(listOf(Color(0xFFF8F7F3), Color(0xFFEAF2F4), Color(0xFFF8F2E5))))
+        for (i in 0..16) {
+            val gap = i * 7.dp.toPx()
+            val path = Path().apply {
+                moveTo(w + gap, -.1f * h)
+                cubicTo(-w * .1f + gap, h * .12f, w * 1.1f + gap, h * .48f, -w * .1f + gap, h)
+            }
+            drawPath(path, Color(0xFF7BB9CE).copy(alpha = .055f), style = Stroke(4.dp.toPx()))
+            if (i == 0 || i == 16) drawPath(path, AttendanceColors.Gold.copy(alpha = .2f), style = Stroke(1.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+private fun HeroArchitecture(modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val building = Path().apply {
+            moveTo(w * .59f, h); lineTo(w * .66f, h * .4f); lineTo(w * .83f, h * .24f)
+            lineTo(w * .95f, h * .53f); lineTo(w, h); close()
+        }
+        drawPath(building, Color(0xFF71C6CA).copy(alpha = .09f))
+        for (i in 0..8) {
+            val x = w * (.63f + i * .043f)
+            drawLine(Color.White.copy(alpha = .09f), Offset(x, h), Offset(x + w * .045f, h * .3f), .6.dp.toPx())
+            val y = h * (.43f + i * .07f)
+            drawLine(Color.White.copy(alpha = .07f), Offset(w * .64f, y), Offset(w, y - h * .11f), .6.dp.toPx())
+        }
+    }
+}
+
+internal enum class AttendanceGlyph { Bell, Language, Person, Apps, Enter, Exit, Camera, Document, Chart, Records, Calendar, Shield, Pin, Gps, Wifi, Clock, Refresh, Qr }
+
+/** Shared outline icons, kept native and dependency-free. */
+@Composable
+internal fun AttendanceIcon(icon: AttendanceGlyph, modifier: Modifier, tint: Color) {
+    Canvas(modifier) {
+        scale(size.width / 24f, size.height / 24f, pivot = Offset.Zero) {
+            val stroke = Stroke(1.7f, cap = StrokeCap.Round)
+            fun line(x: Float, y: Float, a: Float, b: Float) = drawLine(tint, Offset(x, y), Offset(a, b), 1.7f, StrokeCap.Round)
+            fun poly(vararg pts: Pair<Float, Float>) {
+                val path = Path().apply { moveTo(pts[0].first, pts[0].second); pts.drop(1).forEach { lineTo(it.first, it.second) } }
+                drawPath(path, tint, style = stroke)
+            }
+            when (icon) {
+                AttendanceGlyph.Enter, AttendanceGlyph.Exit -> {
+                    if (icon == AttendanceGlyph.Enter) drawCircle(tint, 9f, Offset(12f, 12f), style = stroke)
+                    else poly(10f to 3f, 4f to 3f, 4f to 21f, 10f to 21f)
+                    line(6f, 12f, 19f, 12f); poly(14f to 7f, 19f to 12f, 14f to 17f)
+                }
+                AttendanceGlyph.Camera -> { poly(3f to 7f, 7f to 7f, 9f to 4f, 15f to 4f, 17f to 7f, 21f to 7f, 21f to 20f, 3f to 20f, 3f to 7f); drawCircle(tint, 4f, Offset(12f, 13f), style = stroke) }
+                AttendanceGlyph.Document -> { poly(5f to 2f, 14f to 2f, 20f to 8f, 20f to 22f, 5f to 22f, 5f to 2f); poly(14f to 2f, 14f to 8f, 20f to 8f); line(9f, 14f, 16f, 14f); line(9f, 18f, 14f, 18f) }
+                AttendanceGlyph.Chart -> { line(3f, 22f, 21f, 22f); line(6f, 17f, 6f, 9f); line(12f, 17f, 12f, 3f); line(18f, 17f, 18f, 6f) }
+                AttendanceGlyph.Records -> { drawOval(tint, Offset(4f, 2f), Size(16f, 7f), style = stroke); line(4f, 5f, 4f, 19f); line(20f, 5f, 20f, 19f); drawArc(tint, 0f, 180f, false, Offset(4f, 9f), Size(16f, 7f), style = stroke); drawArc(tint, 0f, 180f, false, Offset(4f, 15f), Size(16f, 7f), style = stroke) }
+                AttendanceGlyph.Calendar -> { drawRect(tint, Offset(3f, 5f), Size(18f, 17f), style = stroke); line(3f, 10f, 21f, 10f); line(7f, 2f, 7f, 7f); line(17f, 2f, 17f, 7f); drawCircle(tint, 2f, Offset(12f, 16f)) }
+                AttendanceGlyph.Shield -> { poly(12f to 2f, 21f to 6f, 19f to 16f, 12f to 22f, 5f to 16f, 3f to 6f, 12f to 2f); poly(8f to 11f, 11f to 14f, 16f to 8f) }
+                AttendanceGlyph.Pin -> { val path = Path().apply { moveTo(12f, 22f); cubicTo(0f, 9f, 4f, 2f, 12f, 2f); cubicTo(20f, 2f, 24f, 9f, 12f, 22f) }; drawPath(path, tint, style = stroke); drawCircle(tint, 3f, Offset(12f, 9f), style = stroke) }
+                AttendanceGlyph.Gps -> { drawCircle(tint, 7f, Offset(12f, 12f), style = stroke); drawCircle(tint, 3f, Offset(12f, 12f)); line(12f, 1f, 12f, 6f); line(12f, 18f, 12f, 23f); line(1f, 12f, 6f, 12f); line(18f, 12f, 23f, 12f) }
+                AttendanceGlyph.Wifi -> { for (r in listOf(10f, 7f, 4f)) drawArc(tint, 220f, 100f, false, Offset(12f - r, 15f - r), Size(r * 2, r * 2), style = stroke); drawCircle(tint, 1.6f, Offset(12f, 18f)) }
+                AttendanceGlyph.Clock -> { drawCircle(tint, 9f, Offset(12f, 12f), style = stroke); poly(12f to 6f, 12f to 12f, 16f to 15f) }
+                AttendanceGlyph.Refresh -> { drawArc(tint, 40f, 285f, false, Offset(3f, 3f), Size(18f, 18f), style = stroke); poly(15f to 3f, 20f to 7f, 21f to 2f) }
+                AttendanceGlyph.Apps, AttendanceGlyph.Qr -> { for (x in listOf(3f, 14f)) for (y in listOf(3f, 14f)) drawRect(tint, Offset(x, y), Size(7f, 7f), style = if (icon == AttendanceGlyph.Qr) stroke else androidx.compose.ui.graphics.drawscope.Fill) }
+                AttendanceGlyph.Person -> { drawCircle(tint, 4f, Offset(12f, 6f)); val path = Path().apply { moveTo(4f, 22f); cubicTo(1f, 7f, 23f, 7f, 20f, 22f); close() }; drawPath(path, tint) }
+                AttendanceGlyph.Bell -> { poly(4f to 17f, 6f to 13f, 6f to 8f, 9f to 4f, 15f to 4f, 18f to 8f, 18f to 13f, 20f to 17f, 4f to 17f); drawArc(tint, 0f, 180f, false, Offset(9f, 17f), Size(6f, 5f), style = stroke); line(12f, 2f, 12f, 4f) }
+                AttendanceGlyph.Language -> { line(3f, 5f, 15f, 5f); line(9f, 2f, 9f, 5f); poly(5f to 8f, 9f to 12f, 14f to 15f); poly(13f to 5f, 10f to 11f, 3f to 16f); poly(13f to 22f, 18f to 10f, 23f to 22f); line(15f, 18f, 21f, 18f) }
+            }
+        }
+    }
+}
+
+@Preview(name = "Attendance · synthetic design", widthDp = 393, heightDp = 1500)
+@Composable
+private fun AttendanceReferencePreview() {
+    AttendanceDashboard(
+        today = AttendanceTodayContext("2026-09-16", DutyStatus.OFF_DUTY, null, null,
+            AttendanceSite(null, "Head Office", null, null, 100.0), AttendanceShift("N", "09:00", "17:30"),
+            AttendancePolicy(true, true, true), true),
+        loading = false, error = null, receipt = null, selectedMethod = "gps", hasSelfie = false,
+        hasQr = false, canCheckin = false, canCheckout = false, deviceTime = "19:33:03",
+        onRefresh = {}, onSelfie = {}, onSelectGps = {}, onScanQr = {}, onCheckin = {}, onCheckout = {},
+        onLogout = {}, availableSections = listOf("Presensi", "Antrean", "Jadwal", "Izin", "Notifikasi"),
+        onOpenSection = {}, selfieContent = { Text("Belum ada foto") }, designPreview = true,
+    )
+}

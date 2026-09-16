@@ -1,5 +1,6 @@
 import java.util.Properties
 import java.io.File
+import java.net.URI
 
 plugins {
     alias(libs.plugins.android.application)
@@ -111,7 +112,10 @@ tasks.register("verifyReleaseReadiness") {
         val configuredUrl = inputs.properties["releaseBaseUrl"] as String
         val configuredSigning = inputs.properties["signingReady"] as Boolean
         val configuredStorePath = inputs.properties["signingStorePath"] as String
-        require(configuredUrl.startsWith("https://")) {
+        val releaseUri = runCatching { URI(configuredUrl) }.getOrNull()
+        require(releaseUri != null && releaseUri.scheme == "https" &&
+            !releaseUri.host.isNullOrBlank() && releaseUri.rawUserInfo == null &&
+            releaseUri.rawQuery == null && releaseUri.rawFragment == null) {
             "HRIS release base URL must be configured with HTTPS outside the repository."
         }
         require(configuredSigning) {
@@ -123,7 +127,7 @@ tasks.register("verifyReleaseReadiness") {
     }
 }
 
-tasks.matching { it.name == "bundleRelease" }.configureEach {
+tasks.matching { it.name == "bundleRelease" || it.name == "assembleRelease" }.configureEach {
     dependsOn("verifyReleaseReadiness")
 }
 
@@ -139,6 +143,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.zxing.android.embedded)
+    implementation(libs.play.services.location)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.junit)

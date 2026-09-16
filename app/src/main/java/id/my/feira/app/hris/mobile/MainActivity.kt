@@ -103,16 +103,18 @@ class MainActivity : ComponentActivity() {
                     if (snapshot.capabilities["supervisor_approvals"]?.enabled == true && snapshot.roles.contains("supervisor")) {
                         id.my.feira.app.hris.mobile.supervisor.SupervisorWorkspace(snapshot, logout)
                     } else {
-                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { AttendanceScreen(
+                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, openSection -> AttendanceScreen(
                         todayContext = today,
                         loading = loading,
                         errorMessage = error,
                         latestReceipt = receipt,
                         onRefresh = attendancePresenter::loadToday,
-                        onSubmitAttendance = { action, lat, lon, selfie, method, qrData ->
-                            attendancePresenter.submit(action, lat, lon, selfie, method, qrData)
+                        onSubmitAttendance = { action, lat, lon, selfie, method, qrData, accuracy, capturedAt ->
+                            attendancePresenter.submit(action, lat, lon, selfie, method, qrData, accuracy, capturedAt)
                         },
                         onLogout = logout,
+                        availableSections = sections,
+                        onOpenSection = openSection,
                     ) }
                     }
                     }

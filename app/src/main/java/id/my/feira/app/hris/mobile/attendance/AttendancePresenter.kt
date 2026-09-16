@@ -61,6 +61,8 @@ class AttendancePresenter(
         selfieBase64: String?,
         method: String? = null,
         qrData: String? = null,
+        accuracy: Float? = null,
+        capturedAt: String? = null,
     ) {
         onStateChanged(currentContext, true, null, lastReceipt)
         scope.launch {
@@ -82,8 +84,8 @@ class AttendancePresenter(
                     val eventId = UUID.randomUUID().toString()
                     val payload = org.json.JSONObject(AttendanceSubmitRequest(
                         clientEventId = eventId, method = method ?: if (selfieBase64 != null) "gps_selfie" else "gps",
-                        lat = lat, lon = lon, selfieBase64 = selfieBase64, qrData = qrData,
-                        deviceTimestamp = java.time.Instant.now().toString(),
+                        lat = lat, lon = lon, accuracy = accuracy, selfieBase64 = selfieBase64, qrData = qrData,
+                        deviceTimestamp = capturedAt ?: java.time.Instant.now().toString(),
                     ).asPayloadMap()).put("delivery_version", 1)
                         .put("site_id", currentContext?.site?.id)
                         .put("business_date", currentContext?.date)

@@ -8,6 +8,18 @@ production enablement.
 
 ## Baseline
 
+GPS follow-up (2026-09-16): the Attendance capture button now requests foreground
+device GPS with precise permission, a visible 15-second timeout, accuracy display,
+and retry. Fine/coarse permissions are requested together following the
+[Android permission guidance](https://developer.android.com/develop/sensors-and-location/location/permissions/runtime).
+Fixes expire after 60 seconds and are cleared on backgrounding or Site/date change;
+take the selfie first, then acquire GPS before submitting. Coordinates, accuracy and
+capture time use the existing Mobile V1 payload and encrypted outbox. Server policy
+still decides acceptance. Structural checks pass. After the initial Gradle startup
+stall, the authorized `:app:compileDebugKotlin` rerun passed in 2m 23s on 2026-09-16
+(8 tasks: 2 executed, 6 up-to-date). No new APK, device installation, GPS UAT or
+release acceptance is claimed for this source change.
+
 | Item | Value |
 |---|---|
 | Application ID / namespace | `id.my.feira.app.hris.mobile` |
@@ -188,3 +200,20 @@ QR must pass server signature/expiry/Site/action validation when delivered.
 The earlier checkpoint compiled; later changes were published without new tests/build
 at the user's request. Device acceptance for the changed delivery, QR and ESS flows
 remains pending. Source promotion does not deploy or enable the backend.
+
+## A14 production release controls
+
+Local release-record and rollout-evidence tooling is documented in
+[the A14 runbook](docs/release/A14_RELEASE_RUNBOOK.md). It checks exact artifact and
+contract hashes, owner evidence, stage metrics and post-release review without
+contacting production. UAT and actual production rollout remain pending.
+
+## Foreground location acquisition
+
+Attendance uses high-accuracy Fused Location for current device coordinates. After
+3 seconds, available platform fused/GPS/network providers also participate; acquisition
+is bounded to 30 seconds. Precise permission is required, samples older than 15 seconds
+are rejected, and captured fixes expire after 60 seconds from their sensor timestamp.
+Leaving the foreground cancels capture and clears the fix. Accuracy is shown to the
+user; geofence and receipt acceptance remain server-owned. No Site-coordinate fallback
+or background-location permission is used.

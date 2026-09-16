@@ -22,7 +22,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 @Composable
-fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () -> Unit) {
+fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable (List<String>, (String) -> Unit) -> Unit) {
     val context = LocalContext.current.applicationContext
     val runtime = remember { MobileRuntime.from(context) }
     val scope = rememberCoroutineScope()
@@ -79,11 +79,13 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable () ->
         }
     }
     Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
+        if (tab != "Presensi") PrimaryScrollableTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
             tabs.forEach { label -> Tab(selected = tab == label, onClick = { if (!busy) tab = label }, text = { Text(label) }) }
         }
         when (tab) {
-            "Presensi" -> Box(Modifier.weight(1f)) { attendance() }
+            "Presensi" -> Box(Modifier.weight(1f)) { attendance(tabs) { destination ->
+                if (!busy && destination in tabs) tab = destination
+            } }
             "Antrean" -> OutboxView(account, runtime)
             else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (tab in setOf("Izin", "Koreksi")) key(tab, account) {

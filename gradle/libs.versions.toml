@@ -1,5 +1,5 @@
 [versions]
-agp = "9.3.0"
+agp = "9.4.0"
 kotlin = "2.3.21"
 coreKtx = "1.17.0"
 activityCompose = "1.12.4"
@@ -13,6 +13,7 @@ work = "2.11.2"
 ksp = "2.3.6"
 zxingAndroidEmbedded = "4.3.0"
 orgJson = "20250517"
+playServicesLocation = "21.4.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -32,6 +33,7 @@ androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref =
 androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
 zxing-android-embedded = { module = "com.journeyapps:zxing-android-embedded", version.ref = "zxingAndroidEmbedded" }
 org-json = { module = "org.json:json", version.ref = "orgJson" }
+play-services-location = { module = "com.google.android.gms:play-services-location", version.ref = "playServicesLocation" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
