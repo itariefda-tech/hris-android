@@ -12,8 +12,12 @@ import id.my.feira.app.hris.mobile.attendance.DutyStatus
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.net.URL
 import java.nio.charset.StandardCharsets
+import javax.net.ssl.SSLException
 import java.util.UUID
 
 interface MobileApi {
@@ -181,8 +185,28 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             }
         }
         connection.useResponse()
-    }.getOrElse {
-        MobileResult.Failure(MobileApiError("NETWORK_UNAVAILABLE", "Tidak dapat menghubungi HRIS saat ini.", true))
+    }.getOrElse { cause ->
+        MobileResult.Failure(networkError(cause))
+    }
+
+    private fun networkError(cause: Throwable): MobileApiError {
+        val root = generateSequence(cause) { it.cause }.last()
+        val loopbackDebug = BuildConfig.DEBUG && (
+            baseUrl.startsWith("http://127.0.0.1") ||
+                baseUrl.startsWith("http://localhost")
+            )
+        val message = when {
+            loopbackDebug && root is ConnectException ->
+                "Server HRIS lokal belum terhubung. Aktifkan backend dan sambungkan ulang USB debugging."
+            root is SocketTimeoutException ->
+                "Koneksi ke HRIS melewati batas waktu. Periksa jaringan lalu coba lagi."
+            root is UnknownHostException ->
+                "Alamat server HRIS tidak ditemukan. Periksa jaringan lalu coba lagi."
+            root is SSLException ->
+                "Koneksi aman ke HRIS gagal diverifikasi. Hubungi administrator."
+            else -> "Tidak dapat menghubungi HRIS saat ini."
+        }
+        return MobileApiError("NETWORK_UNAVAILABLE", message, true)
     }
 
     private fun HttpURLConnection.useResponse(): MobileResult<JSONObject> {
