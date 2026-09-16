@@ -160,6 +160,13 @@ no production URL or signing material. A bundle is distributable only after
 `verifyReleaseReadiness`, release lint/build, and `scripts/check-release-artifact.ps1`
 all pass with owner-controlled inputs. Play upload remains a separate owner action.
 
+## A13 controlled-pilot preparation
+
+The acceptance matrix, issue log, and rollback runbook are under `docs/pilot/`. A
+non-mutating device metadata/cold-launch check is available at
+`scripts/check-a13-device-smoke.ps1`. Closed distribution remains blocked until the
+signed A12 gate and all named A13 owners and workflow evidence are complete.
+
 ## Accelerated A4/A6/A7 delivery (2026-09-15)
 
 This checkpoint supersedes the earlier capability-only/A4 scaffold descriptions.
