@@ -1,9 +1,10 @@
 # HRIS Mobile Android
 
-Native Android companion for HRIS SaaS. A3 provides an HTTPS-only Mobile API client,
-secure authentication/bootstrap foundation, and a non-sensitive sign-in shell. It has
-no Attendance flow, location, camera, notification, production URL, or production
-enablement.
+Native Android companion for HRIS SaaS. The current candidate provides secure
+authentication, Attendance with encrypted retry/receipts, QR capture, Employee
+self-service, Supervisor approvals, published payslips, and the Employee V2-derived
+Compose theme. The repository contains no production URL, signing material, or
+production enablement.
 
 ## Baseline
 
@@ -55,9 +56,10 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Environment boundary
 
-`hrisDebugBaseUrl` is an optional local debug property. It must be an HTTPS Mobile API
-base URL; the app deliberately refuses an empty or non-HTTPS URL. Release builds always
-contain an empty value. Never commit a URL, secret, or token in this repository.
+`hrisDebugBaseUrl` is an optional local debug property. Release builds accept the API
+URL and signing inputs only from protected local Gradle properties or environment
+variables. `verifyReleaseReadiness` rejects a missing/non-HTTPS URL, incomplete signing
+values, or a missing keystore. Never commit a URL, secret, token, or signing material.
 
 ## A3 security boundary
 
@@ -149,6 +151,14 @@ passed 17/17 on disposable databases. Device/E2E acceptance remains pending.
   `contracts/mobile/openapi-v1.yaml` and is not copied here until reviewed provenance
   and a checksum are recorded.
 - Android architecture and phase gates: `hris-saas/docs/05-MODULES/android-mobile-blueprint.md`.
+
+## A12 release preparation
+
+The frozen local candidate is `1.0.0-rc1` (`versionCode 8`), API 26–36. Release setup,
+Data Safety inventory, and store copy are under `docs/play/`. The source tree contains
+no production URL or signing material. A bundle is distributable only after
+`verifyReleaseReadiness`, release lint/build, and `scripts/check-release-artifact.ps1`
+all pass with owner-controlled inputs. Play upload remains a separate owner action.
 
 ## Accelerated A4/A6/A7 delivery (2026-09-15)
 

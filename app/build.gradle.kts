@@ -1,4 +1,5 @@
 import java.util.Properties
+import java.io.File
 
 plugins {
     alias(libs.plugins.android.application)
@@ -20,6 +21,30 @@ val debugBaseUrl = providers.gradleProperty("hrisDebugBaseUrl")
     .replace("\\", "\\\\")
     .replace("\"", "\\\"")
 
+fun releaseValue(propertyName: String, environmentName: String): String =
+    providers.gradleProperty(propertyName)
+        .orElse(providers.environmentVariable(environmentName))
+        .orElse(localProperties.getProperty(propertyName, ""))
+        .get()
+        .trim()
+
+val releaseBaseUrlValue = releaseValue("hrisReleaseBaseUrl", "HRIS_RELEASE_BASE_URL")
+    .removeSuffix("/")
+val releaseBaseUrl = releaseBaseUrlValue
+    .replace("\\", "\\\\")
+    .replace("\"", "\\\"")
+val signingStorePath = releaseValue("hrisSigningStoreFile", "HRIS_SIGNING_STORE_FILE")
+val signingStorePassword = releaseValue("hrisSigningStorePassword", "HRIS_SIGNING_STORE_PASSWORD")
+val signingKeyAlias = releaseValue("hrisSigningKeyAlias", "HRIS_SIGNING_KEY_ALIAS")
+val signingKeyPassword = releaseValue("hrisSigningKeyPassword", "HRIS_SIGNING_KEY_PASSWORD")
+val signingValues = listOf(signingStorePath, signingStorePassword, signingKeyAlias, signingKeyPassword)
+val signingReady = signingValues.all(String::isNotBlank)
+val signingStoreResolvedPath = if (signingStorePath.isBlank()) "" else rootProject.file(signingStorePath).absolutePath
+
+if (signingValues.any(String::isNotBlank) && !signingReady) {
+    throw GradleException("Release signing configuration is partial. Provide all four protected signing values.")
+}
+
 android {
     namespace = "id.my.feira.app.hris.mobile"
     compileSdk = 36
@@ -28,10 +53,21 @@ android {
         applicationId = "id.my.feira.app.hris.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.0.0-a11"
+        versionCode = 8
+        versionName = "1.0.0-rc1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (signingReady) {
+            create("release") {
+                storeFile = rootProject.file(signingStorePath)
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -47,7 +83,10 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            buildConfigField("String", "HRIS_BASE_URL", "\"\"")
+            buildConfigField("String", "HRIS_BASE_URL", "\"$releaseBaseUrl\"")
+            if (signingReady) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -60,6 +99,32 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+tasks.register("verifyReleaseReadiness") {
+    group = "verification"
+    description = "Fails unless the distributable release URL and protected signing inputs are complete."
+    inputs.property("releaseBaseUrl", releaseBaseUrlValue)
+    inputs.property("signingReady", signingReady)
+    inputs.property("signingStorePath", signingStoreResolvedPath)
+    doLast {
+        val configuredUrl = inputs.properties["releaseBaseUrl"] as String
+        val configuredSigning = inputs.properties["signingReady"] as Boolean
+        val configuredStorePath = inputs.properties["signingStorePath"] as String
+        require(configuredUrl.startsWith("https://")) {
+            "HRIS release base URL must be configured with HTTPS outside the repository."
+        }
+        require(configuredSigning) {
+            "Release signing inputs are missing. Configure them outside the repository before distribution."
+        }
+        require(File(configuredStorePath).isFile) {
+            "Configured release keystore file does not exist."
+        }
+    }
+}
+
+tasks.matching { it.name == "bundleRelease" }.configureEach {
+    dependsOn("verifyReleaseReadiness")
 }
 
 dependencies {

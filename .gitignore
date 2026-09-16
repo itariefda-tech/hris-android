@@ -7,4 +7,9 @@ app/build/
 captures/
 *.iml
 *.hprof
+*.jks
+*.keystore
+*.p12
+signing.properties
+release.properties
 
