@@ -33,6 +33,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 /** Foreground device capture and existing server-authoritative submit adapter. */
 @Composable
 fun AttendanceScreen(
+    displayName: String,
+    accountReference: String,
     todayContext: AttendanceTodayContext?,
     loading: Boolean,
     errorMessage: String?,
@@ -186,6 +188,8 @@ fun AttendanceScreen(
     }
 
     AttendanceDashboard(
+        displayName = displayName,
+        profilePhotoContent = { AccountProfilePhoto(accountReference, displayName) },
         today = todayContext, loading = loading || isSubmitting,
         error = listOfNotNull(errorMessage, qrError, gpsError).joinToString("\n").takeIf { it.isNotBlank() },
         receipt = latestReceipt, selectedMethod = selectedMethod, hasSelfie = capturedBitmap != null,

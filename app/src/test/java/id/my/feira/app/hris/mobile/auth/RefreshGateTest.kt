@@ -55,6 +55,39 @@ class RefreshGateTest {
         assertNull(cache.load())
     }
 
+    @Test
+    fun photoAuthorizationRefreshesExpiredAccessAndRejectsAnotherAccount() {
+        val refreshes = AtomicInteger()
+        val photoCalls = AtomicInteger()
+        val api = object : MobileApi {
+            override fun login(email: String, password: String, installationId: String) = MobileResult.Success(pair("ma_original"))
+            override fun refresh(credential: MobileTokenPair): MobileResult<MobileTokenPair> {
+                refreshes.incrementAndGet()
+                return MobileResult.Success(pair("ma_rotated"))
+            }
+            override fun logout(credential: MobileTokenPair) = MobileResult.Success(Unit)
+            override fun bootstrap(accessToken: String, deviceSessionId: String) = MobileResult.Success(snapshot())
+            override fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> {
+                photoCalls.incrementAndGet()
+                return if (accessToken == "ma_original") MobileResult.Failure(
+                    MobileApiError("INVALID_ACCESS_TOKEN", "Expired", false),
+                ) else MobileResult.Success(byteArrayOf(1, 2, 3))
+            }
+        }
+        val repository = AuthRepository(api, FakeInstallation(), FakeCredentials(null), FakeBootstrapCache(null))
+        repository.signIn("synthetic@test.local", "synthetic")
+        val rejected = repository.authorized("usr_other") { api.getProfilePhoto(it.accessToken, it.deviceSessionId) }
+        assertTrue(rejected is MobileResult.Failure)
+        assertEquals(0, photoCalls.get())
+        val accepted = repository.authorized("usr_test") { api.getProfilePhoto(it.accessToken, it.deviceSessionId) }
+        assertTrue(accepted is MobileResult.Success)
+        assertEquals(1, refreshes.get())
+        assertEquals(2, photoCalls.get())
+        repository.logout()
+        assertTrue(repository.authorized("usr_test") { api.getProfilePhoto(it.accessToken, it.deviceSessionId) } is MobileResult.Failure)
+        assertEquals(2, photoCalls.get())
+    }
+
     private fun pair(access: String) = MobileTokenPair(access, "mr_placeholder", "", "", "", "ms_placeholder")
 
     private fun snapshot() = BootstrapSnapshot(

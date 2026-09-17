@@ -208,6 +208,28 @@ Local release-record and rollout-evidence tooling is documented in
 contract hashes, owner evidence, stage metrics and post-release review without
 contacting production. UAT and actual production rollout remain pending.
 
+## Attendance dashboard header
+
+The Attendance banner displays the signed-in bootstrap `displayName` at 26 sp
+(previously the 29 sp Masuk / Pulang heading). The motivational text remains on one
+line and scrolls continuously when it overflows. The borderless header grid places
+Project and account name at upper left and the account photo at upper right. The
+marquee shares the next row with the device clock. Menu then notification buttons
+occupy the bottom-left cells; the duty badge sits below the clock at bottom right.
+The clock caption and Discipline slogan are removed.
+The banner label is `ATTENDANCE: {Project}`, using only today's canonical Site name.
+The separate Site/date header and language mock button are removed. Logout replaces
+the People/Empower/Progress slogan beside the company name. Header buttons use
+contrasting icons and 48 dp touch targets. Company branding remains static until the Mobile API supplies tenant
+branding; a Client name is never substituted for the Project or tenant.
+
+Profile photos use authenticated `GET /api/v1/mobile/me/profile-photo` through the
+shared account/refresh gate. The backend derives the photo from the existing profile
+source and returns a metadata-free JPEG thumbnail (up to 256x256 / 128 KiB) with no
+public path. Android bounds and validates the response, blocks redirects, keeps the
+bitmap in composition memory only, and provides loading/empty/error/retry states.
+The backend endpoint must be deployed before the connected app can display photos.
+
 ## Foreground location acquisition
 
 Attendance uses high-accuracy Fused Location for current device coordinates. After

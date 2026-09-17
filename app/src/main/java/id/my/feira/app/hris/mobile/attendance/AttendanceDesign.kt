@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +49,8 @@ internal object AttendanceColors {
 /** Presentation only. Null actions open a labelled mock, never pretend to save data. */
 @Composable
 internal fun AttendanceDashboard(
+    displayName: String,
+    profilePhotoContent: @Composable () -> Unit,
     today: AttendanceTodayContext?,
     loading: Boolean,
     error: String?,
@@ -83,7 +86,7 @@ internal fun AttendanceDashboard(
     MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography) {
         var mockTitle by remember { mutableStateOf<String?>(null) }
         var showMenu by remember { mutableStateOf(false) }
-        var showProfile by remember { mutableStateOf(false) }
+        var showLogout by remember { mutableStateOf(false) }
         var showSelfie by remember { mutableStateOf(false) }
         var activePage by remember { mutableStateOf("Masuk / Pulang") }
         fun openSection(label: String) {
@@ -94,71 +97,27 @@ internal fun AttendanceDashboard(
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Image(painterResource(R.drawable.gmi_logo), "Logo Group Mitra Indonesia", Modifier.size(42.dp))
-                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text("PT. Group Mitra Indonesia", fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                            color = AttendanceColors.Navy)
-                        Text("H R I S", fontSize = 10.sp, letterSpacing = 2.sp, color = AttendanceColors.Muted)
+                AttendancePanel {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Image(painterResource(R.drawable.gmi_logo), "Logo Group Mitra Indonesia", Modifier.size(42.dp))
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text("PT. Group Mitra Indonesia", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                                color = AttendanceColors.Navy)
+                            Text("H R I S", fontSize = 10.sp, letterSpacing = 2.sp, color = AttendanceColors.Muted)
+                        }
+                        RoundAction(AttendanceGlyph.Exit, "Keluar") { showLogout = true }
                     }
-                    Text("People\nEmpower\nProgress", fontSize = 9.sp, lineHeight = 13.sp,
-                        letterSpacing = 1.sp, color = AttendanceColors.Muted, modifier = Modifier.padding(start = 6.dp))
                 }
                 if (designPreview) Notice("PRATINJAU DESAIN • DATA CONTOH", false)
-                AttendancePanel {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Surface(shape = RoundedCornerShape(16.dp), color = Color.White) {
-                                Image(painterResource(R.drawable.gmi_logo), null, Modifier.size(42.dp).padding(6.dp))
-                            }
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(today?.site?.name ?: "Penempatan Anda", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                                Text(today?.date ?: "Data hari ini belum tersedia", fontSize = 12.sp,
-                                    color = AttendanceColors.Muted)
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            RoundAction(AttendanceGlyph.Bell, "Notifikasi") { openSection("Notifikasi") }
-                            RoundAction(AttendanceGlyph.Language, "Bahasa • Mock") { mockTitle = "Pilihan bahasa" }
-                            RoundAction(AttendanceGlyph.Person, "Menu akun") { showProfile = true }
-                            RoundAction(AttendanceGlyph.Apps, "Layanan pegawai") { showMenu = true }
-                        }
-                    }
-                }
                 Surface(shape = RoundedCornerShape(24.dp), color = AttendanceColors.Navy) {
                     Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
                         listOf(AttendanceColors.Navy, Color(0xFF124E68), AttendanceColors.Teal)))) {
                         HeroArchitecture(Modifier.matchParentSize())
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("ATTENDANCE", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp, letterSpacing = 1.sp)
-                                Surface(shape = CircleShape, color = Color.White.copy(alpha = .1f),
-                                    border = BorderStroke(1.dp, Color(0xFFE7C575).copy(alpha = .6f))) {
-                                    Text(when (today?.dutyStatus) {
-                                        DutyStatus.ON_DUTY -> "● ON Duty"
-                                        DutyStatus.OFF_DUTY -> "● OFF Duty"
-                                        DutyStatus.SHIFT_CLOSED -> "● Selesai"
-                                        null -> "Belum tersedia"
-                                    }, Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        color = Color(0xFFFFE3A5), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            Text("Masuk / Pulang", color = Color.White, fontSize = 29.sp, lineHeight = 34.sp,
-                                fontWeight = FontWeight.ExtraBold, modifier = Modifier.semantics { heading() })
-                            Text("Tetap fokus, bekerja aman,\ndan selesaikan tugas terbaikmu.",
-                                color = Color(0xFFCFDFE9), fontSize = 14.sp, lineHeight = 20.sp)
-                            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column {
-                                    Text(deviceTime, color = Color(0xFF9EEBCC), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                    Text("Waktu perangkat", color = Color(0xFFC4DCE4), fontSize = 9.sp)
-                                }
-                                Text("DISCIPLINE CREATES\nA BRIGHTER TOMORROW", color = Color(0xFFCCE4E8),
-                                    fontSize = 8.sp, lineHeight = 13.sp, letterSpacing = 1.sp, textAlign = TextAlign.End)
-                            }
-                        }
+                        AttendanceHeaderGrid(
+                            displayName = displayName, today = today, deviceTime = deviceTime,
+                            profilePhotoContent = profilePhotoContent,
+                            onMenu = { showMenu = true }, onNotifications = { openSection("Notifikasi") },
+                        )
                     }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,10 +225,10 @@ internal fun AttendanceDashboard(
                 availableSections.forEach { name -> TextButton(onClick = { showMenu = false; onOpenSection(name) }) { Text(name) } }
                 if (availableSections.isEmpty()) Text("Layanan belum tersedia untuk akun ini.")
             } }, confirmButton = { TextButton(onClick = { showMenu = false }) { Text("Tutup") } })
-        if (showProfile) AlertDialog(onDismissRequest = { showProfile = false }, title = { Text("Akun Anda") },
+        if (showLogout) AlertDialog(onDismissRequest = { showLogout = false }, title = { Text("Keluar dari akun?") },
             text = { Text("Gunakan Keluar untuk mengakhiri sesi pada perangkat ini.") },
-            dismissButton = { TextButton(onClick = { showProfile = false }) { Text("Tutup") } },
-            confirmButton = { TextButton(onClick = { showProfile = false; onLogout() }) { Text("Keluar") } })
+            dismissButton = { TextButton(onClick = { showLogout = false }) { Text("Batal") } },
+            confirmButton = { TextButton(onClick = { showLogout = false; onLogout() }) { Text("Keluar") } })
         if (showSelfie) AlertDialog(onDismissRequest = { showSelfie = false },
             title = { Text(if (today?.policy?.requireSelfie == true) "Selfie wajib" else "Selfie presensi") },
             text = { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -282,6 +241,71 @@ internal fun AttendanceDashboard(
 }
 
 @Composable
+private fun AttendanceHeaderGrid(
+    displayName: String,
+    profilePhotoContent: @Composable () -> Unit,
+    today: AttendanceTodayContext?,
+    deviceTime: String,
+    onMenu: () -> Unit,
+    onNotifications: () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+        // Keep the same right column across all rows; reserve enough room for the clock.
+        val sideWidth = maxOf(104.dp, maxWidth * .2f)
+        val actionWidth = maxOf(48.dp, (maxWidth - sideWidth) / 4)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 8.dp).heightIn(min = 76.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                    Text("ATTENDANCE: ${today?.site?.name?.takeIf { it.isNotBlank() } ?: "Project belum tersedia"}",
+                        color = Color(0xFFE7C575), fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp, letterSpacing = 1.sp)
+                    Text(displayName.ifBlank { "Pengguna HRIS" }, color = Color.White,
+                        fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.semantics { heading() })
+                }
+                Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) {
+                    profilePhotoContent()
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Tetap fokus, bekerja aman, dan selesaikan tugas terbaikmu.",
+                    modifier = Modifier.weight(1f).padding(end = 8.dp).basicMarquee(iterations = Int.MAX_VALUE),
+                    maxLines = 1, softWrap = false, color = Color(0xFFCFDFE9), fontSize = 14.sp, lineHeight = 22.sp)
+                Text(deviceTime, modifier = Modifier.width(sideWidth), textAlign = TextAlign.Center,
+                    color = Color(0xFF9EEBCC), fontSize = 18.sp, lineHeight = 22.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.width(actionWidth), contentAlignment = Alignment.Center) {
+                        RoundAction(AttendanceGlyph.Apps, "Layanan pegawai", onDark = true,
+                            startPadding = 0.dp, action = onMenu)
+                    }
+                    Box(Modifier.width(actionWidth), contentAlignment = Alignment.Center) {
+                        RoundAction(AttendanceGlyph.Bell, "Notifikasi", onDark = true,
+                            startPadding = 0.dp, action = onNotifications)
+                    }
+                }
+                Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) {
+                    Surface(shape = CircleShape, color = Color.White.copy(alpha = .1f)) {
+                        Text(when (today?.dutyStatus) {
+                            DutyStatus.ON_DUTY -> "● ON Duty"
+                            DutyStatus.OFF_DUTY -> "● OFF Duty"
+                            DutyStatus.SHIFT_CLOSED -> "● Selesai"
+                            null -> "Belum tersedia"
+                        }, Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            color = Color(0xFFFFE3A5), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AttendancePanel(warm: Boolean = false, content: @Composable () -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
         color = if (warm) AttendanceColors.Paper.copy(alpha = .96f) else Color.White.copy(alpha = .9f),
@@ -289,11 +313,12 @@ private fun AttendancePanel(warm: Boolean = false, content: @Composable () -> Un
 }
 
 @Composable
-private fun RoundAction(icon: AttendanceGlyph, label: String, action: () -> Unit) {
-    IconButton(onClick = action, modifier = Modifier.padding(start = 6.dp).size(48.dp)
-        .background(AttendanceColors.Teal.copy(alpha = .08f), CircleShape)) {
+private fun RoundAction(icon: AttendanceGlyph, label: String, onDark: Boolean = false,
+    startPadding: androidx.compose.ui.unit.Dp = 6.dp, action: () -> Unit) {
+    IconButton(onClick = action, modifier = Modifier.padding(start = startPadding).size(48.dp)
+        .background(if (onDark) Color.White.copy(alpha = .12f) else AttendanceColors.Teal.copy(alpha = .08f), CircleShape)) {
         Box(Modifier.semantics { contentDescription = label }) {
-            AttendanceIcon(icon, Modifier.size(22.dp), AttendanceColors.Navy)
+            AttendanceIcon(icon, Modifier.size(22.dp), if (onDark) Color.White else AttendanceColors.Navy)
         }
     }
 }
@@ -463,6 +488,8 @@ internal fun AttendanceIcon(icon: AttendanceGlyph, modifier: Modifier, tint: Col
 @Composable
 private fun AttendanceReferencePreview() {
     AttendanceDashboard(
+        displayName = "Nama Pegawai",
+        profilePhotoContent = { AttendanceIcon(AttendanceGlyph.Person, Modifier.size(64.dp), Color.White) },
         today = AttendanceTodayContext("2026-09-16", DutyStatus.OFF_DUTY, null, null,
             AttendanceSite(null, "Head Office", null, null, 100.0), AttendanceShift("N", "09:00", "17:30"),
             AttendancePolicy(true, true, true), true),

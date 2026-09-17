@@ -27,6 +27,8 @@ interface MobileApi {
     fun refresh(credential: MobileTokenPair): MobileResult<MobileTokenPair>
     fun logout(credential: MobileTokenPair): MobileResult<Unit>
     fun bootstrap(accessToken: String, deviceSessionId: String): MobileResult<BootstrapSnapshot>
+    fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Foto profil belum tersedia.", false))
     fun getAttendanceToday(accessToken: String, deviceSessionId: String): MobileResult<AttendanceTodayContext> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
     fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
@@ -39,6 +41,9 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
     private val baseUrl = configuredBaseUrl.trim().removeSuffix("/")
     override fun employeeRequest(method: String, path: String, body: JSONObject?, accessToken: String, sessionId: String): MobileResult<JSONObject> =
         request(method, path, body, accessToken, sessionId)
+
+    override fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
+        request("GET", "/me/profile-photo", null, accessToken, deviceSessionId).flatMap(ProfilePhotoCodec::decode)
 
     override fun login(email: String, password: String, installationId: String): MobileResult<MobileTokenPair> {
         val payload = JSONObject().apply {
@@ -168,6 +173,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         }
         val connection = (URL("$baseUrl/api/v1/mobile$path").openConnection() as HttpURLConnection).apply {
             requestMethod = method
+            if (path == "/me/profile-photo") instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 15_000
             doInput = true
@@ -184,7 +190,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 outputStream.use { output -> output.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
             }
         }
-        connection.useResponse()
+        connection.useResponse(maxChars = if (path == "/me/profile-photo") 200_000 else null)
     }.getOrElse { cause ->
         MobileResult.Failure(networkError(cause))
     }
@@ -209,11 +215,26 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         return MobileApiError("NETWORK_UNAVAILABLE", message, true)
     }
 
-    private fun HttpURLConnection.useResponse(): MobileResult<JSONObject> {
+    private fun HttpURLConnection.useResponse(maxChars: Int? = null): MobileResult<JSONObject> {
         val status = responseCode
         val stream = if (status in 200..299) inputStream else errorStream
-        val raw = stream?.bufferedReader()?.use(BufferedReader::readText).orEmpty()
-        disconnect()
+        val raw = try {
+            stream?.bufferedReader()?.use { reader ->
+                if (maxChars == null) reader.readText() else {
+                    val text = StringBuilder()
+                    val buffer = CharArray(4096)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        require(text.length + count <= maxChars) { "Profile response exceeds limit" }
+                        text.append(buffer, 0, count)
+                    }
+                    text.toString()
+                }
+            }.orEmpty()
+        } finally {
+            disconnect()
+        }
         val envelope = runCatching { JSONObject(raw) }.getOrElse {
             return MobileResult.Failure(MobileApiError("INVALID_RESPONSE", "Respons HRIS tidak dapat diproses.", status >= 500))
         }

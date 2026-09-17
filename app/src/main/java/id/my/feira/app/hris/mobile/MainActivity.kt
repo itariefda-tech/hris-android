@@ -104,6 +104,8 @@ class MainActivity : ComponentActivity() {
                         id.my.feira.app.hris.mobile.supervisor.SupervisorWorkspace(snapshot, logout)
                     } else {
                     id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, openSection -> AttendanceScreen(
+                        displayName = snapshot.displayName,
+                        accountReference = snapshot.accountReference,
                         todayContext = today,
                         loading = loading,
                         errorMessage = error,
