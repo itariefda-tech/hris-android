@@ -153,10 +153,12 @@ fun AttendanceScreen(
     LaunchedEffect(loading, errorMessage, latestReceipt) {
         if (!loading) isSubmitting = false
     }
-    LaunchedEffect(todayContext?.date, todayContext?.site?.id) {
-        // Evidence from another business date/Site must be captured again.
-        capturedBitmap = null
-        qrValue = null
+    LaunchedEffect(todayContext?.date, todayContext?.site?.id, todayContext?.dutyStatus) {
+        // Evidence from another business date/Site or once checked in (ON_DUTY) must be reset for checkout.
+        if (todayContext?.dutyStatus == DutyStatus.ON_DUTY) {
+            capturedBitmap = null
+            qrValue = null
+        }
         cameraError = null
         qrError = null
         gpsJob?.cancel()
@@ -224,6 +226,10 @@ fun AttendanceScreen(
         isSubmitting = true
         onSubmitAttendance(action, fix?.latitude, fix?.longitude, capturedBitmap?.toBase64(), selectedMethod, qrValue,
             fix?.accuracyMeters, if (selectedMethod == "qr") null else fix?.capturedAt)
+        if (action == "checkin") {
+            capturedBitmap = null
+            qrValue = null
+        }
     }
 
     AttendanceDashboard(

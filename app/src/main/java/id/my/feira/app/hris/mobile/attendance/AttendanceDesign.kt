@@ -287,7 +287,6 @@ internal fun AttendanceDashboard(
                         }
                     }
                 }
-                AttendanceReport(today, receipt, loading, onRefresh) { openSection("Antrean") }
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("PT. GROUP MITRA INDONESIA", fontSize = 8.sp, letterSpacing = 1.sp, color = AttendanceColors.Muted)
@@ -642,13 +641,14 @@ private fun MetricTile(
                 color = Color(0xFF0F172A),
                 maxLines = 1
             )
-            // Alert/info
+            // Alert/info (+1px bold)
             if (detail.isNotBlank()) {
                 Text(
                     detail,
-                    fontSize = 9.5.sp,
-                    lineHeight = 12.sp,
-                    color = AttendanceColors.Muted,
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF475569),
                     maxLines = 1
                 )
             }
@@ -669,39 +669,30 @@ private fun MetricTileWithPhoto(
         color = Color.White.copy(alpha = 0.95f),
         border = BorderStroke(3.dp, tint.copy(alpha = .45f))
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(5.dp)
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Foto Selfie",
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(11.dp)),
+                    .weight(1f)
+                    .fillMaxWidth(0.75f)
+                    .clip(RoundedCornerShape(9.dp)),
                 contentScale = ContentScale.Crop
             )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 3.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "Sudah foto",
-                    color = Color(0xFF1E293B),
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    style = TextStyle(
-                        shadow = Shadow(
-                            color = Color.White.copy(alpha = 0.9f),
-                            blurRadius = 6f
-                        )
-                    ),
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                )
-            }
+            Text(
+                "Sudah foto",
+                color = Color.Black,
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
         }
     }
 }
@@ -965,29 +956,12 @@ private fun ModernSelfieModal(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    "Database Arsip Selfie",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp,
-                                    color = Color(0xFF0F172A)
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFFDBEAFE)
-                                ) {
-                                    Text(
-                                        "Cloud HRIS",
-                                        color = Color(0xFF1D4ED8),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                                    )
-                                }
-                            }
+                            Text(
+                                "Database Arsip Selfie",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = Color(0xFF0F172A)
+                            )
                             Text(
                                 if (isRecorded) "✓ Foto tersimpan di arsip database kepegawaian."
                                 else if (selfieBitmap != null) "Rekam foto ini ke kumpulan arsip selfie."
@@ -1041,7 +1015,7 @@ private fun ModernSelfieModal(
                     }
                 }
 
-                // Action Buttons (Buka Kamera & Tutup)
+                // Action Buttons (Buka Kamera & Tutup - dipaksa 1 row)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1051,19 +1025,23 @@ private fun ModernSelfieModal(
                         enabled = !loading,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(1.25f)
                             .height(46.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.Center
                         ) {
                             AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(18.dp), Color.White)
+                            Spacer(Modifier.width(6.dp))
                             Text(
                                 if (hasSelfie) "Ambil Ulang" else "Buka Kamera",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 12.5.sp,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1074,11 +1052,18 @@ private fun ModernSelfieModal(
                             containerColor = Color(0xFFE2E8F0),
                             contentColor = Color(0xFF1E293B)
                         ),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(0.75f)
                             .height(46.dp)
                     ) {
-                        Text("Tutup", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        Text(
+                            "Tutup",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
