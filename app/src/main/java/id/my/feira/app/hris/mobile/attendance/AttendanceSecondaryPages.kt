@@ -215,10 +215,47 @@ internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit)
 }
 
 /* -------------------------------------------------------------------------- */
-/* 2. HALAMAN JADWAL (Shift Aktif & Kalender Kerja Roster)                    */
+/* 2. HALAMAN JADWAL (Shift Aktif & Kalender Kerja Roster 10 Hari Real)       */
 /* -------------------------------------------------------------------------- */
 @Composable
 internal fun JadwalPage(today: AttendanceTodayContext?, accountReference: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtime = remember { MobileRuntime.from(context) }
+
+    var scheduleItems by remember { mutableStateOf<List<AttendanceScheduleItem>?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var isRefreshing by remember { mutableStateOf(false) }
+
+    fun loadSchedule() {
+        scope.launch {
+            isLoading = scheduleItems == null
+            isRefreshing = scheduleItems != null
+            errorMessage = null
+            val result = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.getSchedule(it.accessToken, it.deviceSessionId)
+                }
+            }
+            isLoading = false
+            isRefreshing = false
+            when (result) {
+                is MobileResult.Success -> {
+                    scheduleItems = result.value
+                    errorMessage = null
+                }
+                is MobileResult.Failure -> {
+                    errorMessage = result.error.message
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(accountReference) {
+        loadSchedule()
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Hero Shift Hari Ini
         Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
@@ -255,63 +292,115 @@ internal fun JadwalPage(today: AttendanceTodayContext?, accountReference: String
             }
         }
 
-        // Kalender Giliran Kerja Mingguan
+        // Kalender Giliran Kerja 10 Hari (3 Hari Lalu, Hari Ini, 6 Hari Kedepan)
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Roster Giliran Kerja Minggu Ini", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
-                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFFEF4444))
-                }
-                Notice("*** Data kalender kerja mingguan di bawah ini masih bersifat Mock / data contoh.", false)
-                Text("Jadwal sinkron otomatis dengan sistem penugasan server HRIS pusat.", fontSize = 12.sp, color = AttendanceColors.Muted)
-
-                val todayDate = remember { LocalDate.now() }
-                val startOfWeek = remember { todayDate.minusDays(todayDate.dayOfWeek.value.toLong() - 1) }
-
-                (0..6).forEach { offset ->
-                    val dayDate = startOfWeek.plusDays(offset.toLong())
-                    val isToday = dayDate == todayDate
-                    val isWeekend = dayDate.dayOfWeek.value >= 6
-                    val dayName = when (dayDate.dayOfWeek.value) {
-                        1 -> "Senin"; 2 -> "Selasa"; 3 -> "Rabu"; 4 -> "Kamis"; 5 -> "Jumat"; 6 -> "Sabtu"; else -> "Minggu"
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (isToday) Color(0xFFE8F5F4) else Color(0xFFF8FAFC),
-                        border = BorderStroke(1.dp, if (isToday) AttendanceColors.Teal else Color(0xFFE2E8F0)),
-                        modifier = Modifier.fillMaxWidth()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Roster Giliran Kerja (10 Hari)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                    OutlinedButton(
+                        onClick = { loadSchedule() },
+                        enabled = !isLoading && !isRefreshing,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(14.dp), AttendanceColors.Navy)
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isRefreshing) "Memuat…" else "Refresh", fontSize = 11.sp)
+                    }
+                }
+                Text("Jadwal resmi 10 hari (3 hari lalu, hari ini, dan 6 hari ke depan) sinkron dari server HRIS.", fontSize = 12.sp, color = AttendanceColors.Muted)
+
+                if (isLoading) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(32.dp))
+                    }
+                } else if (errorMessage != null && scheduleItems == null) {
+                    Notice("Gagal memuat jadwal: $errorMessage", true)
+                    OutlinedButton(onClick = { loadSchedule() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Coba Lagi", fontSize = 12.sp)
+                    }
+                } else {
+                    val list = scheduleItems ?: emptyList()
+                    val todayKey = today?.date ?: LocalDate.now().toString()
+                    val currentDate = runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now())
+
+                    list.forEach { item ->
+                        val itemDate = runCatching { LocalDate.parse(item.date) }.getOrNull()
+                        val isToday = item.date == todayKey
+                        val isPast = itemDate?.isBefore(currentDate) ?: false
+                        val dayName = when (itemDate?.dayOfWeek?.value) {
+                            1 -> "Senin"; 2 -> "Selasa"; 3 -> "Rabu"; 4 -> "Kamis"; 5 -> "Jumat"; 6 -> "Sabtu"; else -> "Minggu"
+                        }
+                        val isOff = item.isOffDay || (item.shiftName?.lowercase()?.contains("libur") == true)
+
+                        val badgeBg = if (isToday) AttendanceColors.Teal
+                            else if (isOff) Color(0xFFEF4444)
+                            else if (isPast) Color(0xFF94A3B8)
+                            else AttendanceColors.Navy
+
+                        val pillBg = if (isToday) Color(0xFFD1FAE5)
+                            else if (isOff) Color(0xFFFEE2E2)
+                            else if (isPast) Color(0xFFF1F5F9)
+                            else Color(0xFFE0E7FF)
+
+                        val pillFg = if (isToday) Color(0xFF065F46)
+                            else if (isOff) Color(0xFF991B1B)
+                            else if (isPast) Color(0xFF475569)
+                            else Color(0xFF3730A3)
+
+                        val pillText = if (isToday) "Hari Ini"
+                            else if (isOff) "Off"
+                            else if (isPast) "Selesai"
+                            else "Siap"
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isToday) Color(0xFFE8F5F4) else Color(0xFFF8FAFC),
+                            border = BorderStroke(1.dp, if (isToday) AttendanceColors.Teal else Color(0xFFE2E8F0)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (isToday) AttendanceColors.Teal else if (isWeekend) Color(0xFFEF4444) else AttendanceColors.Navy
-                                ) {
-                                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(dayName.take(3).uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                        Text("${dayDate.dayOfMonth}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = badgeBg
+                                    ) {
+                                        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(dayName.take(3).uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            Text("${itemDate?.dayOfMonth ?: item.date.takeLast(2)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            item.shiftName?.takeIf { it.isNotBlank() } ?: if (isOff) "Libur Kerja" else "Shift Reguler",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = if (isPast && !isToday) AttendanceColors.Muted else AttendanceColors.Navy
+                                        )
+                                        val timeStr = if (isOff) "Off Duty"
+                                            else if (!item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank())
+                                                "${item.startTime.take(5)} - ${item.endTime.take(5)} WIB"
+                                            else "09:00 - 17:30 WIB"
+                                        Text(timeStr, fontSize = 11.sp, color = AttendanceColors.Muted)
+                                        if (!item.siteName.isNullOrBlank()) {
+                                            Text(item.siteName, fontSize = 10.sp, color = AttendanceColors.Teal)
+                                        }
                                     }
                                 }
-                                Column {
-                                    Text(if (isWeekend) "Libur Kerja" else "Shift Reguler", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
-                                    Text(if (isWeekend) "Off Duty" else "09:00 - 17:30 WIB", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = pillBg
+                                ) {
+                                    Text(
+                                        pillText,
+                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                        color = pillFg
+                                    )
                                 }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = if (isToday) Color(0xFFD1FAE5) else if (isWeekend) Color(0xFFFEE2E2) else Color(0xFFE0E7FF)
-                            ) {
-                                Text(
-                                    if (isToday) "Hari Ini" else if (isWeekend) "Off" else "Siap",
-                                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                    color = if (isToday) Color(0xFF065F46) else if (isWeekend) Color(0xFF991B1B) else Color(0xFF3730A3)
-                                )
                             }
                         }
                     }
@@ -397,7 +486,7 @@ internal fun IzinPage(accountReference: String) {
                         Text("Riwayat Pengajuan", fontWeight = FontWeight.Bold, fontSize = 13.sp,
                             color = if (activeSubTab == "history") Color.White else AttendanceColors.Navy)
                         Spacer(Modifier.width(3.dp))
-                        Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = Color(0xFFEF4444))
+                        Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = Color(0xFFEF4444))
                     }
                 }
             }
@@ -538,7 +627,7 @@ internal fun IzinPage(accountReference: String) {
         } else {
             // History
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Notice("*** Riwayat pengajuan cuti/izin di bawah ini masih berupa data Mock lokal.", false)
+                Notice("** Riwayat pengajuan cuti/izin di bawah ini masih berupa data Mock lokal.", false)
                 val mockRequests = listOf(
                     Triple("Cuti Tahunan", "12 Agu 2026 – 14 Agu 2026", "Disetujui"),
                     Triple("Sakit (Surat Dokter)", "02 Jul 2026", "Disetujui"),
@@ -593,9 +682,9 @@ internal fun KoreksiPage(accountReference: String) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Koreksi Jam Presensi", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
-                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color(0xFFEF4444))
+                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color(0xFFEF4444))
                 }
-                Notice("*** Fitur formulir koreksi presensi dan alur approval atasan masih dalam tahap integrasi (Mock / Orphan).", false)
+                Notice("** Fitur formulir koreksi presensi dan alur approval atasan masih dalam tahap integrasi (Mock / Orphan).", false)
                 Text("Gunakan untuk mengajukan koreksi bila terjadi lupa check-in/check-out atau kendala perangkat di lapangan.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
                 // Chips Tipe Koreksi
@@ -728,7 +817,7 @@ internal fun GajiPage(accountReference: String) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("GAJI BERSIH (TAKE HOME PAY)", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                            Text("***", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            Text("**", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                         }
                         Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.25f)) {
                             Text("Telah Ditransfer ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
@@ -740,14 +829,14 @@ internal fun GajiPage(accountReference: String) {
             }
         }
 
-        Notice("*** Seluruh nilai nominal slip gaji, rincian tunjangan, dan potongan di halaman ini adalah data Mock.", false)
+        Notice("** Seluruh nilai nominal slip gaji, rincian tunjangan, dan potongan di halaman ini adalah data Mock.", false)
 
         // Breakdown Penerimaan & Potongan
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Rincian Komponen Payroll", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
                 }
                 HorizontalDivider(color = Color(0xFFF1F5F9))
 
@@ -775,7 +864,7 @@ internal fun GajiPage(accountReference: String) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Riwayat Slip Gaji", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
                 }
                 listOf("Agustus 2026" to "Rp 8.750.000", "Juli 2026" to "Rp 8.620.000", "Juni 2026" to "Rp 8.750.000").forEach { (period, amount) ->
                     Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
@@ -812,10 +901,10 @@ internal fun DataRecordPage(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text("IDENTITAS & ARSIP BIOMETRIK", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                            Text("***", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            Text("**", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                         }
                         Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFEF4444).copy(alpha = 0.2f)) {
-                            Text("Mock / Orphan ***", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
+                            Text("Mock / Orphan **", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
                         }
                     }
                     Text("Jejak Digital Presensi Terverifikasi", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
@@ -830,7 +919,7 @@ internal fun DataRecordPage(
             }
         }
 
-        Notice("*** Seluruh data arsip biometrik, log audit server, dan histori kamera pada halaman ini masih berstatus Mock / Orphan.", false)
+        Notice("** Seluruh data arsip biometrik, log audit server, dan histori kamera pada halaman ini masih berstatus Mock / Orphan.", false)
 
         // Arsip Foto Selfie Terakhir
         AttendancePanel(warm = true) {
@@ -875,7 +964,7 @@ internal fun DataRecordPage(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Log Jejak Audit Presensi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
                 }
                 Text("Daftar event transaksi presensi yang terekam di sistem:", fontSize = 12.sp, color = AttendanceColors.Muted)
 
@@ -956,9 +1045,9 @@ internal fun ReportPage(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Statistik Kehadiran Bulan Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
                 }
-                Notice("*** Statistik bulanan di bawah ini masih merupakan data simulasi / Mock.", false)
+                Notice("** Statistik bulanan di bawah ini masih merupakan data simulasi / Mock.", false)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MetricMiniCard("Hadir", "21 Hari", Color(0xFF047857), Modifier.weight(1f))
                     MetricMiniCard("Terlambat", "0 Hari", Color(0xFFDC2626), Modifier.weight(1f))
@@ -983,9 +1072,9 @@ internal fun NotifikasiPage(accountReference: String) {
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
             Text("Pemberitahuan & Pengumuman", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
-            Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFFEF4444))
+            Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFFEF4444))
         }
-        Notice("*** Pesan pemberitahuan di bawah ini masih merupakan data simulasi / Mock lokal.", false)
+        Notice("** Pesan pemberitahuan di bawah ini masih merupakan data simulasi / Mock lokal.", false)
         notifications.forEach { (title, msg, date) ->
             Surface(
                 shape = RoundedCornerShape(16.dp),

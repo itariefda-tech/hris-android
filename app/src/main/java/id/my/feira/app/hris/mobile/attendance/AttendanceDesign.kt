@@ -62,7 +62,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal" -> false
     else -> true
 }
 
@@ -198,7 +198,7 @@ internal fun AttendanceDashboard(
                                 )
                                 if (mock) {
                                     Text(
-                                        text = "***",
+                                        text = "**",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = Color(0xFFEF4444)
@@ -230,10 +230,10 @@ internal fun AttendanceDashboard(
                     }
                 }
 
-                // Baris 5 Tombol Shortcut Tab (Tandai *** pada tab mock: Izin, Report, Data record)
+                // Baris 5 Tombol Shortcut Tab (Tandai ** pada tab mock: Izin, Report, Data record)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", isMock = false) { activePage = "Masuk / Pulang" }
-                    Shortcut("Selfie", AttendanceGlyph.Camera, false, isMock = false) { showSelfie = true }
+                    Shortcut("Jadwal", AttendanceGlyph.Calendar, activePage == "Jadwal", isMock = false) { activePage = "Jadwal" }
                     Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", isMock = true) { activePage = "Izin" }
                     Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", isMock = true) { activePage = "Report" }
                     Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", isMock = true) { activePage = "Data record" }
@@ -554,7 +554,7 @@ private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Bo
             AttendanceIcon(icon, Modifier.size(28.dp), if (selected) Color.White else AttendanceColors.Navy)
             if (isMock) {
                 Text(
-                    "***",
+                    "**",
                     color = Color(0xFFEF4444),
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 11.sp,
@@ -1093,7 +1093,7 @@ private fun ModernSelfieModal(
                                     color = Color(0xFF0F172A)
                                 )
                                 Text(
-                                    "***",
+                                    "**",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 13.sp,
                                     color = Color(0xFFEF4444)
@@ -1325,7 +1325,7 @@ private fun IosNavigationModal(
                                             )
                                             if (mock) {
                                                 Text(
-                                                    "***",
+                                                    "**",
                                                     fontWeight = FontWeight.ExtraBold,
                                                     fontSize = 14.sp,
                                                     color = Color(0xFFEF4444)

@@ -73,3 +73,15 @@ data class AttendanceReceipt(
     val siteName: String?,
     val message: String,
 )
+
+data class AttendanceScheduleItem(
+    val date: String,
+    val shiftName: String?,
+    val startTime: String?,
+    val endTime: String?,
+    val siteName: String?,
+    val isReady: Boolean,
+    val isOffDay: Boolean,
+    val workMode: String?,
+)
+

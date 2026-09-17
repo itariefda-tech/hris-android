@@ -4,11 +4,13 @@ import android.os.Build
 import id.my.feira.app.hris.mobile.BuildConfig
 import id.my.feira.app.hris.mobile.attendance.AttendancePolicy
 import id.my.feira.app.hris.mobile.attendance.AttendanceReceipt
+import id.my.feira.app.hris.mobile.attendance.AttendanceScheduleItem
 import id.my.feira.app.hris.mobile.attendance.AttendanceShift
 import id.my.feira.app.hris.mobile.attendance.AttendanceSite
 import id.my.feira.app.hris.mobile.attendance.AttendanceSubmitRequest
 import id.my.feira.app.hris.mobile.attendance.AttendanceTodayContext
 import id.my.feira.app.hris.mobile.attendance.DutyStatus
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
@@ -31,6 +33,8 @@ interface MobileApi {
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Foto profil belum tersedia.", false))
     fun getAttendanceToday(accessToken: String, deviceSessionId: String): MobileResult<AttendanceTodayContext> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
+    fun getSchedule(accessToken: String, deviceSessionId: String): MobileResult<List<AttendanceScheduleItem>> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Jadwal belum tersedia.", false))
     fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
     fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
@@ -41,6 +45,28 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
     private val baseUrl = configuredBaseUrl.trim().removeSuffix("/")
     override fun employeeRequest(method: String, path: String, body: JSONObject?, accessToken: String, sessionId: String): MobileResult<JSONObject> =
         request(method, path, body, accessToken, sessionId)
+
+    override fun getSchedule(accessToken: String, deviceSessionId: String): MobileResult<List<AttendanceScheduleItem>> =
+        employeeRequest("GET", "/schedule", null, accessToken, deviceSessionId).map { data ->
+            val arr = data.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<AttendanceScheduleItem>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list.add(
+                    AttendanceScheduleItem(
+                        date = item.optString("date"),
+                        shiftName = item.optString("shift_name").takeIf { it.isNotBlank() },
+                        startTime = item.optString("start_time").takeIf { it.isNotBlank() },
+                        endTime = item.optString("end_time").takeIf { it.isNotBlank() },
+                        siteName = item.optString("site_name").takeIf { it.isNotBlank() },
+                        isReady = item.optBoolean("ready", false),
+                        isOffDay = item.optBoolean("off_day", false),
+                        workMode = item.optString("work_mode").takeIf { it.isNotBlank() },
+                    )
+                )
+            }
+            list
+        }
 
     override fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
         request("GET", "/me/profile-photo", null, accessToken, deviceSessionId).flatMap(ProfilePhotoCodec::decode)
