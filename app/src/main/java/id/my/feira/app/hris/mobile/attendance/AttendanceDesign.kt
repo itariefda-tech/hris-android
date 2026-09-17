@@ -1,5 +1,11 @@
 package id.my.feira.app.hris.mobile.attendance
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -88,11 +94,13 @@ internal fun AttendanceDashboard(
         var mockTitle by remember { mutableStateOf<String?>(null) }
         var showMenu by remember { mutableStateOf(false) }
         var showLogout by remember { mutableStateOf(false) }
+        var showWorkingLogoutBlocked by remember { mutableStateOf(false) }
         var showSelfie by remember { mutableStateOf(false) }
         var activePage by remember { mutableStateOf("Masuk / Pulang") }
         fun openSection(label: String) {
             if (label in availableSections) onOpenSection(label) else mockTitle = label
         }
+        val isWorking = today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null)
         Box(Modifier.fillMaxSize()) {
             AttendanceWaves(Modifier.matchParentSize())
             Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -106,7 +114,13 @@ internal fun AttendanceDashboard(
                                 color = AttendanceColors.Navy)
                             Text("H R I S", fontSize = 10.sp, letterSpacing = 2.sp, color = AttendanceColors.Muted)
                         }
-                        RoundAction(AttendanceGlyph.Exit, "Keluar") { showLogout = true }
+                        RoundAction(AttendanceGlyph.Exit, "Keluar") {
+                            if (isWorking) {
+                                showWorkingLogoutBlocked = true
+                            } else {
+                                showLogout = true
+                            }
+                        }
                     }
                 }
                 if (designPreview) Notice("PRATINJAU DESAIN • DATA CONTOH", false)
@@ -133,61 +147,18 @@ internal fun AttendanceDashboard(
                 if (today == null && !loading) Notice("Jadwal dan status belum tersedia. Tekan Refresh untuk memuat ulang.", false)
                 if (activePage == "Masuk / Pulang") {
                     AttendancePanel {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MetricTile("Internet", if (internetAvailable) "Online" else "Offline",
-                                    if (internetAvailable) "Koneksi tervalidasi" else "Tidak terhubung",
-                                    AttendanceGlyph.Wifi, AttendanceColors.Blue, Modifier.weight(1f))
-                                MetricTile("GPS", if (gpsBusy) "Mencari…" else if (gpsAccuracyMeters != null) "Aktif" else "Belum diambil",
-                                    gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" } ?: "Lokasi perangkat",
-                                    AttendanceGlyph.Gps, AttendanceColors.Teal, Modifier.weight(1f))
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val radius = today?.site?.radiusMeters
-                                val withinRadius = radiusDistanceMeters != null && radius != null && radiusDistanceMeters <= radius
-                                MetricTile("Radius", when {
-                                    radiusDistanceMeters == null -> "Belum dicek"
-                                    withinRadius -> "Dalam radius"
-                                    else -> "Di luar radius"
-                                }, when {
-                                    radiusDistanceMeters != null && radius != null ->
-                                        "Jarak ${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m · batas ${radius.toInt()} m"
-                                    radius != null -> "Batas Site ${radius.toInt()} m"
-                                    else -> "Data Site belum tersedia"
-                                }, AttendanceGlyph.Pin, AttendanceColors.Gold, Modifier.weight(1f))
-                                MetricTile("Ready", if (today?.ready == true) "Siap absen" else "Belum siap",
-                                    if (today == null) "Menunggu API" else "Status dari server",
-                                    AttendanceGlyph.Shield, AttendanceColors.Teal, Modifier.weight(1f))
-                            }
+                        Column(Modifier.padding(vertical = 10.dp)) {
+                            KpiMarqueePanel(
+                                internetAvailable = internetAvailable,
+                                gpsBusy = gpsBusy,
+                                gpsAccuracyMeters = gpsAccuracyMeters,
+                                radiusDistanceMeters = radiusDistanceMeters,
+                                today = today,
+                            )
                         }
                     }
                     AttendancePanel(warm = true) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = onSelectGps, enabled = !loading && !gpsBusy && today?.policy?.allowGps == true,
-                                    modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                                    AttendanceIcon(AttendanceGlyph.Pin, Modifier.size(20.dp), AttendanceColors.Teal)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (today?.policy?.requireSelfie == true) "GPS + Selfie" else "GPS", fontSize = 12.sp)
-                                }
-                                OutlinedButton(onClick = onCaptureGps, enabled = !loading && !gpsBusy && today?.policy?.allowGps == true,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp)) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(if (gpsBusy) "Mencari GPS…" else if (gpsAccuracyMeters != null) "Ambil ulang GPS" else "Ambil GPS", fontSize = 12.sp)
-                                        Text(if (gpsBusy) "Maks. $LOCATION_TIMEOUT_SECONDS detik" else "Lokasi presisi", fontSize = 9.sp, color = AttendanceColors.Muted)
-                                    }
-                                }
-                            }
-                            Text(if (selectedMethod == "qr") {
-                                if (hasQr) "QR telah dipindai; validasi mengikuti server." else "Belum ada QR yang dipindai."
-                            } else when {
-                                gpsBusy -> "Mencari lokasi perangkat, maksimal $LOCATION_TIMEOUT_SECONDS detik…"
-                                gpsAccuracyMeters != null -> "Lokasi tersedia. Akurasi ±${kotlin.math.ceil(gpsAccuracyMeters.toDouble()).toInt()} m; radius divalidasi server."
-                                else -> "Ambil GPS di area terbuka. Lokasi hanya diakses saat Anda menekan tombol."
-                            },
-                                modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-                                fontSize = 12.sp, color = AttendanceColors.Muted)
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 TextButton(onClick = { showSelfie = true }, enabled = !loading && !gpsBusy) {
                                     AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(19.dp), AttendanceColors.Teal)
@@ -209,8 +180,6 @@ internal fun AttendanceDashboard(
                                 Text(when {
                                     !today.ready -> "Presensi belum siap. Periksa jadwal dan kebijakan Anda."
                                     today.dutyStatus == DutyStatus.SHIFT_CLOSED -> "Presensi hari ini sudah selesai."
-                                    gpsBusy -> "Sedang mengambil lokasi perangkat."
-                                    selectedMethod == "gps" && gpsAccuracyMeters == null -> "Pengiriman GPS menunggu koordinat perangkat yang valid."
                                     selectedMethod == "qr" && !hasQr -> "Pindai QR terlebih dahulu."
                                     today.policy.requireSelfie && !hasSelfie -> "Selfie wajib diambil sebelum mengirim."
                                     else -> "Periksa persyaratan presensi sebelum mengirim."
@@ -237,6 +206,11 @@ internal fun AttendanceDashboard(
                 availableSections.forEach { name -> TextButton(onClick = { showMenu = false; onOpenSection(name) }) { Text(name) } }
                 if (availableSections.isEmpty()) Text("Layanan belum tersedia untuk akun ini.")
             } }, confirmButton = { TextButton(onClick = { showMenu = false }) { Text("Tutup") } })
+        if (showWorkingLogoutBlocked) AlertDialog(
+            onDismissRequest = { showWorkingLogoutBlocked = false },
+            title = { Text("Tidak Dapat Keluar") },
+            text = { Text("Anda sedang dalam jam kerja aktif (sudah check-in). Selesaikan presensi pulang (check-out) terlebih dahulu sebelum dapat keluar dari aplikasi.") },
+            confirmButton = { TextButton(onClick = { showWorkingLogoutBlocked = false }) { Text("Mengerti") } })
         if (showLogout) AlertDialog(onDismissRequest = { showLogout = false }, title = { Text("Keluar dari akun?") },
             text = { Text("Gunakan Keluar untuk mengakhiri sesi pada perangkat ini.") },
             dismissButton = { TextButton(onClick = { showLogout = false }) { Text("Batal") } },
@@ -360,6 +334,137 @@ private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Bo
         border = BorderStroke(1.dp, if (selected) Color(0xFFDDC77B) else Color.White)) {
         Box(contentAlignment = Alignment.Center) {
             AttendanceIcon(icon, Modifier.size(28.dp), if (selected) Color.White else AttendanceColors.Navy)
+        }
+    }
+}
+
+@Composable
+private fun KpiMarqueePanel(
+    internetAvailable: Boolean,
+    gpsBusy: Boolean,
+    gpsAccuracyMeters: Float?,
+    radiusDistanceMeters: Float?,
+    today: AttendanceTodayContext?,
+) {
+    val scrollState = rememberScrollState()
+    var isInteracting by remember { mutableStateOf(false) }
+    var lastInteractionEpochMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(isInteracting) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val timeSinceTouch = now - lastInteractionEpochMs
+            if (!isInteracting && (lastInteractionEpochMs == 0L || timeSinceTouch >= 5000L)) {
+                if (scrollState.maxValue > 0) {
+                    if (scrollState.value >= scrollState.maxValue) {
+                        scrollState.scrollTo(0)
+                    } else {
+                        scrollState.scrollBy(1.5f)
+                    }
+                }
+                delay(16L)
+            } else {
+                delay(100L)
+            }
+        }
+    }
+
+    val radius = today?.site?.radiusMeters
+    val withinRadius = radiusDistanceMeters != null && radius != null && radiusDistanceMeters <= radius
+
+    val methodLabel = when {
+        today?.policy?.requireSelfie == true -> "GPS + Selfie"
+        today?.policy?.allowQr == true && today?.policy?.allowGps == true -> "GPS / QR"
+        today?.policy?.allowQr == true -> "Pindai QR"
+        today?.policy?.allowGps == true -> "Lokasi GPS"
+        else -> "Sesuai Jadwal"
+    }
+    val methodDetail = when {
+        today?.policy?.requireSelfie == true -> "Wajib foto selfie"
+        today?.policy?.allowQr == true -> "Validasi QR Code"
+        else -> "Radius divalidasi server"
+    }
+    val methodGlyph = if (today?.policy?.requireSelfie == true) AttendanceGlyph.Camera
+        else if (today?.policy?.allowQr == true) AttendanceGlyph.Qr
+        else AttendanceGlyph.Pin
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    isInteracting = true
+                    lastInteractionEpochMs = System.currentTimeMillis()
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.pressed }) {
+                            lastInteractionEpochMs = System.currentTimeMillis()
+                        }
+                    } while (event.changes.any { it.pressed })
+                    lastInteractionEpochMs = System.currentTimeMillis()
+                    isInteracting = false
+                }
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState)
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            repeat(2) {
+                MetricTile(
+                    label = "Internet",
+                    value = if (internetAvailable) "Online" else "Offline",
+                    detail = if (internetAvailable) "Koneksi stabil" else "Tidak terhubung",
+                    icon = AttendanceGlyph.Wifi,
+                    tint = AttendanceColors.Blue,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "GPS",
+                    value = if (gpsBusy) "Mencari…" else if (gpsAccuracyMeters != null) "Aktif" else "Belum aktif",
+                    detail = gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" } ?: "Lokasi perangkat",
+                    icon = AttendanceGlyph.Gps,
+                    tint = AttendanceColors.Teal,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "Radius",
+                    value = when {
+                        radiusDistanceMeters == null -> "Belum dicek"
+                        withinRadius -> "Dalam radius"
+                        else -> "Di luar radius"
+                    },
+                    detail = when {
+                        radiusDistanceMeters != null && radius != null ->
+                            "Jarak ${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m · batas ${radius.toInt()} m"
+                        radius != null -> "Batas Site ${radius.toInt()} m"
+                        else -> "Data Site belum tersedia"
+                    },
+                    icon = AttendanceGlyph.Pin,
+                    tint = AttendanceColors.Gold,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "Ready",
+                    value = if (today?.ready == true) "Siap absen" else "Belum siap",
+                    detail = if (today == null) "Menunggu API" else "Status dari server",
+                    icon = AttendanceGlyph.Shield,
+                    tint = AttendanceColors.Teal,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "Metode Absen",
+                    value = methodLabel,
+                    detail = methodDetail,
+                    icon = methodGlyph,
+                    tint = AttendanceColors.Navy,
+                    modifier = Modifier.width(160.dp),
+                )
+            }
         }
     }
 }

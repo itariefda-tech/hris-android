@@ -97,8 +97,12 @@ class MainActivity : ComponentActivity() {
                     }
                     androidx.compose.runtime.key(snapshot.accountReference) {
                     val logout = {
-                        runtime.features.clearAccount(snapshot.accountReference)
-                        presenter.logout()
+                        val isWorking = today?.dutyStatus == id.my.feira.app.hris.mobile.attendance.DutyStatus.ON_DUTY ||
+                            (today?.checkinTime != null && today?.checkoutTime == null)
+                        if (!isWorking) {
+                            runtime.features.clearAccount(snapshot.accountReference)
+                            presenter.logout()
+                        }
                     }
                     if (snapshot.capabilities["supervisor_approvals"]?.enabled == true && snapshot.roles.contains("supervisor")) {
                         id.my.feira.app.hris.mobile.supervisor.SupervisorWorkspace(snapshot, logout)

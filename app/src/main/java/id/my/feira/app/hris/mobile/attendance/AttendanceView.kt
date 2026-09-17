@@ -68,7 +68,6 @@ fun AttendanceScreen(
         if (loading || isSubmitting || gpsBusy || todayContext?.policy?.allowGps != true ||
             !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         selectedMethod = "gps"
-        gpsFix = null
         gpsError = null
         qrError = null
         gpsBusy = true
@@ -78,9 +77,9 @@ fun AttendanceScreen(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
-                gpsError = "Izin lokasi berubah. Izinkan lokasi presisi lalu coba lagi."
+                gpsError = "Izin lokasi presisi diperlukan."
             } catch (failure: Exception) {
-                gpsError = failure.message ?: "GPS belum tersedia. Coba lagi."
+                gpsError = failure.message ?: "Mencari sinyal GPS…"
             } finally {
                 gpsBusy = false
             }
@@ -90,7 +89,7 @@ fun AttendanceScreen(
         if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) captureGps()
         else {
             gpsFix = null
-            gpsError = "Izin lokasi presisi diperlukan. Aktifkan melalui Pengaturan aplikasi > Izin > Lokasi, lalu coba lagi."
+            gpsError = "Izin lokasi presisi diperlukan. Aktifkan melalui Pengaturan aplikasi > Izin > Lokasi."
         }
     }
     fun requestGps() {
@@ -102,7 +101,6 @@ fun AttendanceScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 gpsJob?.cancel()
-                gpsFix = null
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -111,11 +109,33 @@ fun AttendanceScreen(
             gpsJob?.cancel()
         }
     }
+    // Auto-GPS: meminta lokasi dan memperbarui secara berkala selama aplikasi berjalan
+    LaunchedEffect(todayContext?.policy?.allowGps, lifecycleOwner.lifecycle.currentState) {
+        if (todayContext?.policy?.allowGps != false) {
+            if (hasPreciseLocation(context)) {
+                captureGps()
+            } else {
+                locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }
+        }
+        while (true) {
+            delay(12_000L)
+            if (todayContext?.policy?.allowGps != false && !gpsBusy && !isSubmitting && !loading &&
+                lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                if (hasPreciseLocation(context)) {
+                    captureGps()
+                }
+            }
+        }
+    }
     LaunchedEffect(gpsFix) {
         val fix = gpsFix ?: return@LaunchedEffect
-        while (fix.isFresh()) delay(500)
-        gpsFix = null
-        gpsError = "Lokasi sudah kedaluwarsa. Ambil GPS kembali sebelum mengirim."
+        while (fix.isFresh()) delay(1000)
+        // Ketika fix mulai kedaluwarsa, ambil ulang otomatis
+        if (hasPreciseLocation(context) && !gpsBusy && !isSubmitting && !loading &&
+            lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            captureGps()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -175,7 +195,7 @@ fun AttendanceScreen(
 
     val captureReady = if (selectedMethod == "qr") todayContext?.policy?.allowQr == true && !qrValue.isNullOrBlank()
         else todayContext?.policy?.allowGps == true && gpsFix?.isFresh() == true && hasPreciseLocation(context)
-    val eligible = todayContext?.ready == true && !loading && !isSubmitting && !gpsBusy && captureReady &&
+    val eligible = todayContext?.ready == true && !loading && !isSubmitting && captureReady &&
         (todayContext.policy.requireSelfie != true || capturedBitmap != null)
     val canCheckin = eligible && todayContext?.dutyStatus == DutyStatus.OFF_DUTY
     val canCheckout = eligible && todayContext?.dutyStatus == DutyStatus.ON_DUTY
@@ -192,8 +212,8 @@ fun AttendanceScreen(
         if (action == "checkin" && !canCheckin || action == "checkout" && !canCheckout) return
         val fix = gpsFix?.takeIf { it.isFresh() && hasPreciseLocation(context) }
         if (selectedMethod != "qr" && fix == null) {
-            gpsFix = null
-            gpsError = "Ambil GPS presisi kembali sebelum mengirim."
+            gpsError = "Menunggu lokasi GPS perangkat…"
+            requestGps()
             return
         }
         isSubmitting = true
