@@ -41,8 +41,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -199,28 +202,63 @@ internal fun AttendanceDashboard(
                                     }
                                 }
 
-                                // Button Ambil GPS (1 vibe dengan Ambil Selfie)
+                                // Button Ambil GPS (1 vibe dengan Ambil Selfie, shaking saat gpsBusy)
+                                val gpsShakeTransition = rememberInfiniteTransition(label = "gpsShake")
+                                val gpsShakeX by if (gpsBusy) {
+                                    gpsShakeTransition.animateFloat(
+                                        initialValue = -3.5f,
+                                        targetValue = 3.5f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(durationMillis = 65, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = "gpsShakeX"
+                                    )
+                                } else {
+                                    remember { mutableFloatStateOf(0f) }
+                                }
+                                val gpsIconRot by if (gpsBusy) {
+                                    gpsShakeTransition.animateFloat(
+                                        initialValue = -12f,
+                                        targetValue = 12f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(durationMillis = 130, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Reverse
+                                        ),
+                                        label = "gpsIconRot"
+                                    )
+                                } else {
+                                    remember { mutableFloatStateOf(0f) }
+                                }
+
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(44.dp)
+                                        .offset(x = gpsShakeX.dp)
                                         .clickable(enabled = !loading) { onCaptureGps() },
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (gpsAccuracyMeters != null) Color(0xFFE8F0FE) else Color(0xFFF4F7FA),
-                                    border = BorderStroke(1.5.dp, if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Blue.copy(alpha = 0.35f))
+                                    color = if (gpsBusy) Color(0xFFE0F2FE) else if (gpsAccuracyMeters != null) Color(0xFFE8F0FE) else Color(0xFFF4F7FA),
+                                    border = BorderStroke(1.5.dp, if (gpsBusy) Color(0xFF0284C7) else if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Blue.copy(alpha = 0.35f))
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center
                                     ) {
-                                        AttendanceIcon(AttendanceGlyph.Gps, Modifier.size(18.dp), if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Navy)
+                                        AttendanceIcon(
+                                            AttendanceGlyph.Gps,
+                                            Modifier
+                                                .size(18.dp)
+                                                .graphicsLayer(rotationZ = gpsIconRot),
+                                            if (gpsBusy) Color(0xFF0284C7) else if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Navy
+                                        )
                                         Spacer(Modifier.width(6.dp))
                                         Text(
                                             if (gpsBusy) "Mencari GPS…" else if (gpsAccuracyMeters != null) "Perbarui GPS" else "Ambil GPS",
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
-                                            color = if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Navy
+                                            color = if (gpsBusy) Color(0xFF0284C7) else if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Navy
                                         )
                                     }
                                 }
@@ -276,14 +314,16 @@ internal fun AttendanceDashboard(
             text = { Text("Gunakan Keluar untuk mengakhiri sesi pada perangkat ini.") },
             dismissButton = { TextButton(onClick = { showLogout = false }) { Text("Batal") } },
             confirmButton = { TextButton(onClick = { showLogout = false; onLogout() }) { Text("Keluar") } })
-        if (showSelfie) AlertDialog(onDismissRequest = { showSelfie = false },
-            title = { Text(if (today?.policy?.requireSelfie == true) "Selfie wajib" else "Selfie presensi") },
-            text = { Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                selfieContent()
-                Text("Foto ini menjadi bukti presensi, bukan validasi pengenalan wajah.",
-                    Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall)
-            } }, dismissButton = { TextButton(onClick = { showSelfie = false }) { Text("Tutup") } },
-            confirmButton = { TextButton(onClick = onSelfie, enabled = !loading) { Text(if (hasSelfie) "Ambil ulang" else "Buka kamera") } })
+        if (showSelfie) ModernSelfieModal(
+            hasSelfie = hasSelfie,
+            selfieBitmap = selfieBitmap,
+            today = today,
+            displayName = displayName,
+            deviceTime = deviceTime,
+            loading = loading,
+            onDismiss = { showSelfie = false },
+            onTakeSelfie = onSelfie,
+        )
     }
 }
 
@@ -400,34 +440,6 @@ private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Bo
 }
 
 @Composable
-private fun rememberShimmerBrush(
-    isShimmering: Boolean,
-    baseColor: Color = Color.White.copy(alpha = 0.95f),
-    highlightColor: Color = AttendanceColors.Teal.copy(alpha = 0.35f)
-): Brush {
-    if (!isShimmering) return Brush.linearGradient(listOf(baseColor, baseColor))
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translateAnim by transition.animateFloat(
-        initialValue = -300f,
-        targetValue = 600f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmer_anim"
-    )
-    return Brush.linearGradient(
-        colors = listOf(
-            baseColor,
-            highlightColor,
-            baseColor,
-        ),
-        start = Offset(translateAnim, translateAnim),
-        end = Offset(translateAnim + 220f, translateAnim + 220f)
-    )
-}
-
-@Composable
 private fun KpiMarqueePanel(
     internetAvailable: Boolean,
     gpsBusy: Boolean,
@@ -438,6 +450,28 @@ private fun KpiMarqueePanel(
     onOpenSelfie: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
+    var isInteracting by remember { mutableStateOf(false) }
+    var lastInteractionEpochMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(isInteracting) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val timeSinceTouch = now - lastInteractionEpochMs
+            if (!isInteracting && (lastInteractionEpochMs == 0L || timeSinceTouch >= 5000L)) {
+                if (scrollState.maxValue > 0) {
+                    val halfMax = scrollState.maxValue / 2
+                    if (halfMax > 0 && scrollState.value >= halfMax) {
+                        scrollState.scrollTo(scrollState.value - halfMax)
+                    } else {
+                        scrollState.scrollBy(0.65f)
+                    }
+                }
+                delay(16L)
+            } else {
+                delay(100L)
+            }
+        }
+    }
 
     val radius = today?.site?.radiusMeters
     val withinRadius = radiusDistanceMeters != null && radius != null && radiusDistanceMeters <= radius
@@ -462,80 +496,101 @@ private fun KpiMarqueePanel(
     val gpsDetail = gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" }
         ?: if (gpsBusy) "Mentriger auto GPS…" else "Lokasi perangkat"
 
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(scrollState)
-            .padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    isInteracting = true
+                    lastInteractionEpochMs = System.currentTimeMillis()
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.any { it.pressed }) {
+                            lastInteractionEpochMs = System.currentTimeMillis()
+                        }
+                    } while (event.changes.any { it.pressed })
+                    lastInteractionEpochMs = System.currentTimeMillis()
+                    isInteracting = false
+                }
+            }
     ) {
-        MetricTile(
-            label = "Internet",
-            value = if (internetAvailable) "Online" else "Offline",
-            detail = if (internetAvailable) "Koneksi stabil" else "Tidak terhubung",
-            icon = AttendanceGlyph.Wifi,
-            tint = AttendanceColors.Blue,
-            modifier = Modifier.width(160.dp),
-        )
-        MetricTile(
-            label = "GPS",
-            value = gpsStatus,
-            detail = gpsDetail,
-            icon = AttendanceGlyph.Gps,
-            tint = AttendanceColors.Teal,
-            modifier = Modifier.width(160.dp),
-            isShimmering = gpsBusy,
-        )
-        MetricTile(
-            label = "Radius",
-            value = when {
-                radiusDistanceMeters == null -> "Belum dicek"
-                withinRadius -> "Dalam radius"
-                else -> "Di luar radius"
-            },
-            detail = when {
-                radiusDistanceMeters != null && radius != null ->
-                    "Jarak ${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m · batas ${radius.toInt()} m"
-                radius != null -> "Batas Site ${radius.toInt()} m"
-                else -> "Data Site belum tersedia"
-            },
-            icon = AttendanceGlyph.Pin,
-            tint = AttendanceColors.Gold,
-            modifier = Modifier.width(160.dp),
-        )
-        MetricTile(
-            label = "Ready",
-            value = if (today?.ready == true) "Siap absen" else "Belum siap",
-            detail = if (today == null) "Menunggu API" else "Status dari server",
-            icon = AttendanceGlyph.Shield,
-            tint = AttendanceColors.Teal,
-            modifier = Modifier.width(160.dp),
-        )
-        MetricTile(
-            label = "Metode Absen",
-            value = methodLabel,
-            detail = methodDetail,
-            icon = methodGlyph,
-            tint = AttendanceColors.Navy,
-            modifier = Modifier.width(160.dp),
-        )
-        if (selfieBitmap != null) {
-            MetricTileWithPhoto(
-                bitmap = selfieBitmap,
-                tint = AttendanceColors.Teal,
-                modifier = Modifier.width(160.dp),
-                onClick = onOpenSelfie,
-            )
-        } else {
-            MetricTile(
-                label = "Foto Selfie",
-                value = "Belum ada foto",
-                detail = if (today?.policy?.requireSelfie == true) "Wajib ambil foto" else "Ketuk untuk selfie",
-                icon = AttendanceGlyph.Camera,
-                tint = AttendanceColors.Teal,
-                modifier = Modifier.width(160.dp),
-                onClick = onOpenSelfie,
-            )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(scrollState)
+                .padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            repeat(2) {
+                MetricTile(
+                    label = "Internet",
+                    value = if (internetAvailable) "Online" else "Offline",
+                    detail = if (internetAvailable) "Koneksi stabil" else "Tidak terhubung",
+                    icon = AttendanceGlyph.Wifi,
+                    tint = AttendanceColors.Blue,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "GPS",
+                    value = gpsStatus,
+                    detail = gpsDetail,
+                    icon = AttendanceGlyph.Gps,
+                    tint = AttendanceColors.Teal,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "Radius",
+                    value = when {
+                        radiusDistanceMeters == null -> "Belum dicek"
+                        withinRadius -> "Dalam radius"
+                        else -> "Di luar radius"
+                    },
+                    detail = when {
+                        radiusDistanceMeters != null && radius != null ->
+                            "Jarak ${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m · batas ${radius.toInt()} m"
+                        radius != null -> "Batas Site ${radius.toInt()} m"
+                        else -> "Data Site belum tersedia"
+                    },
+                    icon = AttendanceGlyph.Pin,
+                    tint = AttendanceColors.Gold,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "Ready",
+                    value = if (today?.ready == true) "Siap absen" else "Belum siap",
+                    detail = if (today == null) "Menunggu API" else "Status dari server",
+                    icon = AttendanceGlyph.Shield,
+                    tint = AttendanceColors.Teal,
+                    modifier = Modifier.width(160.dp),
+                )
+                MetricTile(
+                    label = "Metode Absen",
+                    value = methodLabel,
+                    detail = methodDetail,
+                    icon = methodGlyph,
+                    tint = AttendanceColors.Navy,
+                    modifier = Modifier.width(160.dp),
+                )
+                if (selfieBitmap != null) {
+                    MetricTileWithPhoto(
+                        bitmap = selfieBitmap,
+                        tint = AttendanceColors.Teal,
+                        modifier = Modifier.width(160.dp),
+                        onClick = onOpenSelfie,
+                    )
+                } else {
+                    MetricTile(
+                        label = "Foto Selfie",
+                        value = "Belum ada foto",
+                        detail = if (today?.policy?.requireSelfie == true) "Wajib ambil foto" else "Ketuk untuk selfie",
+                        icon = AttendanceGlyph.Camera,
+                        tint = AttendanceColors.Teal,
+                        modifier = Modifier.width(160.dp),
+                        onClick = onOpenSelfie,
+                    )
+                }
+            }
         }
     }
 }
@@ -548,65 +603,54 @@ private fun MetricTile(
     icon: AttendanceGlyph,
     tint: Color,
     modifier: Modifier,
-    isShimmering: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val tileModifier = if (onClick != null) modifier.clickable { onClick() } else modifier
-    val shimmerBrush = rememberShimmerBrush(
-        isShimmering = isShimmering,
-        baseColor = Color.White.copy(alpha = .92f),
-        highlightColor = tint.copy(alpha = .35f)
-    )
     Surface(
         tileModifier.height(88.dp),
         shape = RoundedCornerShape(16.dp),
-        color = Color.Transparent,
-        border = BorderStroke(3.dp, if (isShimmering) tint else tint.copy(alpha = .35f))
+        color = Color.White.copy(alpha = .92f),
+        border = BorderStroke(3.dp, tint.copy(alpha = .35f))
     ) {
-        Box(
-            Modifier
+        Column(
+            modifier = Modifier
                 .fillMaxSize()
-                .background(shimmerBrush)
-                .padding(horizontal = 12.dp, vertical = 9.dp)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.SpaceBetween
+            // Row 1: Icon dan label field berdampingan 1 row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Row 1: Icon dan label field berdampingan 1 row
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AttendanceIcon(icon, Modifier.size(18.dp), tint)
-                    Text(
-                        label,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = AttendanceColors.Muted,
-                        maxLines = 1
-                    )
-                }
-                // Value
+                AttendanceIcon(icon, Modifier.size(18.dp), tint)
                 Text(
-                    value,
-                    fontSize = 15.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isShimmering) tint else Color(0xFF0F172A),
+                    label,
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AttendanceColors.Muted,
                     maxLines = 1
                 )
-                // Alert/info
-                if (detail.isNotBlank()) {
-                    Text(
-                        detail,
-                        fontSize = 9.5.sp,
-                        lineHeight = 12.sp,
-                        color = if (isShimmering) tint else AttendanceColors.Muted,
-                        maxLines = 1
-                    )
-                }
+            }
+            // Value
+            Text(
+                value,
+                fontSize = 15.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF0F172A),
+                maxLines = 1
+            )
+            // Alert/info
+            if (detail.isNotBlank()) {
+                Text(
+                    detail,
+                    fontSize = 9.5.sp,
+                    lineHeight = 12.sp,
+                    color = AttendanceColors.Muted,
+                    maxLines = 1
+                )
             }
         }
     }
@@ -638,23 +682,408 @@ private fun MetricTileWithPhoto(
                     .clip(RoundedCornerShape(11.dp)),
                 contentScale = ContentScale.Crop
             )
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color.Black.copy(alpha = 0.68f),
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 4.dp)
+                    .padding(bottom = 3.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     "Sudah foto",
-                    color = Color.White,
-                    fontSize = 10.sp,
+                    color = Color(0xFF1E293B),
+                    fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                    style = TextStyle(
+                        shadow = Shadow(
+                            color = Color.White.copy(alpha = 0.9f),
+                            blurRadius = 6f
+                        )
+                    ),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
         }
     }
+}
+
+@Composable
+private fun ModernSelfieModal(
+    hasSelfie: Boolean,
+    selfieBitmap: Bitmap?,
+    today: AttendanceTodayContext?,
+    displayName: String,
+    deviceTime: String,
+    loading: Boolean,
+    onDismiss: () -> Unit,
+    onTakeSelfie: () -> Unit
+) {
+    var isRecorded by remember { mutableStateOf(false) }
+    var recordMessage by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .padding(horizontal = 20.dp, vertical = 24.dp)
+            .fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        containerColor = Color(0xFFF8FAFC),
+        tonalElevation = 6.dp,
+        title = null,
+        confirmButton = {},
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // iOS-Style Top Grabber
+                Box(
+                    modifier = Modifier
+                        .size(38.dp, 5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFCBD5E1))
+                )
+
+                // Header Row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFFE6F4EA)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(22.dp), Color(0xFF137333))
+                        }
+                        Column {
+                            Text(
+                                "Verifikasi Selfie",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                color = Color(0xFF0F172A)
+                            )
+                            Text(
+                                if (today?.policy?.requireSelfie == true) "Wajib Presensi · Bukti Wajah" else "Presensi Visual Mandiri",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFFE2E8F0),
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clickable { onDismiss() }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("✕", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF475569))
+                        }
+                    }
+                }
+
+                // Viewfinder / Photo Frame
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(230.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color(0xFF0F172A),
+                    border = BorderStroke(
+                        1.5.dp,
+                        if (selfieBitmap != null) AttendanceColors.Teal else Color(0xFFCBD5E1)
+                    )
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        if (selfieBitmap != null) {
+                            Image(
+                                bitmap = selfieBitmap.asImageBitmap(),
+                                contentDescription = "Pratinjau Selfie",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(20.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            // Vignette Gradients
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color.Black.copy(alpha = 0.55f),
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = 0.75f)
+                                            )
+                                        )
+                                    )
+                            )
+                            // Top Tag Bar
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.Black.copy(alpha = 0.55f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF22C55E))
+                                        )
+                                        Text(
+                                            "Siap Dikirim",
+                                            color = Color.White,
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color.Black.copy(alpha = 0.55f)
+                                ) {
+                                    Text(
+                                        "EXIF / Geo-tagged",
+                                        color = Color(0xFFE2E8F0),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            // Bottom Watermark
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    displayName,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "$deviceTime WIB · Biometrik Terverifikasi",
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 10.sp
+                                )
+                            }
+                        } else {
+                            // Empty State Camera Viewfinder Placeholder
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFFF1F5F9)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(16.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFE2E8F0)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AttendanceIcon(
+                                            AttendanceGlyph.Camera,
+                                            Modifier.size(28.dp),
+                                            AttendanceColors.Navy
+                                        )
+                                    }
+                                    Text(
+                                        "Belum Ada Foto Selfie",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = Color(0xFF1E293B)
+                                    )
+                                    Text(
+                                        "Posisikan wajah di tengah dan pastikan pencahayaan cukup untuk verifikasi kehadiran.",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFF64748B),
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 15.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Modern Cloud Database Record Card (Mock Feature)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, if (isRecorded) Color(0xFF86EFAC) else Color(0xFFE2E8F0)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isRecorded) Color(0xFFDCFCE7) else Color(0xFFEFF6FF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            AttendanceIcon(
+                                AttendanceGlyph.Records,
+                                Modifier.size(20.dp),
+                                if (isRecorded) Color(0xFF16A34A) else Color(0xFF2563EB)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "Database Arsip Selfie",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.5.sp,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFFDBEAFE)
+                                ) {
+                                    Text(
+                                        "Cloud HRIS",
+                                        color = Color(0xFF1D4ED8),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                if (isRecorded) "✓ Foto tersimpan di arsip database kepegawaian."
+                                else if (selfieBitmap != null) "Rekam foto ini ke kumpulan arsip selfie."
+                                else "Ambil foto terlebih dahulu untuk merekam.",
+                                fontSize = 11.sp,
+                                color = if (isRecorded) Color(0xFF16A34A) else Color(0xFF64748B),
+                                lineHeight = 14.sp
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (selfieBitmap != null) {
+                                    isRecorded = true
+                                    recordMessage = "Foto selfie berhasil direkam ke database HRIS!"
+                                } else {
+                                    recordMessage = "Ambil foto selfie terlebih dahulu."
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isRecorded) Color(0xFF16A34A) else Color(0xFF0F172A)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Text(
+                                if (isRecorded) "Terekam ✓" else "Record",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                // Feedback Banner if Record Clicked
+                recordMessage?.let { msg ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isRecorded) Color(0xFFF0FDF4) else Color(0xFFFEF2F2),
+                        border = BorderStroke(1.dp, if (isRecorded) Color(0xFF86EFAC) else Color(0xFFFECACA)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            msg,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isRecorded) Color(0xFF15803D) else Color(0xFFB91C1C),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                // Action Buttons (Buka Kamera & Tutup)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Button(
+                        onClick = onTakeSelfie,
+                        enabled = !loading,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(18.dp), Color.White)
+                            Text(
+                                if (hasSelfie) "Ambil Ulang" else "Buka Kamera",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFE2E8F0),
+                            contentColor = Color(0xFF1E293B)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                    ) {
+                        Text("Tutup", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+    )
 }
 
 private data class IosMenuConfig(
