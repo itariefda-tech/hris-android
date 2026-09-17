@@ -46,17 +46,53 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         request("GET", "/me/profile-photo", null, accessToken, deviceSessionId).flatMap(ProfilePhotoCodec::decode)
 
     override fun login(email: String, password: String, installationId: String): MobileResult<MobileTokenPair> {
-        val payload = JSONObject().apply {
+        fun makePayload(replaceSessionKey: String? = null) = JSONObject().apply {
             put("email", email.trim())
             put("password", password)
             put("login_attempt_id", UUID.randomUUID().toString())
+            if (!replaceSessionKey.isNullOrBlank()) {
+                put("replace_session_id", replaceSessionKey)
+            }
             put("device", JSONObject().apply {
                 put("installation_id", installationId)
                 put("label", "${Build.MANUFACTURER} ${Build.MODEL}".take(120))
                 put("os_version", Build.VERSION.RELEASE.take(40))
             })
         }
-        return request("POST", "/auth/login", payload, null, null).flatMap(::tokenPair)
+
+        val firstAttempt = requestWithEnvelope("POST", "/auth/login", makePayload(), null, null)
+        val finalResponse = when (firstAttempt) {
+            is EnvelopeResponse.Success -> firstAttempt
+            is EnvelopeResponse.Error -> {
+                val activeSessions = firstAttempt.envelope.optJSONArray("active_sessions")
+                if (firstAttempt.status == 409 && activeSessions != null && activeSessions.length() > 0) {
+                    // Jika batas sesi tercapai, ambil sesi terlama (elemen terakhir karena urutan DESC) untuk digantikan
+                    val oldest = activeSessions.optJSONObject(activeSessions.length() - 1)
+                        ?: activeSessions.optJSONObject(0)
+                    val replaceKey = oldest?.optString("session_key")
+                    if (!replaceKey.isNullOrBlank()) {
+                        requestWithEnvelope("POST", "/auth/login", makePayload(replaceKey), null, null)
+                    } else {
+                        firstAttempt
+                    }
+                } else {
+                    firstAttempt
+                }
+            }
+            is EnvelopeResponse.Failure -> firstAttempt
+        }
+
+        return when (finalResponse) {
+            is EnvelopeResponse.Success -> tokenPair(finalResponse.data)
+            is EnvelopeResponse.Error -> MobileResult.Failure(
+                MobileApiError(
+                    code = finalResponse.envelope.optString("code", "REQUEST_FAILED"),
+                    message = finalResponse.envelope.optString("message", "Permintaan tidak dapat diproses."),
+                    retryable = finalResponse.envelope.optBoolean("retryable", finalResponse.status == 429 || finalResponse.status >= 500),
+                ),
+            )
+            is EnvelopeResponse.Failure -> MobileResult.Failure(finalResponse.error)
+        }
     }
 
     override fun refresh(credential: MobileTokenPair): MobileResult<MobileTokenPair> =
@@ -161,13 +197,37 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             )
         )
 
+    private sealed interface EnvelopeResponse {
+        data class Success(val data: JSONObject, val envelope: JSONObject) : EnvelopeResponse
+        data class Error(val status: Int, val envelope: JSONObject) : EnvelopeResponse
+        data class Failure(val error: MobileApiError) : EnvelopeResponse
+    }
+
     private fun request(
         method: String,
         path: String,
         body: JSONObject?,
         accessToken: String?,
         sessionId: String?,
-    ): MobileResult<JSONObject> = runCatching {
+    ): MobileResult<JSONObject> = when (val res = requestWithEnvelope(method, path, body, accessToken, sessionId)) {
+        is EnvelopeResponse.Success -> MobileResult.Success(res.data)
+        is EnvelopeResponse.Error -> MobileResult.Failure(
+            MobileApiError(
+                code = res.envelope.optString("code", "REQUEST_FAILED"),
+                message = res.envelope.optString("message", "Permintaan tidak dapat diproses."),
+                retryable = res.envelope.optBoolean("retryable", res.status == 429 || res.status >= 500),
+            ),
+        )
+        is EnvelopeResponse.Failure -> MobileResult.Failure(res.error)
+    }
+
+    private fun requestWithEnvelope(
+        method: String,
+        path: String,
+        body: JSONObject?,
+        accessToken: String?,
+        sessionId: String?,
+    ): EnvelopeResponse = runCatching {
         require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
             "HRIS URL harus diawali http:// atau https://."
         }
@@ -190,9 +250,36 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 outputStream.use { output -> output.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
             }
         }
-        connection.useResponse(maxChars = if (path == "/me/profile-photo") 200_000 else null)
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val raw = try {
+            stream?.bufferedReader()?.use { reader ->
+                val maxChars = if (path == "/me/profile-photo") 200_000 else null
+                if (maxChars == null) reader.readText() else {
+                    val text = StringBuilder()
+                    val buffer = CharArray(4096)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        require(text.length + count <= maxChars) { "Profile response exceeds limit" }
+                        text.append(buffer, 0, count)
+                    }
+                    text.toString()
+                }
+            }.orEmpty()
+        } finally {
+            connection.disconnect()
+        }
+        val envelope = runCatching { JSONObject(raw) }.getOrElse {
+            return EnvelopeResponse.Failure(MobileApiError("INVALID_RESPONSE", "Respons HRIS tidak dapat diproses.", status >= 500))
+        }
+        if (status in 200..299 && envelope.optBoolean("ok", false)) {
+            EnvelopeResponse.Success(envelope.optJSONObject("data") ?: JSONObject(), envelope)
+        } else {
+            EnvelopeResponse.Error(status, envelope)
+        }
     }.getOrElse { cause ->
-        MobileResult.Failure(networkError(cause))
+        EnvelopeResponse.Failure(networkError(cause))
     }
 
     private fun networkError(cause: Throwable): MobileApiError {
@@ -213,41 +300,6 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             else -> "Tidak dapat menghubungi HRIS saat ini."
         }
         return MobileApiError("NETWORK_UNAVAILABLE", message, true)
-    }
-
-    private fun HttpURLConnection.useResponse(maxChars: Int? = null): MobileResult<JSONObject> {
-        val status = responseCode
-        val stream = if (status in 200..299) inputStream else errorStream
-        val raw = try {
-            stream?.bufferedReader()?.use { reader ->
-                if (maxChars == null) reader.readText() else {
-                    val text = StringBuilder()
-                    val buffer = CharArray(4096)
-                    while (true) {
-                        val count = reader.read(buffer)
-                        if (count < 0) break
-                        require(text.length + count <= maxChars) { "Profile response exceeds limit" }
-                        text.append(buffer, 0, count)
-                    }
-                    text.toString()
-                }
-            }.orEmpty()
-        } finally {
-            disconnect()
-        }
-        val envelope = runCatching { JSONObject(raw) }.getOrElse {
-            return MobileResult.Failure(MobileApiError("INVALID_RESPONSE", "Respons HRIS tidak dapat diproses.", status >= 500))
-        }
-        if (status in 200..299 && envelope.optBoolean("ok", false)) {
-            return MobileResult.Success(envelope.optJSONObject("data") ?: JSONObject())
-        }
-        return MobileResult.Failure(
-            MobileApiError(
-                code = envelope.optString("code", "REQUEST_FAILED"),
-                message = envelope.optString("message", "Permintaan tidak dapat diproses."),
-                retryable = envelope.optBoolean("retryable", status == 429 || status >= 500),
-            ),
-        )
     }
 
     private fun tokenPair(data: JSONObject): MobileResult<MobileTokenPair> {
