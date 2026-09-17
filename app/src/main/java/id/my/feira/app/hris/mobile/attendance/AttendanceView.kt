@@ -65,10 +65,9 @@ fun AttendanceScreen(
     var gpsJob by remember { mutableStateOf<Job?>(null) }
 
     fun captureGps() {
-        if (loading || isSubmitting || gpsBusy || todayContext?.policy?.allowGps != true ||
-            !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (loading || isSubmitting || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         selectedMethod = "gps"
-        if (gpsFix?.isFresh() != true) gpsError = null
+        if (gpsFix == null) gpsError = null
         qrError = null
         gpsBusy = true
         gpsJob = captureScope.launch {
@@ -81,7 +80,7 @@ fun AttendanceScreen(
             } catch (_: SecurityException) {
                 gpsError = "Izin lokasi presisi diperlukan."
             } catch (failure: Exception) {
-                if (gpsFix?.isFresh() != true) {
+                if (gpsFix == null) {
                     gpsError = failure.message ?: "Mencari sinyal GPS…"
                 }
             } finally {
@@ -90,14 +89,16 @@ fun AttendanceScreen(
         }
     }
     val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true) captureGps()
+        if (granted[Manifest.permission.ACCESS_FINE_LOCATION] == true || granted[Manifest.permission.ACCESS_COARSE_LOCATION] == true) captureGps()
         else {
             gpsFix = null
-            gpsError = "Izin lokasi presisi diperlukan. Aktifkan melalui Pengaturan aplikasi > Izin > Lokasi."
+            gpsError = "Izin lokasi diperlukan. Aktifkan melalui Pengaturan aplikasi > Izin > Lokasi."
         }
     }
     fun requestGps() {
-        if (loading || isSubmitting || gpsBusy || todayContext?.policy?.allowGps != true) return
+        if (loading || isSubmitting) return
+        gpsJob?.cancel()
+        gpsBusy = false
         if (hasPreciseLocation(context)) captureGps()
         else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }

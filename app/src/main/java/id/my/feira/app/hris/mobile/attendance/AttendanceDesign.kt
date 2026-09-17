@@ -167,21 +167,73 @@ internal fun AttendanceDashboard(
                     }
                     AttendancePanel(warm = true) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton(onClick = { showSelfie = true }, enabled = !loading) {
-                                    AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(19.dp), AttendanceColors.Teal)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(if (hasSelfie) "Selfie siap" else "Ambil selfie", fontSize = 12.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                // Button Ambil Selfie
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clickable(enabled = !loading) { showSelfie = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (hasSelfie) Color(0xFFE6F4EA) else Color(0xFFF1F8F6),
+                                    border = BorderStroke(1.5.dp, if (hasSelfie) Color(0xFF34A853) else AttendanceColors.Teal.copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(18.dp), if (hasSelfie) Color(0xFF137333) else AttendanceColors.Teal)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (hasSelfie) "Selfie Siap ✓" else "Ambil Selfie",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = if (hasSelfie) Color(0xFF137333) else AttendanceColors.Teal
+                                        )
+                                    }
                                 }
-                                if (today?.policy?.allowQr == true) TextButton(onClick = onScanQr, enabled = !loading) {
-                                    AttendanceIcon(AttendanceGlyph.Qr, Modifier.size(19.dp), AttendanceColors.Blue)
-                                    Spacer(Modifier.width(6.dp)); Text("Pindai QR", fontSize = 12.sp)
+
+                                // Button Ambil GPS (1 vibe dengan Ambil Selfie)
+                                Surface(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(44.dp)
+                                        .clickable(enabled = !loading) { onCaptureGps() },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (gpsAccuracyMeters != null) Color(0xFFE8F0FE) else Color(0xFFF4F7FA),
+                                    border = BorderStroke(1.5.dp, if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Blue.copy(alpha = 0.35f))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Gps, Modifier.size(18.dp), if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Navy)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (gpsBusy) "Mencari GPS…" else if (gpsAccuracyMeters != null) "Perbarui GPS" else "Ambil GPS",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            color = if (gpsAccuracyMeters != null) Color(0xFF1A73E8) else AttendanceColors.Navy
+                                        )
+                                    }
+                                }
+                            }
+                            if (today?.policy?.allowQr == true) {
+                                TextButton(onClick = onScanQr, enabled = !loading, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                    AttendanceIcon(AttendanceGlyph.Qr, Modifier.size(18.dp), AttendanceColors.Blue)
+                                    Spacer(Modifier.width(6.dp)); Text("Pindai QR Alternatif", fontSize = 12.sp)
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                AttendanceAction("MASUK", "Mulai bekerja\ndengan semangat", AttendanceGlyph.Enter,
+                                AttendanceAction("MASUK", "Mulai bekerja", AttendanceGlyph.Enter,
                                     listOf(AttendanceColors.Teal, Color(0xFF37B3A9)), canCheckin, Modifier.weight(1f), onCheckin)
-                                AttendanceAction("PULANG", "Akhiri hari\ndengan pencapaian", AttendanceGlyph.Exit,
+                                AttendanceAction("PULANG", "Akhiri hari", AttendanceGlyph.Exit,
                                     listOf(AttendanceColors.Navy, AttendanceColors.Blue), canCheckout, Modifier.weight(1f), onCheckout)
                             }
                             if (!canCheckin && !canCheckout && today != null && !loading) {
@@ -255,7 +307,7 @@ private fun AttendanceHeaderGrid(
                         color = Color(0xFFE7C575), fontWeight = FontWeight.Bold,
                         fontSize = 11.sp, letterSpacing = 1.sp)
                     Text(displayName.ifBlank { "Pengguna HRIS" }, color = Color.White,
-                        fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.semantics { heading() })
                 }
                 Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) {
@@ -264,10 +316,10 @@ private fun AttendanceHeaderGrid(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tetap fokus, bekerja aman, dan selesaikan tugas terbaikmu.",
-                    modifier = Modifier.weight(1f).padding(end = 8.dp).basicMarquee(iterations = Int.MAX_VALUE),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp).basicMarquee(iterations = Int.MAX_VALUE, velocity = 20.dp),
                     maxLines = 1, softWrap = false, color = Color(0xFFCFDFE9), fontSize = 14.sp, lineHeight = 22.sp)
                 Text(deviceTime, modifier = Modifier.width(sideWidth), textAlign = TextAlign.Center,
-                    color = Color(0xFF9EEBCC), fontSize = 18.sp, lineHeight = 22.sp,
+                    color = Color(0xFF9EEBCC), fontSize = 16.sp, lineHeight = 20.sp,
                     fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -480,9 +532,6 @@ private fun KpiMarqueePanel(
                 )
                 if (selfieBitmap != null) {
                     MetricTileWithPhoto(
-                        label = "Foto Selfie",
-                        value = "Sudah foto",
-                        detail = "Ketuk untuk lihat",
                         bitmap = selfieBitmap,
                         tint = AttendanceColors.Teal,
                         modifier = Modifier.width(160.dp),
@@ -516,51 +565,54 @@ private fun MetricTile(
 ) {
     val tileModifier = if (onClick != null) modifier.clickable { onClick() } else modifier
     Surface(
-        tileModifier,
+        tileModifier.height(88.dp),
         shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = .88f),
-        border = BorderStroke(1.dp, tint.copy(alpha = .12f))
+        color = Color.White.copy(alpha = .92f),
+        border = BorderStroke(3.dp, tint.copy(alpha = .35f))
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            AttendanceIcon(icon, Modifier.size(23.dp), tint)
-            Text(label, fontSize = 10.sp, lineHeight = 13.sp, color = AttendanceColors.Muted)
-            Text(value, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
-            if (detail.isNotBlank()) Text(detail, fontSize = 10.sp, lineHeight = 13.sp, color = AttendanceColors.Muted)
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            AttendanceIcon(icon, Modifier.size(22.dp), tint)
+            Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = AttendanceColors.Muted)
+            Text(value, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
+            if (detail.isNotBlank()) Text(detail, fontSize = 9.sp, lineHeight = 12.sp, color = AttendanceColors.Muted, maxLines = 1)
         }
     }
 }
 
 @Composable
 private fun MetricTileWithPhoto(
-    label: String,
-    value: String,
-    detail: String,
     bitmap: Bitmap,
     tint: Color,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.clickable { onClick() },
+        modifier = modifier.height(88.dp).clickable { onClick() },
         shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = .88f),
-        border = BorderStroke(1.dp, tint.copy(alpha = .18f))
+        color = Color.White,
+        border = BorderStroke(3.dp, tint.copy(alpha = .45f))
     ) {
-        Row(
-            Modifier.padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Box(Modifier.fillMaxSize()) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Foto Selfie",
-                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)),
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(13.dp)),
                 contentScale = ContentScale.Crop
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = AttendanceColors.Muted)
-                Text(value, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Teal)
-                if (detail.isNotBlank()) Text(detail, fontSize = 9.sp, lineHeight = 12.sp, color = AttendanceColors.Muted)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color.Black.copy(alpha = 0.68f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+            ) {
+                Text(
+                    "Sudah foto",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
             }
         }
     }

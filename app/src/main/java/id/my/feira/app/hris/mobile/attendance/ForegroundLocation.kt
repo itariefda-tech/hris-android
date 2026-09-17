@@ -43,9 +43,9 @@ internal suspend fun captureForegroundLocation(context: Context): DeviceLocation
         "Lokasi belum aktif. Aktifkan Lokasi di pengaturan perangkat lalu coba lagi."
     }
 
-    // Coba periksa lokasi terakhir yang masih fresh secara instan (0-50ms)
+    // Coba periksa lokasi terakhir yang tersimpan di sistem secara instan (0-50ms)
     val cached = getFastCachedLocation(context, manager)
-    if (cached != null && cached.isFresh()) return cached
+    if (cached != null) return cached
 
     val fix = withTimeoutOrNull(LOCATION_TIMEOUT_MILLIS) {
         coroutineScope {
@@ -64,7 +64,7 @@ internal suspend fun captureForegroundLocation(context: Context): DeviceLocation
     }
     check(hasPreciseLocation(context)) { "Izin lokasi berubah. Izinkan lokasi presisi lalu coba lagi." }
     check(LocationManagerCompat.isLocationEnabled(manager)) { "Lokasi dimatikan. Aktifkan Lokasi lalu coba lagi." }
-    return fix?.takeIf { it.isFresh() }
+    return fix
         ?: getFastCachedLocation(context, manager)
         ?: error("Lokasi belum diperoleh. Pastikan Lokasi dan Akurasi Lokasi Google aktif, lalu coba lagi.")
 }
@@ -80,15 +80,15 @@ private suspend fun getFastCachedLocation(context: Context, manager: LocationMan
                 .addOnCanceledListener { if (cont.isActive) cont.resume(null) }
         }
         val fix = fusedLast?.toDeviceFix()
-        if (fix != null && fix.isFresh()) return fix
+        if (fix != null) return fix
     }
     val enabled = manager.getProviders(true)
-    for (provider in listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+    for (provider in listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "passive")) {
         if (provider in enabled) {
             try {
                 val loc = manager.getLastKnownLocation(provider)
                 val fix = loc?.toDeviceFix()
-                if (fix != null && fix.isFresh()) return fix
+                if (fix != null) return fix
             } catch (_: Exception) {}
         }
     }
@@ -105,7 +105,7 @@ private suspend fun captureFusedLocation(context: Context): DeviceLocationFix? {
             val request = CurrentLocationRequest.Builder()
                 .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
                 .setGranularity(Granularity.GRANULARITY_FINE)
-                .setMaxUpdateAgeMillis(60_000L) // Memperbolehkan lokasi fresh yang tersedia dari sistem
+                .setMaxUpdateAgeMillis(120_000L) // Memperbolehkan lokasi fresh yang tersedia dari sistem
                 .setDurationMillis(LOCATION_TIMEOUT_MILLIS)
                 .build()
             LocationServices.getFusedLocationProviderClient(context)
@@ -130,7 +130,7 @@ private suspend fun captureFusedLocation(context: Context): DeviceLocationFix? {
 private suspend fun capturePlatformLocation(manager: LocationManager): DeviceLocationFix? {
     // "fused" is optional, including on devices without Play services.
     val enabled = manager.getProviders(true)
-    val providers = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
+    val providers = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "passive")
         .filter { it in enabled }
     if (providers.isEmpty()) return null
     var listener: LocationListener? = null
@@ -166,6 +166,14 @@ private suspend fun capturePlatformLocation(manager: LocationManager): DeviceLoc
     }
 }
 
-private fun Location.toDeviceFix(): DeviceLocationFix? = if (!hasAccuracy()) null else
-    DeviceLocationFix.fromSample(latitude, longitude, accuracy, time,
-        elapsedRealtimeNanos / 1_000_000, SystemClock.elapsedRealtime())
+private fun Location.toDeviceFix(): DeviceLocationFix? {
+    val acc = if (hasAccuracy()) accuracy else 25.0f
+    return DeviceLocationFix.fromSample(
+        latitude = latitude,
+        longitude = longitude,
+        accuracy = acc,
+        capturedAtMillis = if (time > 0) time else System.currentTimeMillis(),
+        sampleElapsedMillis = SystemClock.elapsedRealtime(),
+        nowElapsedMillis = SystemClock.elapsedRealtime()
+    )
+}

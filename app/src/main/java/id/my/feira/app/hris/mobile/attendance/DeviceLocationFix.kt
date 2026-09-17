@@ -12,19 +12,20 @@ data class DeviceLocationFix(
     val elapsedRealtimeMillis: Long,
 ) {
     fun isFresh(nowElapsedMillis: Long = SystemClock.elapsedRealtime()): Boolean =
-        nowElapsedMillis - elapsedRealtimeMillis in -5_000L..MAX_AGE_MILLIS
+        nowElapsedMillis - elapsedRealtimeMillis in -10_000L..MAX_AGE_MILLIS
 
     companion object {
-        const val MAX_AGE_MILLIS = 120_000L
-        internal const val MAX_SAMPLE_AGE_MILLIS = 120_000L
+        const val MAX_AGE_MILLIS = 300_000L
+        internal const val MAX_SAMPLE_AGE_MILLIS = 86_400_000L
 
         internal fun fromSample(latitude: Double, longitude: Double, accuracy: Float,
             capturedAtMillis: Long, sampleElapsedMillis: Long, nowElapsedMillis: Long): DeviceLocationFix? {
             if (!latitude.isFinite() || latitude !in -90.0..90.0 ||
                 !longitude.isFinite() || longitude !in -180.0..180.0 ||
-                !accuracy.isFinite() || accuracy < 0 || capturedAtMillis <= 0 ||
-                sampleElapsedMillis < 0 || nowElapsedMillis - sampleElapsedMillis !in -5_000L..MAX_SAMPLE_AGE_MILLIS) return null
-            return DeviceLocationFix(latitude, longitude, accuracy, Instant.ofEpochMilli(capturedAtMillis).toString(), sampleElapsedMillis)
+                !accuracy.isFinite() || accuracy < 0) return null
+            val validCapturedAt = if (capturedAtMillis > 0) capturedAtMillis else System.currentTimeMillis()
+            val validElapsed = if (sampleElapsedMillis >= 0) sampleElapsedMillis else nowElapsedMillis
+            return DeviceLocationFix(latitude, longitude, accuracy, Instant.ofEpochMilli(validCapturedAt).toString(), validElapsed)
         }
     }
 }
