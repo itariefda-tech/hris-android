@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +72,8 @@ internal fun AttendanceDashboard(
     selfieContent: @Composable () -> Unit,
     gpsBusy: Boolean = false,
     gpsAccuracyMeters: Float? = null,
+    internetAvailable: Boolean = false,
+    radiusDistanceMeters: Float? = null,
     onCaptureGps: () -> Unit = {},
     designPreview: Boolean = false,
 ) {
@@ -120,7 +121,7 @@ internal fun AttendanceDashboard(
                         )
                     }
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang") { activePage = "Masuk / Pulang" }
                     Shortcut("Selfie", AttendanceGlyph.Camera, false) { showSelfie = true }
                     Shortcut("Izin", AttendanceGlyph.Document, false, "Izin" !in availableSections) { openSection("Izin") }
@@ -132,22 +133,33 @@ internal fun AttendanceDashboard(
                 if (today == null && !loading) Notice("Jadwal dan status belum tersedia. Tekan Refresh untuk memuat ulang.", false)
                 if (activePage == "Masuk / Pulang") {
                     AttendancePanel {
-                        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MetricTile("Jadwal hari ini", today?.shift?.name ?: "—",
-                                today?.shift?.let { "${it.startTime ?: "—"} – ${it.endTime ?: "—"}" } ?: "Belum tersedia",
-                                AttendanceGlyph.Calendar, AttendanceColors.Gold, Modifier.weight(1.2f))
-                            MetricTile("Status", if (today?.ready == true) "Ready" else "Belum siap", "",
-                                AttendanceGlyph.Shield, AttendanceColors.Teal, Modifier.weight(1f))
-                            MetricTile("Radius", today?.site?.radiusMeters?.let { "${it.toInt()} m" } ?: "—", "",
-                                AttendanceGlyph.Pin, AttendanceColors.Blue, Modifier.weight(1f))
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MetricTile("Internet", if (internetAvailable) "Online" else "Offline",
+                                    if (internetAvailable) "Koneksi tervalidasi" else "Tidak terhubung",
+                                    AttendanceGlyph.Wifi, AttendanceColors.Blue, Modifier.weight(1f))
+                                MetricTile("GPS", if (gpsBusy) "Mencari…" else if (gpsAccuracyMeters != null) "Aktif" else "Belum diambil",
+                                    gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" } ?: "Lokasi perangkat",
+                                    AttendanceGlyph.Gps, AttendanceColors.Teal, Modifier.weight(1f))
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val radius = today?.site?.radiusMeters
+                                val withinRadius = radiusDistanceMeters != null && radius != null && radiusDistanceMeters <= radius
+                                MetricTile("Radius", when {
+                                    radiusDistanceMeters == null -> "Belum dicek"
+                                    withinRadius -> "Dalam radius"
+                                    else -> "Di luar radius"
+                                }, when {
+                                    radiusDistanceMeters != null && radius != null ->
+                                        "Jarak ${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m · batas ${radius.toInt()} m"
+                                    radius != null -> "Batas Site ${radius.toInt()} m"
+                                    else -> "Data Site belum tersedia"
+                                }, AttendanceGlyph.Pin, AttendanceColors.Gold, Modifier.weight(1f))
+                                MetricTile("Ready", if (today?.ready == true) "Siap absen" else "Belum siap",
+                                    if (today == null) "Menunggu API" else "Status dari server",
+                                    AttendanceGlyph.Shield, AttendanceColors.Teal, Modifier.weight(1f))
+                            }
                         }
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricTile("GPS", if (gpsBusy) "Mencari…" else if (gpsAccuracyMeters != null) "Tersedia" else "Belum diambil",
-                            gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" } ?: "Lokasi perangkat",
-                            AttendanceGlyph.Gps, AttendanceColors.Teal, Modifier.weight(1f))
-                        MetricTile("Internet", "Belum dicek", "Mock", AttendanceGlyph.Wifi, AttendanceColors.Blue, Modifier.weight(1f))
-                        MetricTile("Waktu", "Perangkat", "Belum verifikasi server", AttendanceGlyph.Clock, Color(0xFF8964B3), Modifier.weight(1f))
                     }
                     AttendancePanel(warm = true) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -278,7 +290,22 @@ private fun AttendanceHeaderGrid(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.weight(1f))
+                    Column(Modifier.weight(1f).padding(end = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                        Text("Jadwal hari ini", color = Color(0xFFE7C575),
+                            fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, softWrap = false)
+                        Row(verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(14.dp), Color(0xFFCFDFE9))
+                            val start = today?.shift?.startTime?.take(5)?.replace(':', '.') ?: "—"
+                            val end = today?.shift?.endTime?.take(5)?.replace(':', '.') ?: "—"
+                            Text("$start - $end", modifier = Modifier.weight(1f)
+                                .basicMarquee(iterations = Int.MAX_VALUE),
+                                color = Color(0xFFCFDFE9), fontSize = 11.sp, lineHeight = 14.sp,
+                                fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                        }
+                    }
                     Box(Modifier.width(actionWidth), contentAlignment = Alignment.Center) {
                         RoundAction(AttendanceGlyph.Apps, "Layanan pegawai", onDark = true,
                             startPadding = 0.dp, action = onMenu)
@@ -324,17 +351,15 @@ private fun RoundAction(icon: AttendanceGlyph, label: String, onDark: Boolean = 
 }
 
 @Composable
-private fun Shortcut(label: String, icon: AttendanceGlyph, selected: Boolean, mock: Boolean = false, action: () -> Unit) {
-    Surface(onClick = action, modifier = Modifier.width(94.dp).heightIn(min = 100.dp), shape = RoundedCornerShape(19.dp),
+private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Boolean, mock: Boolean = false, action: () -> Unit) {
+    Surface(onClick = action, modifier = Modifier.weight(1f).height(56.dp).semantics {
+        contentDescription = if (mock) "$label (Mock)" else label
+    }, shape = RoundedCornerShape(16.dp),
         color = if (selected) AttendanceColors.Teal else Color.White.copy(alpha = .92f),
         contentColor = if (selected) Color.White else AttendanceColors.Navy,
         border = BorderStroke(1.dp, if (selected) Color(0xFFDDC77B) else Color.White)) {
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 13.dp), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(contentAlignment = Alignment.Center) {
             AttendanceIcon(icon, Modifier.size(28.dp), if (selected) Color.White else AttendanceColors.Navy)
-            Text(label, fontSize = 11.sp, lineHeight = 14.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.Bold)
-            if (selected) Box(Modifier.width(26.dp).height(2.dp).background(AttendanceColors.Gold))
-            if (mock) Text("Mock", fontSize = 9.sp, color = AttendanceColors.Muted)
         }
     }
 }

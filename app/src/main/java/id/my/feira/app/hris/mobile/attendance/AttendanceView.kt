@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.location.Location
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +56,7 @@ fun AttendanceScreen(
     var qrError by remember { mutableStateOf<String?>(null) }
     var deviceTime by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))) }
     val context = LocalContext.current
+    var internetAvailable by remember { mutableStateOf(hasValidatedInternet(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val captureScope = rememberCoroutineScope()
     var gpsFix by remember { mutableStateOf<DeviceLocationFix?>(null) }
@@ -117,6 +121,7 @@ fun AttendanceScreen(
     LaunchedEffect(Unit) {
         while (true) {
             deviceTime = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+            internetAvailable = hasValidatedInternet(context)
             delay(1000)
         }
     }
@@ -174,6 +179,15 @@ fun AttendanceScreen(
         (todayContext.policy.requireSelfie != true || capturedBitmap != null)
     val canCheckin = eligible && todayContext?.dutyStatus == DutyStatus.OFF_DUTY
     val canCheckout = eligible && todayContext?.dutyStatus == DutyStatus.ON_DUTY
+    val radiusDistanceMeters = remember(gpsFix, todayContext?.site) {
+        val fix = gpsFix
+        val site = todayContext?.site
+        if (fix == null || site?.lat == null || site.lng == null) null else {
+            val result = FloatArray(1)
+            Location.distanceBetween(fix.latitude, fix.longitude, site.lat, site.lng, result)
+            result[0]
+        }
+    }
     fun submit(action: String) {
         if (action == "checkin" && !canCheckin || action == "checkout" && !canCheckout) return
         val fix = gpsFix?.takeIf { it.isFresh() && hasPreciseLocation(context) }
@@ -197,6 +211,7 @@ fun AttendanceScreen(
         deviceTime = deviceTime, onRefresh = onRefresh, onSelfie = ::takeSelfie,
         onSelectGps = { selectedMethod = "gps"; qrError = null }, onScanQr = ::scanQr,
         gpsBusy = gpsBusy, gpsAccuracyMeters = gpsFix?.accuracyMeters, onCaptureGps = ::requestGps,
+        internetAvailable = internetAvailable, radiusDistanceMeters = radiusDistanceMeters,
         onCheckin = { submit("checkin") }, onCheckout = { submit("checkout") }, onLogout = onLogout,
         availableSections = availableSections, onOpenSection = onOpenSection,
         selfieContent = {
@@ -208,6 +223,14 @@ fun AttendanceScreen(
             cameraError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         },
     )
+}
+
+private fun hasValidatedInternet(context: android.content.Context): Boolean {
+    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+    val network = manager.activeNetwork ?: return false
+    val capabilities = manager.getNetworkCapabilities(network) ?: return false
+    return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 }
 
 private fun Bitmap.toBase64(): String {
