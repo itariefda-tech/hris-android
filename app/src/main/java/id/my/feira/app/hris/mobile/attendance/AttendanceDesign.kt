@@ -6,11 +6,13 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +23,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -62,6 +67,7 @@ internal fun AttendanceDashboard(
     receipt: AttendanceReceipt?,
     selectedMethod: String,
     hasSelfie: Boolean,
+    selfieBitmap: Bitmap? = null,
     hasQr: Boolean,
     canCheckin: Boolean,
     canCheckout: Boolean,
@@ -154,18 +160,20 @@ internal fun AttendanceDashboard(
                                 gpsAccuracyMeters = gpsAccuracyMeters,
                                 radiusDistanceMeters = radiusDistanceMeters,
                                 today = today,
+                                selfieBitmap = selfieBitmap,
+                                onOpenSelfie = { showSelfie = true },
                             )
                         }
                     }
                     AttendancePanel(warm = true) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                TextButton(onClick = { showSelfie = true }, enabled = !loading && !gpsBusy) {
+                                TextButton(onClick = { showSelfie = true }, enabled = !loading) {
                                     AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(19.dp), AttendanceColors.Teal)
                                     Spacer(Modifier.width(6.dp))
                                     Text(if (hasSelfie) "Selfie siap" else "Ambil selfie", fontSize = 12.sp)
                                 }
-                                if (today?.policy?.allowQr == true) TextButton(onClick = onScanQr, enabled = !loading && !gpsBusy) {
+                                if (today?.policy?.allowQr == true) TextButton(onClick = onScanQr, enabled = !loading) {
                                     AttendanceIcon(AttendanceGlyph.Qr, Modifier.size(19.dp), AttendanceColors.Blue)
                                     Spacer(Modifier.width(6.dp)); Text("Pindai QR", fontSize = 12.sp)
                                 }
@@ -201,11 +209,11 @@ internal fun AttendanceDashboard(
             title = { Text("$title • Mock") },
             text = { Text("Tampilan contoh. Fitur ini belum tersambung dan tidak menyimpan atau mengirim data.") },
             confirmButton = { TextButton(onClick = { mockTitle = null }) { Text("Mengerti") } }) }
-        if (showMenu) AlertDialog(onDismissRequest = { showMenu = false }, title = { Text("Layanan pegawai") },
-            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
-                availableSections.forEach { name -> TextButton(onClick = { showMenu = false; onOpenSection(name) }) { Text(name) } }
-                if (availableSections.isEmpty()) Text("Layanan belum tersedia untuk akun ini.")
-            } }, confirmButton = { TextButton(onClick = { showMenu = false }) { Text("Tutup") } })
+        if (showMenu) IosNavigationModal(
+            availableSections = availableSections,
+            onDismiss = { showMenu = false },
+            onSelectSection = { openSection(it) }
+        )
         if (showWorkingLogoutBlocked) AlertDialog(
             onDismissRequest = { showWorkingLogoutBlocked = false },
             title = { Text("Tidak Dapat Keluar") },
@@ -247,7 +255,7 @@ private fun AttendanceHeaderGrid(
                         color = Color(0xFFE7C575), fontWeight = FontWeight.Bold,
                         fontSize = 11.sp, letterSpacing = 1.sp)
                     Text(displayName.ifBlank { "Pengguna HRIS" }, color = Color.White,
-                        fontSize = 26.sp, lineHeight = 31.sp, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 23.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.semantics { heading() })
                 }
                 Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) {
@@ -345,6 +353,8 @@ private fun KpiMarqueePanel(
     gpsAccuracyMeters: Float?,
     radiusDistanceMeters: Float?,
     today: AttendanceTodayContext?,
+    selfieBitmap: Bitmap? = null,
+    onOpenSelfie: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
     var isInteracting by remember { mutableStateOf(false) }
@@ -359,7 +369,7 @@ private fun KpiMarqueePanel(
                     if (scrollState.value >= scrollState.maxValue) {
                         scrollState.scrollTo(0)
                     } else {
-                        scrollState.scrollBy(1.5f)
+                        scrollState.scrollBy(0.65f)
                     }
                 }
                 delay(16L)
@@ -387,6 +397,10 @@ private fun KpiMarqueePanel(
     val methodGlyph = if (today?.policy?.requireSelfie == true) AttendanceGlyph.Camera
         else if (today?.policy?.allowQr == true) AttendanceGlyph.Qr
         else AttendanceGlyph.Pin
+
+    val gpsStatus = if (gpsAccuracyMeters != null) "Aktif" else if (gpsBusy) "Mencari…" else "Belum aktif"
+    val gpsDetail = gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" }
+        ?: if (gpsBusy) "Mencari sinyal GPS…" else "Lokasi perangkat"
 
     Box(
         modifier = Modifier
@@ -425,8 +439,8 @@ private fun KpiMarqueePanel(
                 )
                 MetricTile(
                     label = "GPS",
-                    value = if (gpsBusy) "Mencari…" else if (gpsAccuracyMeters != null) "Aktif" else "Belum aktif",
-                    detail = gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" } ?: "Lokasi perangkat",
+                    value = gpsStatus,
+                    detail = gpsDetail,
                     icon = AttendanceGlyph.Gps,
                     tint = AttendanceColors.Teal,
                     modifier = Modifier.width(160.dp),
@@ -464,15 +478,49 @@ private fun KpiMarqueePanel(
                     tint = AttendanceColors.Navy,
                     modifier = Modifier.width(160.dp),
                 )
+                if (selfieBitmap != null) {
+                    MetricTileWithPhoto(
+                        label = "Foto Selfie",
+                        value = "Sudah foto",
+                        detail = "Ketuk untuk lihat",
+                        bitmap = selfieBitmap,
+                        tint = AttendanceColors.Teal,
+                        modifier = Modifier.width(160.dp),
+                        onClick = onOpenSelfie,
+                    )
+                } else {
+                    MetricTile(
+                        label = "Foto Selfie",
+                        value = "Belum ada foto",
+                        detail = if (today?.policy?.requireSelfie == true) "Wajib ambil foto" else "Ketuk untuk selfie",
+                        icon = AttendanceGlyph.Camera,
+                        tint = AttendanceColors.Teal,
+                        modifier = Modifier.width(160.dp),
+                        onClick = onOpenSelfie,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MetricTile(label: String, value: String, detail: String, icon: AttendanceGlyph, tint: Color, modifier: Modifier) {
-    Surface(modifier, shape = RoundedCornerShape(16.dp), color = Color.White.copy(alpha = .88f),
-        border = BorderStroke(1.dp, tint.copy(alpha = .12f))) {
+private fun MetricTile(
+    label: String,
+    value: String,
+    detail: String,
+    icon: AttendanceGlyph,
+    tint: Color,
+    modifier: Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val tileModifier = if (onClick != null) modifier.clickable { onClick() } else modifier
+    Surface(
+        tileModifier,
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = .88f),
+        border = BorderStroke(1.dp, tint.copy(alpha = .12f))
+    ) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             AttendanceIcon(icon, Modifier.size(23.dp), tint)
             Text(label, fontSize = 10.sp, lineHeight = 13.sp, color = AttendanceColors.Muted)
@@ -480,6 +528,198 @@ private fun MetricTile(label: String, value: String, detail: String, icon: Atten
             if (detail.isNotBlank()) Text(detail, fontSize = 10.sp, lineHeight = 13.sp, color = AttendanceColors.Muted)
         }
     }
+}
+
+@Composable
+private fun MetricTileWithPhoto(
+    label: String,
+    value: String,
+    detail: String,
+    bitmap: Bitmap,
+    tint: Color,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = .88f),
+        border = BorderStroke(1.dp, tint.copy(alpha = .18f))
+    ) {
+        Row(
+            Modifier.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Foto Selfie",
+                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = AttendanceColors.Muted)
+                Text(value, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Teal)
+                if (detail.isNotBlank()) Text(detail, fontSize = 9.sp, lineHeight = 12.sp, color = AttendanceColors.Muted)
+            }
+        }
+    }
+}
+
+private data class IosMenuConfig(
+    val icon: AttendanceGlyph,
+    val iconBg: Color,
+    val iconTint: Color,
+    val desc: String
+)
+
+@Composable
+private fun IosNavigationModal(
+    availableSections: List<String>,
+    onDismiss: () -> Unit,
+    onSelectSection: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        containerColor = Color(0xFFF8FAFC),
+        tonalElevation = 6.dp,
+        title = null,
+        confirmButton = {},
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // iOS Grabber Pill
+                Box(
+                    modifier = Modifier
+                        .size(38.dp, 5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFCBD5E1))
+                )
+
+                // Header
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        "Layanan Kepegawaian",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A),
+                        fontSize = 17.sp
+                    )
+                    Text(
+                        "Pilih modul atau layanan mandiri HRIS",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF64748B),
+                        fontSize = 12.sp
+                    )
+                }
+
+                // Grouped Card
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White,
+                    border = BorderStroke(0.5.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        if (availableSections.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                Text("Layanan belum tersedia untuk akun ini.", color = Color(0xFF64748B), fontSize = 13.sp)
+                            }
+                        } else {
+                            availableSections.forEachIndexed { index, sectionName ->
+                                val config = when (sectionName.lowercase()) {
+                                    "presensi" -> IosMenuConfig(AttendanceGlyph.Enter, Color(0xFFE6F4EA), Color(0xFF137333), "Pencatatan jam masuk dan pulang kerja")
+                                    "izin" -> IosMenuConfig(AttendanceGlyph.Document, Color(0xFFFEF7E0), Color(0xFFB06000), "Permohonan cuti, sakit, dan izin kerja")
+                                    "jadwal" -> IosMenuConfig(AttendanceGlyph.Calendar, Color(0xFFE8F0FE), Color(0xFF1A73E8), "Kalender kerja & jadwal giliran shift")
+                                    "antrean" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFFCE8E6), Color(0xFFC5221F), "Sinkronisasi bukti presensi tertunda")
+                                    "notifikasi" -> IosMenuConfig(AttendanceGlyph.Bell, Color(0xFFF3E8FD), Color(0xFF7627BB), "Pengumuman dan pemberitahuan penting")
+                                    "report", "laporan" -> IosMenuConfig(AttendanceGlyph.Chart, Color(0xFFE0F2FE), Color(0xFF0284C7), "Rekapitulasi dan riwayat absensi")
+                                    else -> IosMenuConfig(AttendanceGlyph.Apps, Color(0xFFF1F5F9), Color(0xFF475569), "Layanan dan konfigurasi mandiri")
+                                }
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onDismiss()
+                                            onSelectSection(sectionName)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    // iOS Squircle Icon
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(config.iconBg),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AttendanceIcon(config.icon, Modifier.size(20.dp), config.iconTint)
+                                    }
+
+                                    // Texts
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            sectionName,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 15.sp,
+                                            color = Color(0xFF0F172A)
+                                        )
+                                        Text(
+                                            config.desc,
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF64748B),
+                                            lineHeight = 14.sp
+                                        )
+                                    }
+
+                                    // iOS Chevron
+                                    Text(
+                                        ">",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 15.sp,
+                                        color = Color(0xFFCBD5E1)
+                                    )
+                                }
+
+                                if (index < availableSections.size - 1) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(start = 64.dp),
+                                        thickness = 0.5.dp,
+                                        color = Color(0xFFF1F5F9)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // iOS Bottom Close Button
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFE2E8F0),
+                        contentColor = Color(0xFF1E293B)
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Text("Tutup", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                }
+            }
+        }
+    )
 }
 
 @Composable

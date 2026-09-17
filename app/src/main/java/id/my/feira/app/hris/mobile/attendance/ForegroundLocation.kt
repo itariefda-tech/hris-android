@@ -28,7 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-internal const val LOCATION_TIMEOUT_MILLIS = 30_000L
+internal const val LOCATION_TIMEOUT_MILLIS = 15_000L
 internal const val LOCATION_TIMEOUT_SECONDS = LOCATION_TIMEOUT_MILLIS / 1000
 
 internal fun hasPreciseLocation(context: Context): Boolean =
@@ -42,14 +42,15 @@ internal suspend fun captureForegroundLocation(context: Context): DeviceLocation
     check(LocationManagerCompat.isLocationEnabled(manager)) {
         "Lokasi belum aktif. Aktifkan Lokasi di pengaturan perangkat lalu coba lagi."
     }
+
+    // Coba periksa lokasi terakhir yang masih fresh secara instan (0-50ms)
+    val cached = getFastCachedLocation(context, manager)
+    if (cached != null && cached.isFresh()) return cached
+
     val fix = withTimeoutOrNull(LOCATION_TIMEOUT_MILLIS) {
         coroutineScope {
             val fused = async { captureFusedLocation(context) }
-            val platform = async {
-                // A stalled Play service must not consume the whole capture budget.
-                delay(3_000L)
-                capturePlatformLocation(manager)
-            }
+            val platform = async { capturePlatformLocation(manager) }
             try {
                 select<DeviceLocationFix?> {
                     fused.onAwait { it ?: platform.await() }
@@ -64,7 +65,34 @@ internal suspend fun captureForegroundLocation(context: Context): DeviceLocation
     check(hasPreciseLocation(context)) { "Izin lokasi berubah. Izinkan lokasi presisi lalu coba lagi." }
     check(LocationManagerCompat.isLocationEnabled(manager)) { "Lokasi dimatikan. Aktifkan Lokasi lalu coba lagi." }
     return fix?.takeIf { it.isFresh() }
-        ?: error("Lokasi belum diperoleh dalam $LOCATION_TIMEOUT_SECONDS detik. Pastikan Lokasi dan Akurasi Lokasi Google aktif, lalu coba lagi dekat jendela atau area terbuka.")
+        ?: getFastCachedLocation(context, manager)
+        ?: error("Lokasi belum diperoleh. Pastikan Lokasi dan Akurasi Lokasi Google aktif, lalu coba lagi.")
+}
+
+@SuppressLint("MissingPermission")
+private suspend fun getFastCachedLocation(context: Context, manager: LocationManager): DeviceLocationFix? {
+    if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS) {
+        val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+        val fusedLast = suspendCancellableCoroutine<Location?> { cont ->
+            fusedClient.lastLocation
+                .addOnSuccessListener { loc -> if (cont.isActive) cont.resume(loc) }
+                .addOnFailureListener { if (cont.isActive) cont.resume(null) }
+                .addOnCanceledListener { if (cont.isActive) cont.resume(null) }
+        }
+        val fix = fusedLast?.toDeviceFix()
+        if (fix != null && fix.isFresh()) return fix
+    }
+    val enabled = manager.getProviders(true)
+    for (provider in listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+        if (provider in enabled) {
+            try {
+                val loc = manager.getLastKnownLocation(provider)
+                val fix = loc?.toDeviceFix()
+                if (fix != null && fix.isFresh()) return fix
+            } catch (_: Exception) {}
+        }
+    }
+    return null
 }
 
 @SuppressLint("MissingPermission") // Precise permission checked at entry; revocation propagates.
@@ -77,7 +105,7 @@ private suspend fun captureFusedLocation(context: Context): DeviceLocationFix? {
             val request = CurrentLocationRequest.Builder()
                 .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
                 .setGranularity(Granularity.GRANULARITY_FINE)
-                .setMaxUpdateAgeMillis(0) // Derive a current fix, not an unbounded lastLocation.
+                .setMaxUpdateAgeMillis(60_000L) // Memperbolehkan lokasi fresh yang tersedia dari sistem
                 .setDurationMillis(LOCATION_TIMEOUT_MILLIS)
                 .build()
             LocationServices.getFusedLocationProviderClient(context)

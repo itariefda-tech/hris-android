@@ -68,18 +68,22 @@ fun AttendanceScreen(
         if (loading || isSubmitting || gpsBusy || todayContext?.policy?.allowGps != true ||
             !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         selectedMethod = "gps"
-        gpsError = null
+        if (gpsFix?.isFresh() != true) gpsError = null
         qrError = null
         gpsBusy = true
         gpsJob = captureScope.launch {
             try {
-                gpsFix = captureForegroundLocation(context)
+                val fix = captureForegroundLocation(context)
+                gpsFix = fix
+                gpsError = null
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SecurityException) {
                 gpsError = "Izin lokasi presisi diperlukan."
             } catch (failure: Exception) {
-                gpsError = failure.message ?: "Mencari sinyal GPS…"
+                if (gpsFix?.isFresh() != true) {
+                    gpsError = failure.message ?: "Mencari sinyal GPS…"
+                }
             } finally {
                 gpsBusy = false
             }
@@ -119,7 +123,7 @@ fun AttendanceScreen(
             }
         }
         while (true) {
-            delay(12_000L)
+            delay(10_000L)
             if (todayContext?.policy?.allowGps != false && !gpsBusy && !isSubmitting && !loading &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 if (hasPreciseLocation(context)) {
@@ -175,14 +179,14 @@ fun AttendanceScreen(
         else { qrValue = raw; qrError = null; selectedMethod = "qr" }
     }
     fun takeSelfie() {
-        if (loading || isSubmitting || gpsBusy) return
+        if (loading || isSubmitting) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             cameraError = null
             picture.launch(null)
         } else cameraPermission.launch(Manifest.permission.CAMERA)
     }
     fun scanQr() {
-        if (loading || isSubmitting || gpsBusy || todayContext?.policy?.allowQr != true) return
+        if (loading || isSubmitting || todayContext?.policy?.allowQr != true) return
         val activity = context as? Activity ?: run { qrError = "Scanner QR tidak tersedia pada perangkat ini."; return }
         scanner.launch(IntentIntegrator(activity).apply {
             setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
@@ -227,6 +231,7 @@ fun AttendanceScreen(
         today = todayContext, loading = loading || isSubmitting,
         error = listOfNotNull(errorMessage, qrError, gpsError).joinToString("\n").takeIf { it.isNotBlank() },
         receipt = latestReceipt, selectedMethod = selectedMethod, hasSelfie = capturedBitmap != null,
+        selfieBitmap = capturedBitmap,
         hasQr = !qrValue.isNullOrBlank(), canCheckin = canCheckin, canCheckout = canCheckout,
         deviceTime = deviceTime, onRefresh = onRefresh, onSelfie = ::takeSelfie,
         onSelectGps = { selectedMethod = "gps"; qrError = null }, onScanQr = ::scanQr,
