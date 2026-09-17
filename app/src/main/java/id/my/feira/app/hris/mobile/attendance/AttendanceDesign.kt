@@ -61,6 +61,11 @@ internal object AttendanceColors {
     val Paper = Color(0xFFFFFCF5)
 }
 
+internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
+    "presensi", "masuk / pulang", "antrean" -> false
+    else -> true
+}
+
 /** Presentation only. Null actions open a labelled mock, never pretend to save data. */
 @Composable
 internal fun AttendanceDashboard(
@@ -167,6 +172,7 @@ internal fun AttendanceDashboard(
 
                 // Toolbar Pengontrol Hide Bar & Indikator Halaman (Khusus Halaman Sekunder)
                 if (activePage != "Masuk / Pulang") {
+                    val mock = isMockPage(activePage)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -174,22 +180,30 @@ internal fun AttendanceDashboard(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = AttendanceColors.Navy.copy(alpha = 0.08f),
-                            border = BorderStroke(0.5.dp, AttendanceColors.Navy.copy(alpha = 0.15f))
+                            color = if (mock) Color(0xFFFEF2F2) else AttendanceColors.Navy.copy(alpha = 0.08f),
+                            border = BorderStroke(0.5.dp, if (mock) Color(0xFFFCA5A5) else AttendanceColors.Navy.copy(alpha = 0.15f))
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Box(Modifier.size(7.dp).clip(CircleShape).background(AttendanceColors.Teal))
+                                Box(Modifier.size(7.dp).clip(CircleShape).background(if (mock) Color(0xFFEF4444) else AttendanceColors.Teal))
                                 Text(
                                     text = activePage.uppercase(),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = AttendanceColors.Navy,
+                                    color = if (mock) Color(0xFF991B1B) else AttendanceColors.Navy,
                                     letterSpacing = 0.8.sp
                                 )
+                                if (mock) {
+                                    Text(
+                                        text = "***",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFFEF4444)
+                                    )
+                                }
                             }
                         }
 
@@ -216,13 +230,13 @@ internal fun AttendanceDashboard(
                     }
                 }
 
-                // Baris 5 Tombol Shortcut Tab
+                // Baris 5 Tombol Shortcut Tab (Tandai *** pada tab mock: Izin, Report, Data record)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang") { activePage = "Masuk / Pulang" }
-                    Shortcut("Selfie", AttendanceGlyph.Camera, false) { showSelfie = true }
-                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin") { activePage = "Izin" }
-                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report") { activePage = "Report" }
-                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record") { activePage = "Data record" }
+                    Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", isMock = false) { activePage = "Masuk / Pulang" }
+                    Shortcut("Selfie", AttendanceGlyph.Camera, false, isMock = false) { showSelfie = true }
+                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", isMock = true) { activePage = "Izin" }
+                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", isMock = true) { activePage = "Report" }
+                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", isMock = true) { activePage = "Data record" }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
                 error?.takeIf(String::isNotBlank)?.let { Notice(it, true) }
@@ -529,15 +543,26 @@ private fun RoundAction(icon: AttendanceGlyph, label: String, onDark: Boolean = 
 }
 
 @Composable
-private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Boolean, mock: Boolean = false, action: () -> Unit) {
+private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Boolean, isMock: Boolean = false, action: () -> Unit) {
     Surface(onClick = action, modifier = Modifier.weight(1f).height(56.dp).semantics {
-        contentDescription = if (mock) "$label (Mock)" else label
+        contentDescription = if (isMock) "$label (Mock)" else label
     }, shape = RoundedCornerShape(16.dp),
         color = if (selected) AttendanceColors.Teal else Color.White.copy(alpha = .92f),
         contentColor = if (selected) Color.White else AttendanceColors.Navy,
         border = BorderStroke(1.dp, if (selected) Color(0xFFDDC77B) else Color.White)) {
         Box(contentAlignment = Alignment.Center) {
             AttendanceIcon(icon, Modifier.size(28.dp), if (selected) Color.White else AttendanceColors.Navy)
+            if (isMock) {
+                Text(
+                    "***",
+                    color = Color(0xFFEF4444),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 2.dp, end = 5.dp)
+                )
+            }
         }
     }
 }
@@ -1060,12 +1085,20 @@ private fun ModernSelfieModal(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Database Arsip Selfie",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = Color(0xFF0F172A)
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "Database Arsip Selfie",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF0F172A)
+                                )
+                                Text(
+                                    "***",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 13.sp,
+                                    color = Color(0xFFEF4444)
+                                )
+                            }
                             Text(
                                 if (isRecorded) "✓ Foto tersimpan di arsip database kepegawaian."
                                 else if (selfieBitmap != null) "Rekam foto ini ke kumpulan arsip selfie."
@@ -1281,17 +1314,28 @@ private fun IosNavigationModal(
                                     }
 
                                     // Texts
+                                    val mock = isMockPage(sectionName)
                                     Column(modifier = Modifier.weight(1f)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                sectionName,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 15.sp,
+                                                color = Color(0xFF0F172A)
+                                            )
+                                            if (mock) {
+                                                Text(
+                                                    "***",
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 14.sp,
+                                                    color = Color(0xFFEF4444)
+                                                )
+                                            }
+                                        }
                                         Text(
-                                            sectionName,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 15.sp,
-                                            color = Color(0xFF0F172A)
-                                        )
-                                        Text(
-                                            config.desc,
+                                            if (mock) "${config.desc} • [Fitur Mock / Orphan]" else config.desc,
                                             fontSize = 11.sp,
-                                            color = Color(0xFF64748B),
+                                            color = if (mock) Color(0xFFDC2626) else Color(0xFF64748B),
                                             lineHeight = 14.sp
                                         )
                                     }
@@ -1393,7 +1437,7 @@ internal fun Notice(message: String, error: Boolean) {
 }
 
 @Composable
-internal fun AttendanceWaves(modifier: Modifier) {
+private fun AttendanceWaves(modifier: Modifier) {
     Canvas(modifier) {
         val w = size.width; val h = size.height
         drawRect(Brush.linearGradient(listOf(Color(0xFFF8F7F3), Color(0xFFEAF2F4), Color(0xFFF8F2E5))))

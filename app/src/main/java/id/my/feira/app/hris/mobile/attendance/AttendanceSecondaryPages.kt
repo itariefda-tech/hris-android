@@ -258,7 +258,11 @@ internal fun JadwalPage(today: AttendanceTodayContext?, accountReference: String
         // Kalender Giliran Kerja Mingguan
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Roster Giliran Kerja Minggu Ini", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Roster Giliran Kerja Minggu Ini", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFFEF4444))
+                }
+                Notice("*** Data kalender kerja mingguan di bawah ini masih bersifat Mock / data contoh.", false)
                 Text("Jadwal sinkron otomatis dengan sistem penugasan server HRIS pusat.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
                 val todayDate = remember { LocalDate.now() }
@@ -385,9 +389,15 @@ internal fun IzinPage(accountReference: String) {
                     color = if (activeSubTab == "history") AttendanceColors.Teal else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
                         Text("Riwayat Pengajuan", fontWeight = FontWeight.Bold, fontSize = 13.sp,
                             color = if (activeSubTab == "history") Color.White else AttendanceColors.Navy)
+                        Spacer(Modifier.width(3.dp))
+                        Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = Color(0xFFEF4444))
                     }
                 }
             }
@@ -528,6 +538,7 @@ internal fun IzinPage(accountReference: String) {
         } else {
             // History
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Notice("*** Riwayat pengajuan cuti/izin di bawah ini masih berupa data Mock lokal.", false)
                 val mockRequests = listOf(
                     Triple("Cuti Tahunan", "12 Agu 2026 – 14 Agu 2026", "Disetujui"),
                     Triple("Sakit (Surat Dokter)", "02 Jul 2026", "Disetujui"),
@@ -580,7 +591,11 @@ internal fun KoreksiPage(accountReference: String) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         AttendancePanel(warm = true) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Koreksi Jam Presensi", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Koreksi Jam Presensi", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
+                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color(0xFFEF4444))
+                }
+                Notice("*** Fitur formulir koreksi presensi dan alur approval atasan masih dalam tahap integrasi (Mock / Orphan).", false)
                 Text("Gunakan untuk mengajukan koreksi bila terjadi lupa check-in/check-out atau kendala perangkat di lapangan.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
                 // Chips Tipe Koreksi
@@ -711,7 +726,10 @@ internal fun GajiPage(accountReference: String) {
             Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF1E3A8A), AttendanceColors.Teal)))) {
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("GAJI BERSIH (TAKE HOME PAY)", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("GAJI BERSIH (TAKE HOME PAY)", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                            Text("***", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        }
                         Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.25f)) {
                             Text("Telah Ditransfer ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
                         }
@@ -722,10 +740,15 @@ internal fun GajiPage(accountReference: String) {
             }
         }
 
+        Notice("*** Seluruh nilai nominal slip gaji, rincian tunjangan, dan potongan di halaman ini adalah data Mock.", false)
+
         // Breakdown Penerimaan & Potongan
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Rincian Komponen Payroll", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Rincian Komponen Payroll", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                }
                 HorizontalDivider(color = Color(0xFFF1F5F9))
 
                 SalaryRow("Gaji Pokok", "Rp 6.500.000", false)
@@ -750,7 +773,10 @@ internal fun GajiPage(accountReference: String) {
         // Riwayat Slip Gaji Sebelumnya
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Riwayat Slip Gaji", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Riwayat Slip Gaji", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                }
                 listOf("Agustus 2026" to "Rp 8.750.000", "Juli 2026" to "Rp 8.620.000", "Juni 2026" to "Rp 8.750.000").forEach { (period, amount) ->
                     Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -784,9 +810,12 @@ internal fun DataRecordPage(
             Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF134E5E), AttendanceColors.Teal)))) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("IDENTITAS & ARSIP BIOMETRIK", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.2f)) {
-                            Text("Enkripsi Aktif ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("IDENTITAS & ARSIP BIOMETRIK", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                            Text("***", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                        }
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFEF4444).copy(alpha = 0.2f)) {
+                            Text("Mock / Orphan ***", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
                         }
                     }
                     Text("Jejak Digital Presensi Terverifikasi", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
@@ -800,6 +829,8 @@ internal fun DataRecordPage(
                 }
             }
         }
+
+        Notice("*** Seluruh data arsip biometrik, log audit server, dan histori kamera pada halaman ini masih berstatus Mock / Orphan.", false)
 
         // Arsip Foto Selfie Terakhir
         AttendancePanel(warm = true) {
@@ -842,7 +873,10 @@ internal fun DataRecordPage(
         // Log Jejak Digital Presensi
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Log Jejak Audit Presensi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Log Jejak Audit Presensi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                }
                 Text("Daftar event transaksi presensi yang terekam di sistem:", fontSize = 12.sp, color = AttendanceColors.Muted)
 
                 listOf(
@@ -920,7 +954,11 @@ internal fun ReportPage(
         // Statistik Bulanan
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Statistik Kehadiran Bulan Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Statistik Kehadiran Bulan Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                }
+                Notice("*** Statistik bulanan di bawah ini masih merupakan data simulasi / Mock.", false)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MetricMiniCard("Hadir", "21 Hari", Color(0xFF047857), Modifier.weight(1f))
                     MetricMiniCard("Terlambat", "0 Hari", Color(0xFFDC2626), Modifier.weight(1f))
@@ -943,7 +981,11 @@ internal fun NotifikasiPage(accountReference: String) {
             Triple("Slip Gaji Periode September Terbit", "Slip gaji periode September 2026 telah selesai diproses dan dapat diakses pada menu Gaji.", "15 Sep 2026"),
             Triple("Pembaruan Sistem Presensi Mobile", "Aplikasi kini mendukung auto-GPS dan selfie biometrik presisi tinggi.", "12 Sep 2026")
         )
-        Text("Pemberitahuan & Pengumuman", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy, modifier = Modifier.padding(horizontal = 4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text("Pemberitahuan & Pengumuman", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+            Text("***", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFFEF4444))
+        }
+        Notice("*** Pesan pemberitahuan di bawah ini masih merupakan data simulasi / Mock lokal.", false)
         notifications.forEach { (title, msg, date) ->
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -992,3 +1034,4 @@ private fun SalaryRow(label: String, amount: String, isBold: Boolean, customColo
         Text(amount, fontSize = 12.sp, fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium, color = customColor ?: AttendanceColors.Navy)
     }
 }
+
