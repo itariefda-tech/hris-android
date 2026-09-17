@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
 import android.graphics.Bitmap
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -399,6 +400,34 @@ private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Bo
 }
 
 @Composable
+private fun rememberShimmerBrush(
+    isShimmering: Boolean,
+    baseColor: Color = Color.White.copy(alpha = 0.95f),
+    highlightColor: Color = AttendanceColors.Teal.copy(alpha = 0.35f)
+): Brush {
+    if (!isShimmering) return Brush.linearGradient(listOf(baseColor, baseColor))
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val translateAnim by transition.animateFloat(
+        initialValue = -300f,
+        targetValue = 600f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_anim"
+    )
+    return Brush.linearGradient(
+        colors = listOf(
+            baseColor,
+            highlightColor,
+            baseColor,
+        ),
+        start = Offset(translateAnim, translateAnim),
+        end = Offset(translateAnim + 220f, translateAnim + 220f)
+    )
+}
+
+@Composable
 private fun KpiMarqueePanel(
     internetAvailable: Boolean,
     gpsBusy: Boolean,
@@ -409,27 +438,6 @@ private fun KpiMarqueePanel(
     onOpenSelfie: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
-    var isInteracting by remember { mutableStateOf(false) }
-    var lastInteractionEpochMs by remember { mutableLongStateOf(0L) }
-
-    LaunchedEffect(isInteracting) {
-        while (true) {
-            val now = System.currentTimeMillis()
-            val timeSinceTouch = now - lastInteractionEpochMs
-            if (!isInteracting && (lastInteractionEpochMs == 0L || timeSinceTouch >= 5000L)) {
-                if (scrollState.maxValue > 0) {
-                    if (scrollState.value >= scrollState.maxValue) {
-                        scrollState.scrollTo(0)
-                    } else {
-                        scrollState.scrollBy(0.65f)
-                    }
-                }
-                delay(16L)
-            } else {
-                delay(100L)
-            }
-        }
-    }
 
     val radius = today?.site?.radiusMeters
     val withinRadius = radiusDistanceMeters != null && radius != null && radiusDistanceMeters <= radius
@@ -452,103 +460,82 @@ private fun KpiMarqueePanel(
 
     val gpsStatus = if (gpsAccuracyMeters != null) "Aktif" else if (gpsBusy) "Mencari…" else "Belum aktif"
     val gpsDetail = gpsAccuracyMeters?.let { "Akurasi ±${kotlin.math.ceil(it.toDouble()).toInt()} m" }
-        ?: if (gpsBusy) "Mencari sinyal GPS…" else "Lokasi perangkat"
+        ?: if (gpsBusy) "Mentriger auto GPS…" else "Lokasi perangkat"
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    isInteracting = true
-                    lastInteractionEpochMs = System.currentTimeMillis()
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.any { it.pressed }) {
-                            lastInteractionEpochMs = System.currentTimeMillis()
-                        }
-                    } while (event.changes.any { it.pressed })
-                    lastInteractionEpochMs = System.currentTimeMillis()
-                    isInteracting = false
-                }
-            }
+            .horizontalScroll(scrollState)
+            .padding(horizontal = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(scrollState)
-                .padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            repeat(2) {
-                MetricTile(
-                    label = "Internet",
-                    value = if (internetAvailable) "Online" else "Offline",
-                    detail = if (internetAvailable) "Koneksi stabil" else "Tidak terhubung",
-                    icon = AttendanceGlyph.Wifi,
-                    tint = AttendanceColors.Blue,
-                    modifier = Modifier.width(160.dp),
-                )
-                MetricTile(
-                    label = "GPS",
-                    value = gpsStatus,
-                    detail = gpsDetail,
-                    icon = AttendanceGlyph.Gps,
-                    tint = AttendanceColors.Teal,
-                    modifier = Modifier.width(160.dp),
-                )
-                MetricTile(
-                    label = "Radius",
-                    value = when {
-                        radiusDistanceMeters == null -> "Belum dicek"
-                        withinRadius -> "Dalam radius"
-                        else -> "Di luar radius"
-                    },
-                    detail = when {
-                        radiusDistanceMeters != null && radius != null ->
-                            "Jarak ${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m · batas ${radius.toInt()} m"
-                        radius != null -> "Batas Site ${radius.toInt()} m"
-                        else -> "Data Site belum tersedia"
-                    },
-                    icon = AttendanceGlyph.Pin,
-                    tint = AttendanceColors.Gold,
-                    modifier = Modifier.width(160.dp),
-                )
-                MetricTile(
-                    label = "Ready",
-                    value = if (today?.ready == true) "Siap absen" else "Belum siap",
-                    detail = if (today == null) "Menunggu API" else "Status dari server",
-                    icon = AttendanceGlyph.Shield,
-                    tint = AttendanceColors.Teal,
-                    modifier = Modifier.width(160.dp),
-                )
-                MetricTile(
-                    label = "Metode Absen",
-                    value = methodLabel,
-                    detail = methodDetail,
-                    icon = methodGlyph,
-                    tint = AttendanceColors.Navy,
-                    modifier = Modifier.width(160.dp),
-                )
-                if (selfieBitmap != null) {
-                    MetricTileWithPhoto(
-                        bitmap = selfieBitmap,
-                        tint = AttendanceColors.Teal,
-                        modifier = Modifier.width(160.dp),
-                        onClick = onOpenSelfie,
-                    )
-                } else {
-                    MetricTile(
-                        label = "Foto Selfie",
-                        value = "Belum ada foto",
-                        detail = if (today?.policy?.requireSelfie == true) "Wajib ambil foto" else "Ketuk untuk selfie",
-                        icon = AttendanceGlyph.Camera,
-                        tint = AttendanceColors.Teal,
-                        modifier = Modifier.width(160.dp),
-                        onClick = onOpenSelfie,
-                    )
-                }
-            }
+        MetricTile(
+            label = "Internet",
+            value = if (internetAvailable) "Online" else "Offline",
+            detail = if (internetAvailable) "Koneksi stabil" else "Tidak terhubung",
+            icon = AttendanceGlyph.Wifi,
+            tint = AttendanceColors.Blue,
+            modifier = Modifier.width(160.dp),
+        )
+        MetricTile(
+            label = "GPS",
+            value = gpsStatus,
+            detail = gpsDetail,
+            icon = AttendanceGlyph.Gps,
+            tint = AttendanceColors.Teal,
+            modifier = Modifier.width(160.dp),
+            isShimmering = gpsBusy,
+        )
+        MetricTile(
+            label = "Radius",
+            value = when {
+                radiusDistanceMeters == null -> "Belum dicek"
+                withinRadius -> "Dalam radius"
+                else -> "Di luar radius"
+            },
+            detail = when {
+                radiusDistanceMeters != null && radius != null ->
+                    "Jarak ${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m · batas ${radius.toInt()} m"
+                radius != null -> "Batas Site ${radius.toInt()} m"
+                else -> "Data Site belum tersedia"
+            },
+            icon = AttendanceGlyph.Pin,
+            tint = AttendanceColors.Gold,
+            modifier = Modifier.width(160.dp),
+        )
+        MetricTile(
+            label = "Ready",
+            value = if (today?.ready == true) "Siap absen" else "Belum siap",
+            detail = if (today == null) "Menunggu API" else "Status dari server",
+            icon = AttendanceGlyph.Shield,
+            tint = AttendanceColors.Teal,
+            modifier = Modifier.width(160.dp),
+        )
+        MetricTile(
+            label = "Metode Absen",
+            value = methodLabel,
+            detail = methodDetail,
+            icon = methodGlyph,
+            tint = AttendanceColors.Navy,
+            modifier = Modifier.width(160.dp),
+        )
+        if (selfieBitmap != null) {
+            MetricTileWithPhoto(
+                bitmap = selfieBitmap,
+                tint = AttendanceColors.Teal,
+                modifier = Modifier.width(160.dp),
+                onClick = onOpenSelfie,
+            )
+        } else {
+            MetricTile(
+                label = "Foto Selfie",
+                value = "Belum ada foto",
+                detail = if (today?.policy?.requireSelfie == true) "Wajib ambil foto" else "Ketuk untuk selfie",
+                icon = AttendanceGlyph.Camera,
+                tint = AttendanceColors.Teal,
+                modifier = Modifier.width(160.dp),
+                onClick = onOpenSelfie,
+            )
         }
     }
 }
@@ -561,20 +548,66 @@ private fun MetricTile(
     icon: AttendanceGlyph,
     tint: Color,
     modifier: Modifier,
+    isShimmering: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val tileModifier = if (onClick != null) modifier.clickable { onClick() } else modifier
+    val shimmerBrush = rememberShimmerBrush(
+        isShimmering = isShimmering,
+        baseColor = Color.White.copy(alpha = .92f),
+        highlightColor = tint.copy(alpha = .35f)
+    )
     Surface(
         tileModifier.height(88.dp),
         shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = .92f),
-        border = BorderStroke(3.dp, tint.copy(alpha = .35f))
+        color = Color.Transparent,
+        border = BorderStroke(3.dp, if (isShimmering) tint else tint.copy(alpha = .35f))
     ) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            AttendanceIcon(icon, Modifier.size(22.dp), tint)
-            Text(label, fontSize = 10.sp, lineHeight = 12.sp, color = AttendanceColors.Muted)
-            Text(value, fontSize = 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold)
-            if (detail.isNotBlank()) Text(detail, fontSize = 9.sp, lineHeight = 12.sp, color = AttendanceColors.Muted, maxLines = 1)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(shimmerBrush)
+                .padding(horizontal = 12.dp, vertical = 9.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Row 1: Icon dan label field berdampingan 1 row
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AttendanceIcon(icon, Modifier.size(18.dp), tint)
+                    Text(
+                        label,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AttendanceColors.Muted,
+                        maxLines = 1
+                    )
+                }
+                // Value
+                Text(
+                    value,
+                    fontSize = 15.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isShimmering) tint else Color(0xFF0F172A),
+                    maxLines = 1
+                )
+                // Alert/info
+                if (detail.isNotBlank()) {
+                    Text(
+                        detail,
+                        fontSize = 9.5.sp,
+                        lineHeight = 12.sp,
+                        color = if (isShimmering) tint else AttendanceColors.Muted,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -589,14 +622,20 @@ private fun MetricTileWithPhoto(
     Surface(
         modifier = modifier.height(88.dp).clickable { onClick() },
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
+        color = Color.White.copy(alpha = 0.95f),
         border = BorderStroke(3.dp, tint.copy(alpha = .45f))
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(5.dp)
+        ) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = "Foto Selfie",
-                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(13.dp)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(11.dp)),
                 contentScale = ContentScale.Crop
             )
             Surface(
@@ -604,14 +643,14 @@ private fun MetricTileWithPhoto(
                 color = Color.Black.copy(alpha = 0.68f),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp)
+                    .padding(bottom = 4.dp)
             ) {
                 Text(
                     "Sudah foto",
                     color = Color.White,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                 )
             }
         }
