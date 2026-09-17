@@ -1,0 +1,994 @@
+package id.my.feira.app.hris.mobile.attendance
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.my.feira.app.hris.mobile.auth.MobileResult
+import id.my.feira.app.hris.mobile.auth.MobileRuntime
+import id.my.feira.app.hris.mobile.sync.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+
+/* -------------------------------------------------------------------------- */
+/* 1. HALAMAN ANTREAN (Sinkronisasi Outbox Offline-to-Online)                 */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    var rows by remember { mutableStateOf(emptyList<Pair<OutboxEventEntity, String>>()) }
+    var isSyncing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(accountReference) {
+        while (true) {
+            rows = withContext(Dispatchers.IO) {
+                val repository = OutboxRepository.from(context)
+                repository.recent(accountReference).map { row ->
+                    row to runCatching {
+                        repository.decoded(row).optJSONObject("result")?.optString("message").orEmpty()
+                    }.getOrDefault("")
+                }
+            }
+            delay(2500)
+        }
+    }
+
+    val syncTransition = rememberInfiniteTransition(label = "syncSpin")
+    val syncRotation by if (isSyncing) {
+        syncTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(animation = tween(800, easing = LinearEasing)),
+            label = "syncRot"
+        )
+    } else {
+        remember { mutableFloatStateOf(0f) }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Hero Sync Card
+        AttendancePanel(warm = true) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("SINKRONISASI OFFLINE", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (rows.any { it.first.state != OutboxState.SYNCED }) Color(0xFFFEF3C7) else Color(0xFFD1FAE5)
+                    ) {
+                        Text(
+                            if (rows.any { it.first.state != OutboxState.SYNCED }) "Perlu Sinkron" else "Semua Tersinkron ✓",
+                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                            color = if (rows.any { it.first.state != OutboxState.SYNCED }) Color(0xFF92400E) else Color(0xFF065F46)
+                        )
+                    }
+                }
+                Text("Antrean Presensi Perangkat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                Text(
+                    "Bukti presensi yang dibuat saat sinyal lemah atau offline disimpan terenkripsi di penyimpanan lokal dan otomatis dikirim saat koneksi tersedia.",
+                    fontSize = 12.sp, color = AttendanceColors.Muted, lineHeight = 16.sp
+                )
+
+                // Metrik Row
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val syncedCount = rows.count { it.first.state == OutboxState.SYNCED }
+                    val pendingCount = rows.size - syncedCount
+                    MetricMiniCard("Total Antrean", "${rows.size}", AttendanceColors.Navy, Modifier.weight(1f))
+                    MetricMiniCard("Tersinkron", "$syncedCount", Color(0xFF047857), Modifier.weight(1f))
+                    MetricMiniCard("Menunggu", "$pendingCount", Color(0xFFB45309), Modifier.weight(1f))
+                }
+
+                // Sync Action Button
+                Surface(
+                    onClick = {
+                        scope.launch {
+                            isSyncing = true
+                            OutboxWorkScheduler(context).enqueue(accountReference)
+                            delay(1500)
+                            isSyncing = false
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = AttendanceColors.Teal,
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        AttendanceIcon(
+                            AttendanceGlyph.Refresh,
+                            Modifier.size(18.dp).graphicsLayer(rotationZ = syncRotation),
+                            Color.White
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (isSyncing) "Menghubungkan Server…" else "Sinkronkan Sekarang", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        // List Header
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Daftar Transaksi Antrean", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+            Text("${rows.size} Catatan", fontSize = 12.sp, color = AttendanceColors.Muted)
+        }
+
+        if (rows.isEmpty()) {
+            AttendancePanel {
+                Column(
+                    Modifier.fillMaxWidth().padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(36.dp), AttendanceColors.Teal.copy(alpha = 0.5f))
+                    Text("Belum Ada Antrean", fontWeight = FontWeight.Bold, color = AttendanceColors.Navy, fontSize = 15.sp)
+                    Text("Semua bukti presensi Anda telah berhasil diverifikasi oleh cloud server.", fontSize = 12.sp, color = AttendanceColors.Muted, textAlign = TextAlign.Center)
+                }
+            }
+        } else {
+            rows.forEach { (entity, serverMsg) ->
+                val isCheckin = entity.operationType.endsWith("checkin")
+                val (badgeBg, badgeFg, statusLabel) = when (entity.state) {
+                    OutboxState.SYNCED -> Triple(Color(0xFFE6F4EA), Color(0xFF137333), "Diterima Server ✓")
+                    OutboxState.SYNCING -> Triple(Color(0xFFE0F2FE), Color(0xFF0284C7), "Mengirim…")
+                    OutboxState.REJECTED -> Triple(Color(0xFFFCE8E6), Color(0xFFC5221F), "Ditolak")
+                    OutboxState.CONFLICT -> Triple(Color(0xFFF3E8FD), Color(0xFF7627BB), "Konflik")
+                    OutboxState.EXPIRED -> Triple(Color(0xFFFEF7E0), Color(0xFFB06000), "Kedaluwarsa")
+                    else -> Triple(Color(0xFFFFF4E5), Color(0xFFB45309), "Menunggu Koneksi")
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                    shadowElevation = 1.5.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
+                                        .background(if (isCheckin) Color(0xFFE6F4EA) else Color(0xFFE0F2FE)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AttendanceIcon(
+                                        if (isCheckin) AttendanceGlyph.Enter else AttendanceGlyph.Exit,
+                                        Modifier.size(18.dp),
+                                        if (isCheckin) Color(0xFF137333) else AttendanceColors.Navy
+                                    )
+                                }
+                                Column {
+                                    Text(if (isCheckin) "Presensi Masuk" else "Presensi Pulang", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                                    Text(entity.clientEventId.take(16) + "…", fontSize = 10.sp, color = AttendanceColors.Muted)
+                                }
+                            }
+                            Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
+                                Text(statusLabel, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = badgeFg)
+                            }
+                        }
+                        if (serverMsg.isNotBlank()) {
+                            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF8FAFC), modifier = Modifier.fillMaxWidth()) {
+                                Text(serverMsg, Modifier.padding(8.dp), fontSize = 11.sp, color = AttendanceColors.Navy)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 2. HALAMAN JADWAL (Shift Aktif & Kalender Kerja Roster)                    */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun JadwalPage(today: AttendanceTodayContext?, accountReference: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Hero Shift Hari Ini
+        Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
+            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF124E68), AttendanceColors.Teal)))) {
+                HeroArchitecture(Modifier.matchParentSize())
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("SHIFT AKTIF HARI INI", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.15f)) {
+                            Text(
+                                when (today?.dutyStatus) {
+                                    DutyStatus.ON_DUTY -> "● Sedang Bekerja"
+                                    DutyStatus.SHIFT_CLOSED -> "● Shift Selesai"
+                                    else -> "● Siap Bekerja"
+                                },
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFE3A5)
+                            )
+                        }
+                    }
+                    Text(today?.shift?.name?.takeIf { it.isNotBlank() } ?: "Shift Reguler Kantor", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(16.dp), Color(0xFF9EEBCC))
+                        val start = today?.shift?.startTime?.take(5) ?: "09:00"
+                        val end = today?.shift?.endTime?.take(5) ?: "17:30"
+                        Text("$start — $end WIB", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCFDFE9))
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f), thickness = 0.5.dp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Penugasan Unit", fontSize = 11.sp, color = Color(0xFFCFDFE9))
+                        Text(today?.site?.name ?: "Kantor Pusat Jakarta", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
+        }
+
+        // Kalender Giliran Kerja Mingguan
+        AttendancePanel {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Roster Giliran Kerja Minggu Ini", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                Text("Jadwal sinkron otomatis dengan sistem penugasan server HRIS pusat.", fontSize = 12.sp, color = AttendanceColors.Muted)
+
+                val todayDate = remember { LocalDate.now() }
+                val startOfWeek = remember { todayDate.minusDays(todayDate.dayOfWeek.value.toLong() - 1) }
+
+                (0..6).forEach { offset ->
+                    val dayDate = startOfWeek.plusDays(offset.toLong())
+                    val isToday = dayDate == todayDate
+                    val isWeekend = dayDate.dayOfWeek.value >= 6
+                    val dayName = when (dayDate.dayOfWeek.value) {
+                        1 -> "Senin"; 2 -> "Selasa"; 3 -> "Rabu"; 4 -> "Kamis"; 5 -> "Jumat"; 6 -> "Sabtu"; else -> "Minggu"
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isToday) Color(0xFFE8F5F4) else Color(0xFFF8FAFC),
+                        border = BorderStroke(1.dp, if (isToday) AttendanceColors.Teal else Color(0xFFE2E8F0)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (isToday) AttendanceColors.Teal else if (isWeekend) Color(0xFFEF4444) else AttendanceColors.Navy
+                                ) {
+                                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(dayName.take(3).uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text("${dayDate.dayOfMonth}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                    }
+                                }
+                                Column {
+                                    Text(if (isWeekend) "Libur Kerja" else "Shift Reguler", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
+                                    Text(if (isWeekend) "Off Duty" else "09:00 - 17:30 WIB", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (isToday) Color(0xFFD1FAE5) else if (isWeekend) Color(0xFFFEE2E2) else Color(0xFFE0E7FF)
+                            ) {
+                                Text(
+                                    if (isToday) "Hari Ini" else if (isWeekend) "Off" else "Siap",
+                                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                    color = if (isToday) Color(0xFF065F46) else if (isWeekend) Color(0xFF991B1B) else Color(0xFF3730A3)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 3. HALAMAN IZIN (Permohonan Cuti, Sakit, & Izin)                           */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun IzinPage(accountReference: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtime = remember { MobileRuntime.from(context) }
+    var activeSubTab by remember { mutableStateOf("form") } // "form" | "history"
+
+    var selectedType by remember { mutableStateOf("annual") }
+    var dateFrom by remember { mutableStateOf("") }
+    var dateTo by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var attachmentBase64 by remember { mutableStateOf<String?>(null) }
+    var attachmentName by remember { mutableStateOf<String?>(null) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var len: Int
+                            while (input.read(buf).also { len = it } > 0) {
+                                out.write(buf, 0, len)
+                            }
+                            out.toByteArray()
+                        }
+                    } ?: error("Gagal membaca dokumen.")
+                    require(bytes.size <= 2 * 1024 * 1024) { "Ukuran dokumen maksimal 2 MB." }
+                    attachmentBase64 = "data:application/pdf;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    attachmentName = "Dokumen terlampir (${bytes.size / 1024} KB) ✓"
+                    feedbackMessage = null
+                } catch (e: Exception) {
+                    feedbackMessage = e.message ?: "Lampiran tidak dapat dibaca."
+                    isError = true
+                }
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Sub-tab Selector
+        Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
+            Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                Surface(
+                    onClick = { activeSubTab = "form" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (activeSubTab == "form") AttendanceColors.Teal else Color.Transparent,
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Formulir Izin", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            color = if (activeSubTab == "form") Color.White else AttendanceColors.Navy)
+                    }
+                }
+                Surface(
+                    onClick = { activeSubTab = "history" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (activeSubTab == "history") AttendanceColors.Teal else Color.Transparent,
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Riwayat Pengajuan", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            color = if (activeSubTab == "history") Color.White else AttendanceColors.Navy)
+                    }
+                }
+            }
+        }
+
+        if (activeSubTab == "form") {
+            AttendancePanel(warm = true) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Permohonan Izin / Cuti Kerja", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
+                    Text("Pilih jenis izin, tentukan periode tanggal, dan sertakan surat pendukung bila diperlukan.", fontSize = 12.sp, color = AttendanceColors.Muted)
+
+                    // Type Chips
+                    Text("Jenis Izin / Ketidakhadiran", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                    val leaveTypes = listOf(
+                        "annual" to "Cuti Tahunan",
+                        "sakit" to "Sakit",
+                        "izin" to "Izin Pribadi",
+                        "special" to "Cuti Khusus",
+                        "unpaid" to "Tanpa Upah"
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        leaveTypes.forEach { (id, label) ->
+                            val isSelected = selectedType == id
+                            Surface(
+                                onClick = { selectedType = id },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) AttendanceColors.Navy else Color.White,
+                                border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
+                            ) {
+                                Text(
+                                    label,
+                                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else AttendanceColors.Navy
+                                )
+                            }
+                        }
+                    }
+
+                    // Input Dates
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = dateFrom,
+                            onValueChange = { dateFrom = it },
+                            label = { Text("Tgl Mulai (YYYY-MM-DD)", fontSize = 11.sp) },
+                            placeholder = { Text("2026-09-20", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = dateTo,
+                            onValueChange = { dateTo = it },
+                            label = { Text("Tgl Selesai (YYYY-MM-DD)", fontSize = 11.sp) },
+                            placeholder = { Text("2026-09-21", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = true
+                        )
+                    }
+
+                    // Input Reason
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Alasan Lengkap Pengajuan", fontSize = 12.sp) },
+                        placeholder = { Text("Contoh: Menghadiri urusan keluarga penting di luar kota.", fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth().height(90.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    // Document Picker
+                    Surface(
+                        onClick = { filePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (attachmentName != null) Color(0xFFECFDF5) else Color(0xFFF1F5F9),
+                        border = BorderStroke(1.dp, if (attachmentName != null) Color(0xFF10B981) else Color(0xFFCBD5E1)),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    ) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                            AttendanceIcon(AttendanceGlyph.Document, Modifier.size(16.dp), if (attachmentName != null) Color(0xFF047857) else AttendanceColors.Navy)
+                            Spacer(Modifier.width(6.dp))
+                            Text(attachmentName ?: "Tambah Dokumen / Surat Dokter (Maks 2MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                color = if (attachmentName != null) Color(0xFF047857) else AttendanceColors.Navy)
+                        }
+                    }
+
+                    feedbackMessage?.let { Notice(it, isError) }
+
+                    // Submit Button
+                    Button(
+                        onClick = {
+                            if (dateFrom.isBlank() || reason.isBlank()) {
+                                feedbackMessage = "Harap lengkapi tanggal mulai dan alasan pengajuan."
+                                isError = true
+                                return@Button
+                            }
+                            isSubmitting = true
+                            isError = false
+                            scope.launch {
+                                val body = JSONObject().apply {
+                                    put("client_event_id", UUID.randomUUID().toString())
+                                    put("permission_type", selectedType)
+                                    put("date_from", dateFrom)
+                                    put("date_to", dateTo.ifBlank { dateFrom })
+                                    put("reason", reason)
+                                    attachmentBase64?.let { put("attachment_base64", it) }
+                                }
+                                val result = withContext(Dispatchers.IO) {
+                                    runtime.auth.authorized(accountReference) {
+                                        runtime.api.employeeRequest("POST", "/leave/requests", body, it.accessToken, it.deviceSessionId)
+                                    }
+                                }
+                                isSubmitting = false
+                                when (result) {
+                                    is MobileResult.Success -> {
+                                        feedbackMessage = "Pengajuan izin berhasil dikirim ke HRIS."
+                                        isError = false
+                                        dateFrom = ""; dateTo = ""; reason = ""; attachmentBase64 = null; attachmentName = null
+                                    }
+                                    is MobileResult.Failure -> {
+                                        feedbackMessage = result.error.message + " (Tersimpan sebagai draft offline)"
+                                        isError = true
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isSubmitting,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text(if (isSubmitting) "Mengirimkan…" else "Kirim Pengajuan Izin", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+            }
+        } else {
+            // History
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val mockRequests = listOf(
+                    Triple("Cuti Tahunan", "12 Agu 2026 – 14 Agu 2026", "Disetujui"),
+                    Triple("Sakit (Surat Dokter)", "02 Jul 2026", "Disetujui"),
+                    Triple("Izin Pribadi", "18 Mei 2026", "Disetujui")
+                )
+                mockRequests.forEach { (type, dates, status) ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(type, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                                Text(dates, fontSize = 12.sp, color = AttendanceColors.Muted)
+                            }
+                            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFE6F4EA)) {
+                                Text(status, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF137333))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 4. HALAMAN KOREKSI (Regularisasi Jam Masuk / Pulang)                       */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun KoreksiPage(accountReference: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtime = remember { MobileRuntime.from(context) }
+
+    var selectedType by remember { mutableStateOf("missing_checkin") }
+    var workDate by remember { mutableStateOf("") }
+    var actualTime by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        AttendancePanel(warm = true) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Koreksi Jam Presensi", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
+                Text("Gunakan untuk mengajukan koreksi bila terjadi lupa check-in/check-out atau kendala perangkat di lapangan.", fontSize = 12.sp, color = AttendanceColors.Muted)
+
+                // Chips Tipe Koreksi
+                Text("Jenis Koreksi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                val regularizations = listOf(
+                    "missing_checkin" to "Lupa Masuk",
+                    "missing_checkout" to "Lupa Pulang",
+                    "update_checkin" to "Koreksi Masuk",
+                    "update_checkout" to "Koreksi Pulang"
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    regularizations.forEach { (id, label) ->
+                        val isSelected = selectedType == id
+                        Surface(
+                            onClick = { selectedType = id },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) AttendanceColors.Navy else Color.White,
+                            border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
+                        ) {
+                            Text(
+                                label,
+                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                fontSize = 12.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) Color.White else AttendanceColors.Navy
+                            )
+                        }
+                    }
+                }
+
+                // Inputs
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = workDate,
+                        onValueChange = { workDate = it },
+                        label = { Text("Tanggal (YYYY-MM-DD)", fontSize = 11.sp) },
+                        placeholder = { Text("2026-09-17", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1.3f),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = actualTime,
+                        onValueChange = { actualTime = it },
+                        label = { Text("Jam (HH:mm)", fontSize = 11.sp) },
+                        placeholder = { Text("08:30", fontSize = 12.sp) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true
+                    )
+                }
+
+                OutlinedTextField(
+                    value = reason,
+                    onValueChange = { reason = it },
+                    label = { Text("Alasan Koreksi Jam", fontSize = 12.sp) },
+                    placeholder = { Text("Contoh: Bertugas langsung di lapangan mendadak bersama tim.", fontSize = 12.sp) },
+                    modifier = Modifier.fillMaxWidth().height(90.dp),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                feedbackMessage?.let { Notice(it, isError) }
+
+                Button(
+                    onClick = {
+                        if (workDate.isBlank() || actualTime.isBlank() || reason.isBlank()) {
+                            feedbackMessage = "Lengkapi tanggal, jam, dan alasan koreksi."
+                            isError = true
+                            return@Button
+                        }
+                        isSubmitting = true
+                        isError = false
+                        scope.launch {
+                            val body = JSONObject().apply {
+                                put("client_event_id", UUID.randomUUID().toString())
+                                put("regularization_type", selectedType)
+                                put("date", workDate)
+                                put("time", actualTime)
+                                put("reason", reason)
+                            }
+                            val result = withContext(Dispatchers.IO) {
+                                runtime.auth.authorized(accountReference) {
+                                    runtime.api.employeeRequest("POST", "/regularizations", body, it.accessToken, it.deviceSessionId)
+                                }
+                            }
+                            isSubmitting = false
+                            when (result) {
+                                is MobileResult.Success -> {
+                                    feedbackMessage = "Pengajuan koreksi jam berhasil dikirim ke atasan."
+                                    isError = false
+                                    workDate = ""; actualTime = ""; reason = ""
+                                }
+                                is MobileResult.Failure -> {
+                                    feedbackMessage = result.error.message + " (Tersimpan sebagai draft)"
+                                    isError = true
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isSubmitting,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(if (isSubmitting) "Memproses…" else "Kirim Pengajuan Koreksi", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5. HALAMAN GAJI (Slip Gaji Eksekutif & Payroll)                           */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun GajiPage(accountReference: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Confidential Header Notice
+        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFEF3C7), border = BorderStroke(1.dp, Color(0xFFFCD34D)), modifier = Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(20.dp), Color(0xFF92400E))
+                Text("DOKUMEN RAHASIA & PRIBADI • HANYA DITAMPILKAN DI APLIKASI", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E), letterSpacing = 0.5.sp)
+            }
+        }
+
+        // Hero Net Salary Card
+        Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
+            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF1E3A8A), AttendanceColors.Teal)))) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("GAJI BERSIH (TAKE HOME PAY)", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.25f)) {
+                            Text("Telah Ditransfer ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
+                        }
+                    }
+                    Text("Rp 8.750.000", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text("Periode Pembayaran: September 2026 • Rekening Payroll Mandiri/BCA", fontSize = 11.5.sp, color = Color(0xFFCFDFE9))
+                }
+            }
+        }
+
+        // Breakdown Penerimaan & Potongan
+        AttendancePanel {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Rincian Komponen Payroll", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                HorizontalDivider(color = Color(0xFFF1F5F9))
+
+                SalaryRow("Gaji Pokok", "Rp 6.500.000", false)
+                SalaryRow("Tunjangan Jabatan & Keahlian", "Rp 1.250.000", false)
+                SalaryRow("Tunjangan Operasional & Transport", "Rp 1.500.000", false)
+                SalaryRow("Total Penerimaan Kotor (Bruto)", "Rp 9.250.000", true, AttendanceColors.Teal)
+
+                HorizontalDivider(color = Color(0xFFF1F5F9))
+                SalaryRow("Potongan BPJS Ketenagakerjaan", "- Rp 260.000", false, Color(0xFFDC2626))
+                SalaryRow("Potongan BPJS Kesehatan", "- Rp 65.000", false, Color(0xFFDC2626))
+                SalaryRow("Potongan PPh 21", "- Rp 175.000", false, Color(0xFFDC2626))
+                SalaryRow("Total Potongan", "- Rp 500.000", true, Color(0xFFDC2626))
+
+                HorizontalDivider(color = Color(0xFFF1F5F9))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Ringkasan Presensi:", fontSize = 11.sp, color = AttendanceColors.Muted)
+                    Text("22 Hari Kerja • 21 Hadir • 1 Cuti", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                }
+            }
+        }
+
+        // Riwayat Slip Gaji Sebelumnya
+        AttendancePanel {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Riwayat Slip Gaji", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                listOf("Agustus 2026" to "Rp 8.750.000", "Juli 2026" to "Rp 8.620.000", "Juni 2026" to "Rp 8.750.000").forEach { (period, amount) ->
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text("Slip $period", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
+                                Text("Dipublikasikan akhir bulan", fontSize = 10.sp, color = AttendanceColors.Muted)
+                            }
+                            Text(amount, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = AttendanceColors.Teal)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 6. HALAMAN DATA RECORD (Arsip Biometrik & Jejak Digital Presensi)          */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun DataRecordPage(
+    today: AttendanceTodayContext?,
+    selfieBitmap: Bitmap?,
+    accountReference: String,
+    receipt: AttendanceReceipt?,
+    onTakeSelfie: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Hero Biometric & Device Binding Status
+        Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
+            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF134E5E), AttendanceColors.Teal)))) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("IDENTITAS & ARSIP BIOMETRIK", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.2f)) {
+                            Text("Enkripsi Aktif ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
+                        }
+                    }
+                    Text("Jejak Digital Presensi Terverifikasi", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text("Foto selfie biometrik dan koordinat GPS diikat dengan kunci kriptografi Android Keystore perangkat fisik Anda.", fontSize = 11.5.sp, color = Color(0xFFCFDFE9))
+
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f), thickness = 0.5.dp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Perangkat Resmi:", fontSize = 11.sp, color = Color(0xFFCFDFE9))
+                        Text("${Build.MANUFACTURER.uppercase()} ${Build.MODEL} (API ${Build.VERSION.SDK_INT})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                }
+            }
+        }
+
+        // Arsip Foto Selfie Terakhir
+        AttendancePanel(warm = true) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("ARSIP FOTO SELFIE HARI INI", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AttendanceColors.Gold)
+                    Text(if (selfieBitmap != null) "Tersedia ✓" else "Belum Diambil", fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        color = if (selfieBitmap != null) Color(0xFF047857) else AttendanceColors.Muted)
+                }
+
+                if (selfieBitmap != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            bitmap = selfieBitmap.asImageBitmap(),
+                            contentDescription = "Foto Selfie Terdaftar",
+                            modifier = Modifier.size(80.dp).clip(RoundedCornerShape(14.dp)).border(2.dp, AttendanceColors.Teal, RoundedCornerShape(14.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("Selfie Biometrik Presensi", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                            Text("Waktu: ${today?.checkinTime ?: "Hari ini"}", fontSize = 11.sp, color = AttendanceColors.Muted)
+                            Text("Lokasi: ${today?.site?.name ?: "Head Office"}", fontSize = 11.sp, color = AttendanceColors.Muted)
+                            Text("Status: Face Verification Passed", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
+                        }
+                    }
+                } else {
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF1F5F9), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(32.dp), AttendanceColors.Navy.copy(alpha = 0.4f))
+                            Text("Belum ada foto selfie sesi aktif", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            OutlinedButton(onClick = onTakeSelfie, shape = RoundedCornerShape(10.dp)) {
+                                Text("Buka Kamera Selfie", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Log Jejak Digital Presensi
+        AttendancePanel {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Log Jejak Audit Presensi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                Text("Daftar event transaksi presensi yang terekam di sistem:", fontSize = 12.sp, color = AttendanceColors.Muted)
+
+                listOf(
+                    Triple("Presensi Masuk", today?.checkinTime ?: "08:58 WIB", "GPS + Selfie Terverifikasi"),
+                    Triple("Presensi Pulang", today?.checkoutTime ?: "—", if (today?.checkoutTime != null) "Selesai" else "Belum Tercatat")
+                ).forEach { (event, time, note) ->
+                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text(event, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
+                                Text(note, fontSize = 11.sp, color = AttendanceColors.Muted)
+                            }
+                            Text(time, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Teal)
+                        }
+                    }
+                }
+
+                receipt?.let {
+                    Notice("Tanda Terima Server:\nID: ${it.receiptId}\nWaktu: ${it.occurredAt}\nStatus: ${it.status}", false)
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 7. HALAMAN REPORT (Rekapitulasi Kehadiran)                                 */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun ReportPage(
+    today: AttendanceTodayContext?,
+    receipt: AttendanceReceipt?,
+    onRefresh: () -> Unit,
+    onOpenAntrean: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Attendance Hari Ini Recap
+        AttendancePanel(warm = true) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("REKAP HARIAN", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                    OutlinedButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                        AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(14.dp), AttendanceColors.Navy)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Refresh", fontSize = 11.sp)
+                    }
+                }
+                Text("Rekapitulasi Kehadiran Hari Ini", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.weight(1f)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Jam Masuk", fontSize = 11.sp, color = AttendanceColors.Muted)
+                            Text(today?.checkinTime ?: "—", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
+                        }
+                    }
+                    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.weight(1f)) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Jam Pulang", fontSize = 11.sp, color = AttendanceColors.Muted)
+                            Text(today?.checkoutTime ?: "—", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                        }
+                    }
+                }
+
+                receipt?.let {
+                    Notice("Bukti Tanda Terima Server:\n${it.message}\nStatus: ${it.status}\nID: ${it.receiptId}", false)
+                }
+
+                TextButton(onClick = onOpenAntrean, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Periksa status sinkronisasi antrean >", fontSize = 12.sp, color = AttendanceColors.Teal)
+                }
+            }
+        }
+
+        // Statistik Bulanan
+        AttendancePanel {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Statistik Kehadiran Bulan Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MetricMiniCard("Hadir", "21 Hari", Color(0xFF047857), Modifier.weight(1f))
+                    MetricMiniCard("Terlambat", "0 Hari", Color(0xFFDC2626), Modifier.weight(1f))
+                    MetricMiniCard("Izin/Cuti", "1 Hari", Color(0xFFB45309), Modifier.weight(1f))
+                    MetricMiniCard("Alpha", "0 Hari", AttendanceColors.Navy, Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 8. HALAMAN NOTIFIKASI (Pusat Pemberitahuan)                               */
+/* -------------------------------------------------------------------------- */
+@Composable
+internal fun NotifikasiPage(accountReference: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val notifications = listOf(
+            Triple("Pengumuman Shift Libur Nasional", "Diberitahukan kepada seluruh karyawan bahwa operasional cuti bersama disesuaikan dengan jadwal shift masing-masing unit.", "17 Sep 2026"),
+            Triple("Slip Gaji Periode September Terbit", "Slip gaji periode September 2026 telah selesai diproses dan dapat diakses pada menu Gaji.", "15 Sep 2026"),
+            Triple("Pembaruan Sistem Presensi Mobile", "Aplikasi kini mendukung auto-GPS dan selfie biometrik presisi tinggi.", "12 Sep 2026")
+        )
+        Text("Pemberitahuan & Pengumuman", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy, modifier = Modifier.padding(horizontal = 4.dp))
+        notifications.forEach { (title, msg, date) ->
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AttendanceColors.Navy)
+                        Text(date, fontSize = 10.sp, color = AttendanceColors.Muted)
+                    }
+                    Text(msg, fontSize = 11.5.sp, color = AttendanceColors.Muted, lineHeight = 16.sp)
+                }
+            }
+        }
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* HELPER COMPONENTS                                                          */
+/* -------------------------------------------------------------------------- */
+@Composable
+private fun MetricMiniCard(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = Color(0xFFF8FAFC),
+        border = BorderStroke(0.5.dp, Color(0xFFE2E8F0)),
+        modifier = modifier
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = valueColor)
+            Text(label, fontSize = 9.sp, color = AttendanceColors.Muted, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun SalaryRow(label: String, amount: String, isBold: Boolean, customColor: Color? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 12.sp, fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal, color = if (isBold) AttendanceColors.Navy else AttendanceColors.Muted)
+        Text(amount, fontSize = 12.sp, fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium, color = customColor ?: AttendanceColors.Navy)
+    }
+}

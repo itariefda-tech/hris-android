@@ -234,6 +234,7 @@ fun AttendanceScreen(
 
     AttendanceDashboard(
         displayName = displayName,
+        accountReference = accountReference,
         profilePhotoContent = { AccountProfilePhoto(accountReference, displayName) },
         today = todayContext, loading = loading || isSubmitting,
         error = listOfNotNull(errorMessage, qrError, gpsError).joinToString("\n").takeIf { it.isNotBlank() },

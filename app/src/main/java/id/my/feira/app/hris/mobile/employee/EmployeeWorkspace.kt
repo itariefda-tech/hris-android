@@ -33,129 +33,13 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable (List
         if (snapshot.capabilities["regularizations"]?.enabled == true) add("Koreksi")
         if (snapshot.capabilities["notifications"]?.enabled == true) add("Notifikasi")
         if (snapshot.capabilities["payslips"]?.enabled == true) add("Gaji")
-    }
-    var tab by remember { mutableStateOf("Presensi") }
-    var data by remember { mutableStateOf(JSONObject()) }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var cursor by remember { mutableStateOf<String?>(null) }
-    var payslipDetail by remember { mutableStateOf<JSONObject?>(null) }
-    val path = when (tab) { "Izin" -> "/leave/requests"; "Koreksi" -> "/regularizations"; "Notifikasi" -> "/notifications"; "Gaji" -> "/payroll/payslips"; else -> "/schedule" }
-
-    fun refresh(more: Boolean = false) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            val suffix = if (more && cursor != null) "?cursor=$cursor" else ""
-            val response = withContext(Dispatchers.IO) {
-                runtime.auth.authorized(account) { runtime.api.employeeRequest("GET", path + suffix, null, it.accessToken, it.deviceSessionId) }
-            }
-            when (response) {
-                is MobileResult.Success -> {
-                    if (more) {
-                        val merged = JSONArray()
-                        val old = data.optJSONArray("items") ?: JSONArray()
-                        val next = response.value.optJSONArray("items") ?: JSONArray()
-                        for (i in 0 until old.length()) merged.put(old.get(i))
-                        for (i in 0 until next.length()) merged.put(next.get(i))
-                        data = JSONObject(response.value.toString()).put("items", merged)
-                    } else data = response.value
-                    cursor = response.value.optString("next_cursor").takeIf { it.isNotBlank() && it != "null" }
-                    withContext(Dispatchers.IO) { runtime.features.save(account, "list:$tab", data.toString()) }
-                    message = null
-                }
-                is MobileResult.Failure -> message = response.error.message + " Daftar tersimpan mungkin belum terbaru."
-            }
-            busy = false
-        }
+        add("Data record")
+        add("Report")
     }
 
-    LaunchedEffect(tab) {
-        data = JSONObject(); cursor = null; message = null; payslipDetail = null
-        if (tab !in setOf("Presensi", "Antrean")) {
-            val cached = withContext(Dispatchers.IO) { runtime.features.load(account, "list:$tab") }
-            data = cached?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
-            refresh()
-        }
-    }
-    Column(Modifier.fillMaxSize()) {
-        if (tab != "Presensi") PrimaryScrollableTabRow(selectedTabIndex = tabs.indexOf(tab).coerceAtLeast(0), edgePadding = 0.dp) {
-            tabs.forEach { label -> Tab(selected = tab == label, onClick = { if (!busy) tab = label }, text = { Text(label) }) }
-        }
-        when (tab) {
-            "Presensi" -> Box(Modifier.weight(1f)) { attendance(tabs) { destination ->
-                if (!busy && destination in tabs) tab = destination
-            } }
-            "Antrean" -> OutboxView(account, runtime)
-            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (tab in setOf("Izin", "Koreksi")) key(tab, account) {
-                    RequestForm(tab, path, account, runtime) { refresh() }
-                    HorizontalDivider()
-                    Text("Riwayat pengajuan", style = MaterialTheme.typography.titleMedium)
-                }
-                Button(onClick = { refresh() }, enabled = !busy) { Text(if (busy) "Memuat..." else "Perbarui") }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (tab == "Gaji") Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium) {
-                    Text("Data rahasia • Slip hanya ditampilkan di aplikasi.", color = MaterialTheme.colorScheme.onTertiaryContainer, modifier = Modifier.padding(12.dp))
-                }
-                payslipDetail?.let { slip ->
-                    ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Slip ${slip.optString("period")}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
-                        val amounts = slip.optJSONObject("amounts") ?: JSONObject()
-                        Text("Gaji pokok: ${rupiah(amounts.optDouble("base_salary"))}")
-                        Text("Bruto: ${rupiah(amounts.optDouble("gross_salary"))}")
-                        Text("Tunjangan: ${rupiah(amounts.optDouble("allowances"))}")
-                        Text("Potongan: ${rupiah(amounts.optDouble("deductions"))}")
-                        Text("Gaji bersih: ${rupiah(amounts.optDouble("net_salary"))}", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.secondary)
-                        val attendanceSummary = slip.optJSONObject("attendance") ?: JSONObject()
-                        Text("Kehadiran ${attendanceSummary.optInt("attendance_days")}/${attendanceSummary.optInt("working_days")} hari • Izin ${attendanceSummary.optInt("leave_days")} • Terlambat ${attendanceSummary.optInt("late_days")} • Absen ${attendanceSummary.optInt("absent_days")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { payslipDetail = null }) { Text("Tutup detail") }
-                    } }
-                }
-                val items = data.optJSONArray("items") ?: JSONArray()
-                if (items.length() == 0 && !busy) Text("Belum ada data.")
-                for (i in 0 until items.length()) {
-                    val row = items.getJSONObject(i)
-                    ElevatedCard(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { when (tab) {
-                        "Jadwal" -> Text("${row.optString("date")} • ${row.optString("shift_name", "Belum ada shift")} • ${if (row.optBoolean("off_day")) "Libur" else if (row.optBoolean("ready")) "Siap" else "Belum siap"}")
-                        "Notifikasi" -> Column {
-                            Text(row.optString("title"), style = MaterialTheme.typography.titleSmall)
-                            Text(row.optString("message"))
-                            if (!row.optBoolean("is_read")) TextButton(onClick = {
-                                busy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runtime.auth.authorized(account) {
-                                        runtime.api.employeeRequest("POST", "/notifications/${row.getLong("id")}/ack", JSONObject(), it.accessToken, it.deviceSessionId)
-                                    } }
-                                    busy = false
-                                    if (result is MobileResult.Success) refresh() else message = (result as MobileResult.Failure).error.message
-                                }
-                            }, enabled = !busy) { Text("Tandai dibaca") }
-                        }
-                        "Gaji" -> Column {
-                            Text("Periode ${row.optString("period")}", style = MaterialTheme.typography.titleSmall)
-                            Text("Dipublikasikan ${row.optString("published_at")}")
-                            Text("Gaji bersih ${rupiah(row.optJSONObject("amounts")?.optDouble("net_salary") ?: 0.0)}")
-                            TextButton(onClick = {
-                                busy = true
-                                scope.launch {
-                                    val result = withContext(Dispatchers.IO) { runtime.auth.authorized(account) {
-                                        runtime.api.employeeRequest("GET", "/payroll/payslips/${row.optString("reference")}", null, it.accessToken, it.deviceSessionId)
-                                    } }
-                                    busy = false
-                                    if (result is MobileResult.Success) payslipDetail = result.value else message = (result as MobileResult.Failure).error.message
-                                }
-                            }, enabled = !busy) { Text("Lihat slip") }
-                        }
-                        else -> Column {
-                            Text("#${row.optLong("id")} • ${statusLabel(row.optString("status"))}", style = MaterialTheme.typography.titleSmall)
-                            Text(if (tab == "Izin") "${row.optString("date_from")} – ${row.optString("date_to")}" else row.optString("work_date"))
-                            Text(row.optString("reason"))
-                        }
-                    } } }
-                }
-                if (cursor != null) TextButton(onClick = { refresh(true) }, enabled = !busy) { Text("Muat berikutnya") }
-            }
+    Box(Modifier.fillMaxSize()) {
+        attendance(tabs) { destination ->
+            // Navigasi ditangani terpadu di dalam AttendanceDashboard
         }
     }
 }
