@@ -1,5 +1,7 @@
 package id.my.feira.app.hris.mobile.attendance
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
@@ -469,8 +471,12 @@ internal fun IzinPage(accountReference: String) {
     var activeSubTab by remember { mutableStateOf("form") } // "form" | "history"
 
     var selectedType by remember { mutableStateOf("annual") }
-    var dateFrom by remember { mutableStateOf("") }
-    var dateTo by remember { mutableStateOf("") }
+    var selectedDateFrom by remember { mutableStateOf<LocalDate?>(null) }
+    var selectedDateTo by remember { mutableStateOf<LocalDate?>(null) }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd-MM-yyyy") }
+    val dateFromDisplay = selectedDateFrom?.format(dateFormatter).orEmpty()
+    val dateToDisplay = selectedDateTo?.format(dateFormatter).orEmpty()
+
     var reason by remember { mutableStateOf("") }
     var attachmentBase64 by remember { mutableStateOf<String?>(null) }
     var attachmentName by remember { mutableStateOf<String?>(null) }
@@ -481,6 +487,19 @@ internal fun IzinPage(accountReference: String) {
     var leaveHistory by remember { mutableStateOf<List<AttendanceLeaveItem>?>(null) }
     var isLoadingHistory by remember { mutableStateOf(false) }
     var historyError by remember { mutableStateOf<String?>(null) }
+
+    fun pickDate(initialDate: LocalDate?, onDatePicked: (LocalDate) -> Unit) {
+        val base = initialDate ?: LocalDate.now()
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                onDatePicked(LocalDate.of(year, month + 1, dayOfMonth))
+            },
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth
+        ).show()
+    }
 
     fun loadHistory() {
         scope.launch {
@@ -572,14 +591,13 @@ internal fun IzinPage(accountReference: String) {
                     Text("Permohonan Izin / Cuti Kerja", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
                     Text("Pilih jenis izin, tentukan periode tanggal, dan sertakan surat pendukung bila diperlukan.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
-                    // Type Chips
+                    // Type Chips (Tanpa Upah di-hide)
                     Text("Jenis Izin / Ketidakhadiran", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
                     val leaveTypes = listOf(
                         "annual" to "Cuti Tahunan",
                         "sakit" to "Sakit",
                         "izin" to "Izin Pribadi",
-                        "special" to "Cuti Khusus",
-                        "unpaid" to "Tanpa Upah"
+                        "special" to "Cuti Khusus"
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         leaveTypes.forEach { (id, label) ->
@@ -601,26 +619,57 @@ internal fun IzinPage(accountReference: String) {
                         }
                     }
 
-                    // Input Dates
+                    // Input Dates (Pick Date Style)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = dateFrom,
-                            onValueChange = { dateFrom = it },
-                            label = { Text("Tgl Mulai (YYYY-MM-DD)", fontSize = 11.sp) },
-                            placeholder = { Text("2026-09-20", fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = dateTo,
-                            onValueChange = { dateTo = it },
-                            label = { Text("Tgl Selesai (YYYY-MM-DD)", fontSize = 11.sp) },
-                            placeholder = { Text("2026-09-21", fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true
-                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = dateFromDisplay,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Tgl Mulai", fontSize = 11.sp) },
+                                placeholder = { Text("09-09-2026", fontSize = 12.sp) },
+                                trailingIcon = {
+                                    AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                singleLine = true
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable {
+                                        pickDate(selectedDateFrom) { picked ->
+                                            selectedDateFrom = picked
+                                        }
+                                    }
+                            )
+                        }
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = dateToDisplay,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Tgl Selesai", fontSize = 11.sp) },
+                                placeholder = { Text("09-09-2026", fontSize = 12.sp) },
+                                trailingIcon = {
+                                    AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                singleLine = true
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable {
+                                        pickDate(selectedDateTo ?: selectedDateFrom) { picked ->
+                                            selectedDateTo = picked
+                                        }
+                                    }
+                            )
+                        }
                     }
 
                     // Input Reason
@@ -654,8 +703,8 @@ internal fun IzinPage(accountReference: String) {
                     // Submit Button
                     Button(
                         onClick = {
-                            if (dateFrom.isBlank() || reason.isBlank()) {
-                                feedbackMessage = "Harap lengkapi tanggal mulai dan alasan pengajuan."
+                            if (selectedDateFrom == null || reason.isBlank()) {
+                                feedbackMessage = "Harap tentukan tanggal mulai dan alasan pengajuan."
                                 isError = true
                                 return@Button
                             }
@@ -665,8 +714,8 @@ internal fun IzinPage(accountReference: String) {
                                 val body = JSONObject().apply {
                                     put("client_event_id", UUID.randomUUID().toString())
                                     put("permission_type", selectedType)
-                                    put("date_from", dateFrom)
-                                    put("date_to", dateTo.ifBlank { dateFrom })
+                                    put("date_from", selectedDateFrom.toString())
+                                    put("date_to", (selectedDateTo ?: selectedDateFrom).toString())
                                     put("reason", reason)
                                     attachmentBase64?.let { put("attachment_base64", it) }
                                 }
@@ -680,7 +729,11 @@ internal fun IzinPage(accountReference: String) {
                                     is MobileResult.Success -> {
                                         feedbackMessage = "Pengajuan izin berhasil dikirim ke HRIS."
                                         isError = false
-                                        dateFrom = ""; dateTo = ""; reason = ""; attachmentBase64 = null; attachmentName = null
+                                        selectedDateFrom = null
+                                        selectedDateTo = null
+                                        reason = ""
+                                        attachmentBase64 = null
+                                        attachmentName = null
                                         loadHistory()
                                     }
                                     is MobileResult.Failure -> {
@@ -737,10 +790,15 @@ internal fun IzinPage(accountReference: String) {
                             "sakit" -> "Sakit"
                             "izin" -> "Izin Pribadi"
                             "special" -> "Cuti Khusus"
-                            "unpaid" -> "Tanpa Upah"
                             else -> item.leaveType.replaceFirstChar { it.uppercase() }
                         }
-                        val dateDisplay = if (item.dateFrom == item.dateTo || item.dateTo.isBlank()) item.dateFrom else "${item.dateFrom} – ${item.dateTo}"
+                        fun formatIsoToDisplay(isoDate: String): String = runCatching {
+                            LocalDate.parse(isoDate).format(dateFormatter)
+                        }.getOrDefault(isoDate)
+
+                        val fromDisp = formatIsoToDisplay(item.dateFrom)
+                        val toDisp = formatIsoToDisplay(item.dateTo)
+                        val dateDisplay = if (item.dateFrom == item.dateTo || item.dateTo.isBlank()) fromDisp else "$fromDisp – $toDisp"
 
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -783,7 +841,9 @@ internal fun KoreksiPage(accountReference: String) {
     var activeSubTab by remember { mutableStateOf("form") } // "form" | "history"
 
     var selectedType by remember { mutableStateOf("missing_checkin") }
-    var workDate by remember { mutableStateOf("") }
+    var selectedWorkDate by remember { mutableStateOf<LocalDate?>(null) }
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd-MM-yyyy") }
+    val workDateDisplay = selectedWorkDate?.format(dateFormatter).orEmpty()
     var actualTime by remember { mutableStateOf("") }
     var reason by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
@@ -793,6 +853,34 @@ internal fun KoreksiPage(accountReference: String) {
     var regularizations by remember { mutableStateOf<List<AttendanceRegularizationItem>?>(null) }
     var isLoadingHistory by remember { mutableStateOf(false) }
     var historyError by remember { mutableStateOf<String?>(null) }
+
+    fun pickDate(initialDate: LocalDate?, onDatePicked: (LocalDate) -> Unit) {
+        val base = initialDate ?: LocalDate.now()
+        DatePickerDialog(
+            context,
+            { _, year, month, dayOfMonth ->
+                onDatePicked(LocalDate.of(year, month + 1, dayOfMonth))
+            },
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth
+        ).show()
+    }
+
+    fun pickTime(initialTimeStr: String, onTimePicked: (String) -> Unit) {
+        val parts = initialTimeStr.split(":")
+        val hour = parts.getOrNull(0)?.toIntOrNull() ?: 8
+        val minute = parts.getOrNull(1)?.toIntOrNull() ?: 30
+        TimePickerDialog(
+            context,
+            { _, h, m ->
+                onTimePicked("%02d:%02d".format(h, m))
+            },
+            hour,
+            minute,
+            true
+        ).show()
+    }
 
     fun loadHistory() {
         scope.launch {
@@ -885,26 +973,57 @@ internal fun KoreksiPage(accountReference: String) {
                         }
                     }
 
-                    // Inputs
+                    // Inputs Tanggal & Jam (Pick Date & Pick Jam Style)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedTextField(
-                            value = workDate,
-                            onValueChange = { workDate = it },
-                            label = { Text("Tanggal (YYYY-MM-DD)", fontSize = 11.sp) },
-                            placeholder = { Text("2026-09-17", fontSize = 12.sp) },
-                            modifier = Modifier.weight(1.3f),
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true
-                        )
-                        OutlinedTextField(
-                            value = actualTime,
-                            onValueChange = { actualTime = it },
-                            label = { Text("Jam (HH:mm)", fontSize = 11.sp) },
-                            placeholder = { Text("08:30", fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true
-                        )
+                        Box(modifier = Modifier.weight(1.3f)) {
+                            OutlinedTextField(
+                                value = workDateDisplay,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Tanggal", fontSize = 11.sp) },
+                                placeholder = { Text("09-09-2026", fontSize = 12.sp) },
+                                trailingIcon = {
+                                    AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                singleLine = true
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable {
+                                        pickDate(selectedWorkDate) { picked ->
+                                            selectedWorkDate = picked
+                                        }
+                                    }
+                            )
+                        }
+
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedTextField(
+                                value = actualTime,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Jam", fontSize = 11.sp) },
+                                placeholder = { Text("08:30", fontSize = 12.sp) },
+                                trailingIcon = {
+                                    AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(16.dp), AttendanceColors.Navy)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                singleLine = true
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .clickable {
+                                        pickTime(actualTime) { picked ->
+                                            actualTime = picked
+                                        }
+                                    }
+                            )
+                        }
                     }
 
                     OutlinedTextField(
@@ -920,7 +1039,7 @@ internal fun KoreksiPage(accountReference: String) {
 
                     Button(
                         onClick = {
-                            if (workDate.isBlank() || actualTime.isBlank() || reason.isBlank()) {
+                            if (selectedWorkDate == null || actualTime.isBlank() || reason.isBlank()) {
                                 feedbackMessage = "Lengkapi tanggal, jam, dan alasan koreksi."
                                 isError = true
                                 return@Button
@@ -931,7 +1050,7 @@ internal fun KoreksiPage(accountReference: String) {
                                 val body = JSONObject().apply {
                                     put("client_event_id", UUID.randomUUID().toString())
                                     put("regularization_type", selectedType)
-                                    put("date", workDate)
+                                    put("date", selectedWorkDate.toString())
                                     put("time", actualTime)
                                     put("reason", reason)
                                 }
@@ -945,7 +1064,9 @@ internal fun KoreksiPage(accountReference: String) {
                                     is MobileResult.Success -> {
                                         feedbackMessage = "Pengajuan koreksi jam berhasil dikirim ke atasan."
                                         isError = false
-                                        workDate = ""; actualTime = ""; reason = ""
+                                        selectedWorkDate = null
+                                        actualTime = ""
+                                        reason = ""
                                         loadHistory()
                                     }
                                     is MobileResult.Failure -> {
@@ -1004,6 +1125,9 @@ internal fun KoreksiPage(accountReference: String) {
                             "update_checkout" -> "Koreksi Pulang"
                             else -> item.correctionType.replaceFirstChar { it.uppercase() }
                         }
+                        val workDateFormatted = runCatching {
+                            LocalDate.parse(item.workDate).format(dateFormatter)
+                        }.getOrDefault(item.workDate)
 
                         Surface(
                             shape = RoundedCornerShape(16.dp),
@@ -1022,7 +1146,7 @@ internal fun KoreksiPage(accountReference: String) {
                                         Text(statusText, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = statusColor)
                                     }
                                 }
-                                Text("Tanggal Kerja: ${item.workDate}", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                Text("Tanggal Kerja: $workDateFormatted", fontSize = 12.sp, color = AttendanceColors.Muted)
                                 if (!item.reason.isNullOrBlank()) {
                                     Text("Alasan: ${item.reason}", fontSize = 11.5.sp, color = AttendanceColors.Navy)
                                 }
