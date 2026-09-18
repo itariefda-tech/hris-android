@@ -2,8 +2,11 @@ package id.my.feira.app.hris.mobile.auth
 
 import android.os.Build
 import id.my.feira.app.hris.mobile.BuildConfig
+import id.my.feira.app.hris.mobile.attendance.AttendanceLeaveItem
+import id.my.feira.app.hris.mobile.attendance.AttendanceMonthlySummary
 import id.my.feira.app.hris.mobile.attendance.AttendancePolicy
 import id.my.feira.app.hris.mobile.attendance.AttendanceReceipt
+import id.my.feira.app.hris.mobile.attendance.AttendanceRegularizationItem
 import id.my.feira.app.hris.mobile.attendance.AttendanceScheduleItem
 import id.my.feira.app.hris.mobile.attendance.AttendanceShift
 import id.my.feira.app.hris.mobile.attendance.AttendanceSite
@@ -41,6 +44,24 @@ interface MobileApi {
         toDate: String? = null,
     ): MobileResult<List<AttendanceScheduleItem>> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Jadwal belum tersedia.", false))
+    fun getLeaveRequests(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: Long = 0,
+    ): MobileResult<List<AttendanceLeaveItem>> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Riwayat izin belum tersedia.", false))
+    fun getRegularizations(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: Long = 0,
+    ): MobileResult<List<AttendanceRegularizationItem>> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Riwayat koreksi belum tersedia.", false))
+    fun getAttendanceSummary(
+        accessToken: String,
+        deviceSessionId: String,
+        month: String? = null,
+    ): MobileResult<AttendanceMonthlySummary> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Ringkasan presensi belum tersedia.", false))
     fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
     fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
@@ -80,6 +101,80 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 )
             }
             list
+        }
+    }
+
+    override fun getLeaveRequests(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: Long,
+    ): MobileResult<List<AttendanceLeaveItem>> {
+        val path = if (cursor > 0) "/leave/requests?cursor=$cursor" else "/leave/requests"
+        return employeeRequest("GET", path, null, accessToken, deviceSessionId).map { data ->
+            val arr = data.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<AttendanceLeaveItem>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list.add(
+                    AttendanceLeaveItem(
+                        id = item.optLong("id"),
+                        leaveType = item.optString("leave_type"),
+                        requestKind = item.optString("request_kind").takeIf { it.isNotBlank() },
+                        dateFrom = item.optString("date_from"),
+                        dateTo = item.optString("date_to"),
+                        reason = item.optString("reason").takeIf { it.isNotBlank() },
+                        status = item.optString("status", "PENDING"),
+                        createdAt = item.optString("created_at").takeIf { it.isNotBlank() },
+                    )
+                )
+            }
+            list
+        }
+    }
+
+    override fun getRegularizations(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: Long,
+    ): MobileResult<List<AttendanceRegularizationItem>> {
+        val path = if (cursor > 0) "/regularizations?cursor=$cursor" else "/regularizations"
+        return employeeRequest("GET", path, null, accessToken, deviceSessionId).map { data ->
+            val arr = data.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<AttendanceRegularizationItem>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list.add(
+                    AttendanceRegularizationItem(
+                        id = item.optLong("id"),
+                        workDate = item.optString("work_date"),
+                        correctionType = item.optString("correction_type"),
+                        reason = item.optString("reason").takeIf { it.isNotBlank() },
+                        status = item.optString("status", "PENDING"),
+                        createdAt = item.optString("created_at").takeIf { it.isNotBlank() },
+                    )
+                )
+            }
+            list
+        }
+    }
+
+    override fun getAttendanceSummary(
+        accessToken: String,
+        deviceSessionId: String,
+        month: String?,
+    ): MobileResult<AttendanceMonthlySummary> {
+        val path = if (!month.isNullOrBlank()) "/attendance/summary?month=$month" else "/attendance/summary"
+        return employeeRequest("GET", path, null, accessToken, deviceSessionId).map { data ->
+            AttendanceMonthlySummary(
+                present = data.optInt("present", 0),
+                late = data.optInt("late", 0),
+                izin = data.optInt("izin", 0),
+                sakit = data.optInt("sakit", 0),
+                leave = data.optInt("leave", 0),
+                absent = data.optInt("absent", 0),
+                workingDays = data.optInt("working_days", 0),
+                period = data.optString("period").takeIf { it.isNotBlank() },
+            )
         }
     }
 

@@ -478,6 +478,38 @@ internal fun IzinPage(accountReference: String) {
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
+    var leaveHistory by remember { mutableStateOf<List<AttendanceLeaveItem>?>(null) }
+    var isLoadingHistory by remember { mutableStateOf(false) }
+    var historyError by remember { mutableStateOf<String?>(null) }
+
+    fun loadHistory() {
+        scope.launch {
+            isLoadingHistory = true
+            historyError = null
+            val result = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.getLeaveRequests(it.accessToken, it.deviceSessionId)
+                }
+            }
+            isLoadingHistory = false
+            when (result) {
+                is MobileResult.Success -> {
+                    leaveHistory = result.value
+                    historyError = null
+                }
+                is MobileResult.Failure -> {
+                    historyError = result.error.message
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeSubTab) {
+        if (activeSubTab == "history" && leaveHistory == null) {
+            loadHistory()
+        }
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -526,15 +558,9 @@ internal fun IzinPage(accountReference: String) {
                     color = if (activeSubTab == "history") AttendanceColors.Teal else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Text("Riwayat Pengajuan", fontWeight = FontWeight.Bold, fontSize = 13.sp,
                             color = if (activeSubTab == "history") Color.White else AttendanceColors.Navy)
-                        Spacer(Modifier.width(3.dp))
-                        Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = Color(0xFFEF4444))
                     }
                 }
             }
@@ -655,9 +681,10 @@ internal fun IzinPage(accountReference: String) {
                                         feedbackMessage = "Pengajuan izin berhasil dikirim ke HRIS."
                                         isError = false
                                         dateFrom = ""; dateTo = ""; reason = ""; attachmentBase64 = null; attachmentName = null
+                                        loadHistory()
                                     }
                                     is MobileResult.Failure -> {
-                                        feedbackMessage = result.error.message + " (Tersimpan sebagai draft offline)"
+                                        feedbackMessage = result.error.message
                                         isError = true
                                     }
                                 }
@@ -675,30 +702,67 @@ internal fun IzinPage(accountReference: String) {
         } else {
             // History
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Notice("** Riwayat pengajuan cuti/izin di bawah ini masih berupa data Mock lokal.", false)
-                val mockRequests = listOf(
-                    Triple("Cuti Tahunan", "12 Agu 2026 – 14 Agu 2026", "Disetujui"),
-                    Triple("Sakit (Surat Dokter)", "02 Jul 2026", "Disetujui"),
-                    Triple("Izin Pribadi", "18 Mei 2026", "Disetujui")
-                )
-                mockRequests.forEach { (type, dates, status) ->
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Daftar Pengajuan Izin & Cuti", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    OutlinedButton(onClick = { loadHistory() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                        AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(12.dp), AttendanceColors.Navy)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Perbarui", fontSize = 11.sp)
+                    }
+                }
+
+                if (isLoadingHistory && leaveHistory == null) {
+                    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(28.dp))
+                        }
+                    }
+                } else if (leaveHistory.isNullOrEmpty()) {
+                    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AttendanceIcon(AttendanceGlyph.Document, Modifier.size(32.dp), AttendanceColors.Muted)
+                            Text("Belum Ada Riwayat Izin", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                            Text("Pengajuan izin atau cuti yang telah diajukan akan tercatat di sini.", fontSize = 12.sp, color = AttendanceColors.Muted, textAlign = TextAlign.Center)
+                        }
+                    }
+                } else {
+                    leaveHistory.orEmpty().forEach { item ->
+                        val (statusText, statusBg, statusColor) = when (item.status.uppercase()) {
+                            "APPROVED" -> Triple("Disetujui ✓", Color(0xFFE6F4EA), Color(0xFF137333))
+                            "REJECTED" -> Triple("Ditolak", Color(0xFFFCE8E6), Color(0xFFC5221F))
+                            else -> Triple("Menunggu Review", Color(0xFFFEF3C7), Color(0xFF92400E))
+                        }
+                        val typeLabel = when (item.leaveType.lowercase()) {
+                            "annual" -> "Cuti Tahunan"
+                            "sakit" -> "Sakit"
+                            "izin" -> "Izin Pribadi"
+                            "special" -> "Cuti Khusus"
+                            "unpaid" -> "Tanpa Upah"
+                            else -> item.leaveType.replaceFirstChar { it.uppercase() }
+                        }
+                        val dateDisplay = if (item.dateFrom == item.dateTo || item.dateTo.isBlank()) item.dateFrom else "${item.dateFrom} – ${item.dateTo}"
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White,
+                            border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(type, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
-                                Text(dates, fontSize = 12.sp, color = AttendanceColors.Muted)
-                            }
-                            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFE6F4EA)) {
-                                Text(status, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF137333))
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(typeLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                                    Surface(shape = RoundedCornerShape(8.dp), color = statusBg) {
+                                        Text(statusText, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = statusColor)
+                                    }
+                                }
+                                Text("Periode: $dateDisplay", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                if (!item.reason.isNullOrBlank()) {
+                                    Text("Alasan: ${item.reason}", fontSize = 11.5.sp, color = AttendanceColors.Navy)
+                                }
                             }
                         }
                     }
@@ -716,6 +780,7 @@ internal fun KoreksiPage(accountReference: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val runtime = remember { MobileRuntime.from(context) }
+    var activeSubTab by remember { mutableStateOf("form") } // "form" | "history"
 
     var selectedType by remember { mutableStateOf("missing_checkin") }
     var workDate by remember { mutableStateOf("") }
@@ -725,119 +790,245 @@ internal fun KoreksiPage(accountReference: String) {
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
     var isError by remember { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        AttendancePanel(warm = true) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Koreksi Jam Presensi", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
-                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color(0xFFEF4444))
-                }
-                Notice("** Fitur formulir koreksi presensi dan alur approval atasan masih dalam tahap integrasi (Mock / Orphan).", false)
-                Text("Gunakan untuk mengajukan koreksi bila terjadi lupa check-in/check-out atau kendala perangkat di lapangan.", fontSize = 12.sp, color = AttendanceColors.Muted)
+    var regularizations by remember { mutableStateOf<List<AttendanceRegularizationItem>?>(null) }
+    var isLoadingHistory by remember { mutableStateOf(false) }
+    var historyError by remember { mutableStateOf<String?>(null) }
 
-                // Chips Tipe Koreksi
-                Text("Jenis Koreksi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                val regularizations = listOf(
-                    "missing_checkin" to "Lupa Masuk",
-                    "missing_checkout" to "Lupa Pulang",
-                    "update_checkin" to "Koreksi Masuk",
-                    "update_checkout" to "Koreksi Pulang"
-                )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    regularizations.forEach { (id, label) ->
-                        val isSelected = selectedType == id
-                        Surface(
-                            onClick = { selectedType = id },
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (isSelected) AttendanceColors.Navy else Color.White,
-                            border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
-                        ) {
-                            Text(
-                                label,
-                                Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color.White else AttendanceColors.Navy
-                            )
+    fun loadHistory() {
+        scope.launch {
+            isLoadingHistory = true
+            historyError = null
+            val result = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.getRegularizations(it.accessToken, it.deviceSessionId)
+                }
+            }
+            isLoadingHistory = false
+            when (result) {
+                is MobileResult.Success -> {
+                    regularizations = result.value
+                    historyError = null
+                }
+                is MobileResult.Failure -> {
+                    historyError = result.error.message
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(activeSubTab) {
+        if (activeSubTab == "history" && regularizations == null) {
+            loadHistory()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Sub-tab Selector
+        Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
+            Row(Modifier.fillMaxWidth().padding(4.dp)) {
+                Surface(
+                    onClick = { activeSubTab = "form" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (activeSubTab == "form") AttendanceColors.Navy else Color.Transparent,
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Formulir Koreksi", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            color = if (activeSubTab == "form") Color.White else AttendanceColors.Navy)
+                    }
+                }
+                Surface(
+                    onClick = { activeSubTab = "history" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (activeSubTab == "history") AttendanceColors.Navy else Color.Transparent,
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Riwayat Koreksi", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                            color = if (activeSubTab == "history") Color.White else AttendanceColors.Navy)
+                    }
+                }
+            }
+        }
+
+        if (activeSubTab == "form") {
+            AttendancePanel(warm = true) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Pengajuan Koreksi Presensi", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
+                    Text("Gunakan untuk mengajukan koreksi bila terjadi lupa check-in/check-out atau kendala operasional lapangan.", fontSize = 12.sp, color = AttendanceColors.Muted)
+
+                    // Chips Tipe Koreksi
+                    Text("Jenis Koreksi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                    val regularizationsList = listOf(
+                        "missing_checkin" to "Lupa Masuk",
+                        "missing_checkout" to "Lupa Pulang",
+                        "update_checkin" to "Koreksi Masuk",
+                        "update_checkout" to "Koreksi Pulang"
+                    )
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        regularizationsList.forEach { (id, label) ->
+                            val isSelected = selectedType == id
+                            Surface(
+                                onClick = { selectedType = id },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) AttendanceColors.Navy else Color.White,
+                                border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
+                            ) {
+                                Text(
+                                    label,
+                                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) Color.White else AttendanceColors.Navy
+                                )
+                            }
                         }
+                    }
+
+                    // Inputs
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = workDate,
+                            onValueChange = { workDate = it },
+                            label = { Text("Tanggal (YYYY-MM-DD)", fontSize = 11.sp) },
+                            placeholder = { Text("2026-09-17", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1.3f),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = actualTime,
+                            onValueChange = { actualTime = it },
+                            label = { Text("Jam (HH:mm)", fontSize = 11.sp) },
+                            placeholder = { Text("08:30", fontSize = 12.sp) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            singleLine = true
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Alasan Koreksi Jam", fontSize = 12.sp) },
+                        placeholder = { Text("Contoh: Bertugas langsung di lapangan mendadak bersama tim.", fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth().height(90.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    feedbackMessage?.let { Notice(it, isError) }
+
+                    Button(
+                        onClick = {
+                            if (workDate.isBlank() || actualTime.isBlank() || reason.isBlank()) {
+                                feedbackMessage = "Lengkapi tanggal, jam, dan alasan koreksi."
+                                isError = true
+                                return@Button
+                            }
+                            isSubmitting = true
+                            isError = false
+                            scope.launch {
+                                val body = JSONObject().apply {
+                                    put("client_event_id", UUID.randomUUID().toString())
+                                    put("regularization_type", selectedType)
+                                    put("date", workDate)
+                                    put("time", actualTime)
+                                    put("reason", reason)
+                                }
+                                val result = withContext(Dispatchers.IO) {
+                                    runtime.auth.authorized(accountReference) {
+                                        runtime.api.employeeRequest("POST", "/regularizations", body, it.accessToken, it.deviceSessionId)
+                                    }
+                                }
+                                isSubmitting = false
+                                when (result) {
+                                    is MobileResult.Success -> {
+                                        feedbackMessage = "Pengajuan koreksi jam berhasil dikirim ke atasan."
+                                        isError = false
+                                        workDate = ""; actualTime = ""; reason = ""
+                                        loadHistory()
+                                    }
+                                    is MobileResult.Failure -> {
+                                        feedbackMessage = result.error.message
+                                        isError = true
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isSubmitting,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text(if (isSubmitting) "Memproses…" else "Kirim Pengajuan Koreksi", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                }
+            }
+        } else {
+            // History
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Daftar Riwayat Koreksi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    OutlinedButton(onClick = { loadHistory() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                        AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(12.dp), AttendanceColors.Navy)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Perbarui", fontSize = 11.sp)
                     }
                 }
 
-                // Inputs
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = workDate,
-                        onValueChange = { workDate = it },
-                        label = { Text("Tanggal (YYYY-MM-DD)", fontSize = 11.sp) },
-                        placeholder = { Text("2026-09-17", fontSize = 12.sp) },
-                        modifier = Modifier.weight(1.3f),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = actualTime,
-                        onValueChange = { actualTime = it },
-                        label = { Text("Jam (HH:mm)", fontSize = 11.sp) },
-                        placeholder = { Text("08:30", fontSize = 12.sp) },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true
-                    )
-                }
-
-                OutlinedTextField(
-                    value = reason,
-                    onValueChange = { reason = it },
-                    label = { Text("Alasan Koreksi Jam", fontSize = 12.sp) },
-                    placeholder = { Text("Contoh: Bertugas langsung di lapangan mendadak bersama tim.", fontSize = 12.sp) },
-                    modifier = Modifier.fillMaxWidth().height(90.dp),
-                    shape = RoundedCornerShape(12.dp)
-                )
-
-                feedbackMessage?.let { Notice(it, isError) }
-
-                Button(
-                    onClick = {
-                        if (workDate.isBlank() || actualTime.isBlank() || reason.isBlank()) {
-                            feedbackMessage = "Lengkapi tanggal, jam, dan alasan koreksi."
-                            isError = true
-                            return@Button
+                if (isLoadingHistory && regularizations == null) {
+                    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
+                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = AttendanceColors.Navy, modifier = Modifier.size(28.dp))
                         }
-                        isSubmitting = true
-                        isError = false
-                        scope.launch {
-                            val body = JSONObject().apply {
-                                put("client_event_id", UUID.randomUUID().toString())
-                                put("regularization_type", selectedType)
-                                put("date", workDate)
-                                put("time", actualTime)
-                                put("reason", reason)
-                            }
-                            val result = withContext(Dispatchers.IO) {
-                                runtime.auth.authorized(accountReference) {
-                                    runtime.api.employeeRequest("POST", "/regularizations", body, it.accessToken, it.deviceSessionId)
+                    }
+                } else if (regularizations.isNullOrEmpty()) {
+                    Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(32.dp), AttendanceColors.Muted)
+                            Text("Belum Ada Riwayat Koreksi", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                            Text("Pengajuan koreksi presensi yang diajukan ke atasan akan tercatat di sini.", fontSize = 12.sp, color = AttendanceColors.Muted, textAlign = TextAlign.Center)
+                        }
+                    }
+                } else {
+                    regularizations.orEmpty().forEach { item ->
+                        val (statusText, statusBg, statusColor) = when (item.status.uppercase()) {
+                            "APPROVED" -> Triple("Disetujui ✓", Color(0xFFE6F4EA), Color(0xFF137333))
+                            "REJECTED" -> Triple("Ditolak", Color(0xFFFCE8E6), Color(0xFFC5221F))
+                            else -> Triple("Menunggu Approval", Color(0xFFFEF3C7), Color(0xFF92400E))
+                        }
+                        val typeLabel = when (item.correctionType.lowercase()) {
+                            "missing_checkin" -> "Lupa Masuk"
+                            "missing_checkout" -> "Lupa Pulang"
+                            "update_checkin" -> "Koreksi Masuk"
+                            "update_checkout" -> "Koreksi Pulang"
+                            else -> item.correctionType.replaceFirstChar { it.uppercase() }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.White,
+                            border = BorderStroke(1.dp, Color(0xFFE5E7EB)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(typeLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                                    Surface(shape = RoundedCornerShape(8.dp), color = statusBg) {
+                                        Text(statusText, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = statusColor)
+                                    }
                                 }
-                            }
-                            isSubmitting = false
-                            when (result) {
-                                is MobileResult.Success -> {
-                                    feedbackMessage = "Pengajuan koreksi jam berhasil dikirim ke atasan."
-                                    isError = false
-                                    workDate = ""; actualTime = ""; reason = ""
-                                }
-                                is MobileResult.Failure -> {
-                                    feedbackMessage = result.error.message + " (Tersimpan sebagai draft)"
-                                    isError = true
+                                Text("Tanggal Kerja: ${item.workDate}", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                if (!item.reason.isNullOrBlank()) {
+                                    Text("Alasan: ${item.reason}", fontSize = 11.5.sp, color = AttendanceColors.Navy)
                                 }
                             }
                         }
-                    },
-                    enabled = !isSubmitting,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text(if (isSubmitting) "Memproses…" else "Kirim Pengajuan Koreksi", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
                 }
             }
         }
@@ -941,18 +1132,25 @@ internal fun DataRecordPage(
     receipt: AttendanceReceipt?,
     onTakeSelfie: () -> Unit
 ) {
+    val context = LocalContext.current.applicationContext
+    var localEvents by remember { mutableStateOf(emptyList<OutboxEventEntity>()) }
+
+    LaunchedEffect(accountReference) {
+        withContext(Dispatchers.IO) {
+            val repository = OutboxRepository.from(context)
+            localEvents = repository.recent(accountReference)
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Hero Biometric & Device Binding Status
         Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
             Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF134E5E), AttendanceColors.Teal)))) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("IDENTITAS & ARSIP BIOMETRIK", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                            Text("**", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                        }
-                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFEF4444).copy(alpha = 0.2f)) {
-                            Text("Mock / Orphan **", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFEF4444))
+                        Text("IDENTITAS & ARSIP BIOMETRIK", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.2f)) {
+                            Text("Hardware Terikat ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
                         }
                     }
                     Text("Jejak Digital Presensi Terverifikasi", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
@@ -966,8 +1164,6 @@ internal fun DataRecordPage(
                 }
             }
         }
-
-        Notice("** Seluruh data arsip biometrik, log audit server, dan histori kamera pada halaman ini masih berstatus Mock / Orphan.", false)
 
         // Arsip Foto Selfie Terakhir
         AttendancePanel(warm = true) {
@@ -1012,21 +1208,52 @@ internal fun DataRecordPage(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Log Jejak Audit Presensi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
                 }
-                Text("Daftar event transaksi presensi yang terekam di sistem:", fontSize = 12.sp, color = AttendanceColors.Muted)
+                Text("Daftar arsip transaksi presensi terenkripsi di penyimpanan lokal perangkat:", fontSize = 12.sp, color = AttendanceColors.Muted)
 
-                listOf(
-                    Triple("Presensi Masuk", today?.checkinTime ?: "08:58 WIB", "GPS + Selfie Terverifikasi"),
-                    Triple("Presensi Pulang", today?.checkoutTime ?: "—", if (today?.checkoutTime != null) "Selesai" else "Belum Tercatat")
-                ).forEach { (event, time, note) ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text(event, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
-                                Text(note, fontSize = 11.sp, color = AttendanceColors.Muted)
+                if (localEvents.isNotEmpty()) {
+                    localEvents.take(5).forEach { ev ->
+                        val actionName = if (ev.operationType.contains("checkin", ignoreCase = true)) {
+                            "Presensi Masuk"
+                        } else if (ev.operationType.contains("checkout", ignoreCase = true)) {
+                            "Presensi Pulang"
+                        } else {
+                            ev.operationType
+                        }
+                        val (statusText, statusColor) = when (ev.state) {
+                            OutboxState.SYNCED -> "Tersinkron ✓" to Color(0xFF047857)
+                            OutboxState.PENDING_SYNC, OutboxState.LOCAL_SAVED, OutboxState.SYNCING, OutboxState.RETRYING ->
+                                "Menunggu Sinkron" to Color(0xFFB45309)
+                            else -> "Gagal" to Color(0xFFDC2626)
+                        }
+                        val payload = runCatching { JSONObject(ev.requestJson) }.getOrNull()
+                        val timeStr = payload?.optString("time").orEmpty()
+                        val dateStr = payload?.optString("date").orEmpty()
+                        val detailInfo = if (dateStr.isNotBlank()) "$dateStr $timeStr".trim() else "ID: ${ev.clientEventId.take(8)}"
+
+                        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(actionName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
+                                    Text(detailInfo, fontSize = 10.5.sp, color = AttendanceColors.Muted)
+                                }
+                                Text(statusText, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = statusColor)
                             }
-                            Text(time, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Teal)
+                        }
+                    }
+                } else {
+                    listOf(
+                        Triple("Presensi Masuk", today?.checkinTime ?: "Belum Dicatat", if (today?.checkinTime != null) "Tercatat" else "Belum Masuk"),
+                        Triple("Presensi Pulang", today?.checkoutTime ?: "Belum Dicatat", if (today?.checkoutTime != null) "Tercatat" else "Belum Pulang")
+                    ).forEach { (event, time, note) ->
+                        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column {
+                                    Text(event, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
+                                    Text(note, fontSize = 11.sp, color = AttendanceColors.Muted)
+                                }
+                                Text(time, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Teal)
+                            }
                         }
                     }
                 }
@@ -1046,16 +1273,45 @@ internal fun DataRecordPage(
 internal fun ReportPage(
     today: AttendanceTodayContext?,
     receipt: AttendanceReceipt?,
+    accountReference: String,
     onRefresh: () -> Unit,
     onOpenAntrean: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtime = remember { MobileRuntime.from(context) }
+    var summary by remember { mutableStateOf<AttendanceMonthlySummary?>(null) }
+    var isLoadingSummary by remember { mutableStateOf(false) }
+
+    fun loadSummary() {
+        scope.launch {
+            isLoadingSummary = true
+            val result = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.getAttendanceSummary(it.accessToken, it.deviceSessionId)
+                }
+            }
+            isLoadingSummary = false
+            if (result is MobileResult.Success) {
+                summary = result.value
+            }
+        }
+    }
+
+    LaunchedEffect(accountReference) {
+        loadSummary()
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Attendance Hari Ini Recap
         AttendancePanel(warm = true) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("REKAP HARIAN", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                    OutlinedButton(onClick = onRefresh, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                    OutlinedButton(onClick = {
+                        onRefresh()
+                        loadSummary()
+                    }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
                         AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(14.dp), AttendanceColors.Navy)
                         Spacer(Modifier.width(4.dp))
                         Text("Refresh", fontSize = 11.sp)
@@ -1091,16 +1347,29 @@ internal fun ReportPage(
         // Statistik Bulanan
         AttendancePanel {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Statistik Kehadiran Bulan Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+                    if (summary?.period != null) {
+                        Text(summary?.period.orEmpty(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Teal)
+                    }
                 }
-                Notice("** Statistik bulanan di bawah ini masih merupakan data simulasi / Mock.", false)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MetricMiniCard("Hadir", "21 Hari", Color(0xFF047857), Modifier.weight(1f))
-                    MetricMiniCard("Terlambat", "0 Hari", Color(0xFFDC2626), Modifier.weight(1f))
-                    MetricMiniCard("Izin/Cuti", "1 Hari", Color(0xFFB45309), Modifier.weight(1f))
-                    MetricMiniCard("Alpha", "0 Hari", AttendanceColors.Navy, Modifier.weight(1f))
+
+                if (isLoadingSummary && summary == null) {
+                    Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(24.dp))
+                    }
+                } else {
+                    val presentDays = summary?.present ?: 0
+                    val lateDays = summary?.late ?: 0
+                    val leaveDays = (summary?.izin ?: 0) + (summary?.sakit ?: 0) + (summary?.leave ?: 0)
+                    val absentDays = summary?.absent ?: 0
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MetricMiniCard("Hadir", "$presentDays Hari", Color(0xFF047857), Modifier.weight(1f))
+                        MetricMiniCard("Terlambat", "$lateDays Hari", Color(0xFFDC2626), Modifier.weight(1f))
+                        MetricMiniCard("Izin/Cuti", "$leaveDays Hari", Color(0xFFB45309), Modifier.weight(1f))
+                        MetricMiniCard("Alpha", "$absentDays Hari", AttendanceColors.Navy, Modifier.weight(1f))
+                    }
                 }
             }
         }

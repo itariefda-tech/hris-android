@@ -85,3 +85,35 @@ data class AttendanceScheduleItem(
     val workMode: String?,
 )
 
+data class AttendanceLeaveItem(
+    val id: Long,
+    val leaveType: String,
+    val requestKind: String?,
+    val dateFrom: String,
+    val dateTo: String,
+    val reason: String?,
+    val status: String,
+    val createdAt: String?,
+)
+
+data class AttendanceRegularizationItem(
+    val id: Long,
+    val workDate: String,
+    val correctionType: String,
+    val reason: String?,
+    val status: String,
+    val createdAt: String?,
+)
+
+data class AttendanceMonthlySummary(
+    val present: Int,
+    val late: Int,
+    val izin: Int,
+    val sakit: Int,
+    val leave: Int,
+    val absent: Int,
+    val workingDays: Int,
+    val period: String?,
+)
+
+

@@ -62,7 +62,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean", "jadwal" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report" -> false
     else -> true
 }
 
@@ -230,13 +230,13 @@ internal fun AttendanceDashboard(
                     }
                 }
 
-                // Baris 5 Tombol Shortcut Tab (Tandai ** pada tab mock: Izin, Report, Data record)
+                // Baris 5 Tombol Shortcut Tab
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", isMock = false) { activePage = "Masuk / Pulang" }
                     Shortcut("Jadwal", AttendanceGlyph.Calendar, activePage == "Jadwal", isMock = false) { activePage = "Jadwal" }
-                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", isMock = true) { activePage = "Izin" }
-                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", isMock = true) { activePage = "Report" }
-                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", isMock = true) { activePage = "Data record" }
+                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", isMock = false) { activePage = "Izin" }
+                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", isMock = false) { activePage = "Report" }
+                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", isMock = false) { activePage = "Data record" }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
                 error?.takeIf(String::isNotBlank)?.let { Notice(it, true) }
@@ -392,6 +392,7 @@ internal fun AttendanceDashboard(
                     "Report" -> ReportPage(
                         today = today,
                         receipt = receipt,
+                        accountReference = accountReference,
                         onRefresh = onRefresh,
                         onOpenAntrean = { activePage = "Antrean" }
                     )
