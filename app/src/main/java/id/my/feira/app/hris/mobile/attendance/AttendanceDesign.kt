@@ -1065,17 +1065,24 @@ private fun ModernSelfieModal(
                     }
                 }
 
-                // Modern Cloud Database Record Card (Mock Feature)
+                // Modern Cloud Database Record Card (Mock Feature - Toggle Radio / Tag)
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = Color.White,
+                    color = if (isRecorded) Color(0xFFF0FDF4) else Color.White,
                     border = BorderStroke(1.dp, if (isRecorded) Color(0xFF86EFAC) else Color(0xFFE2E8F0)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val next = !isRecorded
+                            isRecorded = next
+                            recordMessage = if (next) "Opsi aktif: Foto selfie ditag untuk tersimpan di arsip database."
+                            else "Opsi nonaktif: Foto selfie tidak disimpan ke arsip."
+                        }
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(12.dp),
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -1083,13 +1090,13 @@ private fun ModernSelfieModal(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isRecorded) Color(0xFFDCFCE7) else Color(0xFFEFF6FF)),
+                                .background(if (isRecorded) Color(0xFFDCFCE7) else Color(0xFFF1F5F9)),
                             contentAlignment = Alignment.Center
                         ) {
                             AttendanceIcon(
                                 AttendanceGlyph.Records,
                                 Modifier.size(20.dp),
-                                if (isRecorded) Color(0xFF16A34A) else Color(0xFF2563EB)
+                                if (isRecorded) Color(0xFF16A34A) else Color(0xFF64748B)
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -1109,44 +1116,60 @@ private fun ModernSelfieModal(
                             }
                             Text(
                                 if (isRecorded) "✓ Foto tersimpan di arsip database kepegawaian."
-                                else if (selfieBitmap != null) "Rekam foto ini ke kumpulan arsip selfie."
-                                else "Ambil foto terlebih dahulu untuk merekam.",
+                                else "Tidak disimpan ke arsip (hanya untuk presensi).",
                                 fontSize = 11.sp,
                                 color = if (isRecorded) Color(0xFF16A34A) else Color(0xFF64748B),
                                 lineHeight = 14.sp
                             )
                         }
-                        Button(
-                            onClick = {
-                                if (selfieBitmap != null) {
-                                    isRecorded = true
-                                    recordMessage = "Foto selfie berhasil direkam ke database HRIS!"
-                                } else {
-                                    recordMessage = "Ambil foto selfie terlebih dahulu."
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isRecorded) Color(0xFF16A34A) else Color(0xFF0F172A)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(34.dp)
+                        // Toggle Radio / Tag Component
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isRecorded) Color(0xFFDCFCE7) else Color(0xFFF8FAFC),
+                            border = BorderStroke(1.5.dp, if (isRecorded) Color(0xFF16A34A) else Color(0xFFCBD5E1)),
+                            modifier = Modifier.padding(start = 2.dp)
                         ) {
-                            Text(
-                                if (isRecorded) "Terekam ✓" else "Record",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isRecorded) Color(0xFF16A34A) else Color.Transparent,
+                                    border = BorderStroke(1.8.dp, if (isRecorded) Color(0xFF16A34A) else Color(0xFF94A3B8)),
+                                    modifier = Modifier.size(15.dp)
+                                ) {
+                                    if (isRecorded) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color.White,
+                                                modifier = Modifier.size(5.dp)
+                                            ) {}
+                                        }
+                                    }
+                                }
+                                Text(
+                                    if (isRecorded) "Tersimpan" else "Tidak",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isRecorded) Color(0xFF16A34A) else Color(0xFF64748B)
+                                )
+                            }
                         }
                     }
                 }
 
-                // Feedback Banner if Record Clicked
+                // Feedback Banner if Record Toggled
                 recordMessage?.let { msg ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isRecorded) Color(0xFFF0FDF4) else Color(0xFFFEF2F2),
-                        border = BorderStroke(1.dp, if (isRecorded) Color(0xFF86EFAC) else Color(0xFFFECACA)),
+                        color = if (isRecorded) Color(0xFFF0FDF4) else Color(0xFFF1F5F9),
+                        border = BorderStroke(1.dp, if (isRecorded) Color(0xFF86EFAC) else Color(0xFFE2E8F0)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -1154,7 +1177,7 @@ private fun ModernSelfieModal(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isRecorded) Color(0xFF15803D) else Color(0xFFB91C1C),
+                            color = if (isRecorded) Color(0xFF15803D) else Color(0xFF475569),
                             textAlign = TextAlign.Center
                         )
                     }

@@ -551,10 +551,14 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
     }
 
     private fun networkError(cause: Throwable): MobileApiError {
-        val root = generateSequence(cause) { it.cause }.last()
+        val allCauses = generateSequence(cause) { it.cause }.toList()
+        val root = allCauses.last()
+        val hasSslIssue = allCauses.any { it is SSLException || it is java.security.GeneralSecurityException }
         val loopbackDebug = BuildConfig.DEBUG && (
             baseUrl.startsWith("http://127.0.0.1") ||
-                baseUrl.startsWith("http://localhost")
+                baseUrl.startsWith("https://127.0.0.1") ||
+                baseUrl.startsWith("http://localhost") ||
+                baseUrl.startsWith("https://localhost")
             )
         val message = when {
             loopbackDebug && root is ConnectException ->
@@ -563,7 +567,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 "Koneksi ke HRIS melewati batas waktu. Periksa jaringan lalu coba lagi."
             root is UnknownHostException ->
                 "Alamat server HRIS tidak ditemukan. Periksa jaringan lalu coba lagi."
-            root is SSLException ->
+            hasSslIssue ->
                 "Koneksi aman ke HRIS gagal diverifikasi. Hubungi administrator."
             else -> "Tidak dapat menghubungi HRIS saat ini."
         }
