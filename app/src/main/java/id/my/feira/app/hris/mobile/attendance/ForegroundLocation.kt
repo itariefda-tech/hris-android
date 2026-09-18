@@ -16,6 +16,9 @@ import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.Granularity
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -80,15 +83,15 @@ private suspend fun getFastCachedLocation(context: Context, manager: LocationMan
                 .addOnCanceledListener { if (cont.isActive) cont.resume(null) }
         }
         val fix = fusedLast?.toDeviceFix()
-        if (fix != null) return fix
+        if (fix != null && fix.isFresh()) return fix
     }
-    val enabled = manager.getProviders(true)
-    for (provider in listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "passive")) {
+    val enabled = runCatching { manager.getProviders(true) }.getOrDefault(emptyList())
+    for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "passive", "fused")) {
         if (provider in enabled) {
             try {
                 val loc = manager.getLastKnownLocation(provider)
                 val fix = loc?.toDeviceFix()
-                if (fix != null) return fix
+                if (fix != null && fix.isFresh()) return fix
             } catch (_: Exception) {}
         }
     }
@@ -98,39 +101,43 @@ private suspend fun getFastCachedLocation(context: Context, manager: LocationMan
 @SuppressLint("MissingPermission") // Precise permission checked at entry; revocation propagates.
 private suspend fun captureFusedLocation(context: Context): DeviceLocationFix? {
     if (GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) != ConnectionResult.SUCCESS) return null
-    val cancellation = CancellationTokenSource()
-    try {
-        return suspendCancellableCoroutine { continuation ->
-            continuation.invokeOnCancellation { cancellation.cancel() }
-            val request = CurrentLocationRequest.Builder()
-                .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
-                .setGranularity(Granularity.GRANULARITY_FINE)
-                .setMaxUpdateAgeMillis(120_000L) // Memperbolehkan lokasi fresh yang tersedia dari sistem
-                .setDurationMillis(LOCATION_TIMEOUT_MILLIS)
-                .build()
-            LocationServices.getFusedLocationProviderClient(context)
-                .getCurrentLocation(request, cancellation.token)
-                .addOnSuccessListener { location ->
-                    if (continuation.isActive) continuation.resume(location?.toDeviceFix())
+    val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+    return suspendCancellableCoroutine { continuation ->
+        val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000L).apply {
+            setMinUpdateIntervalMillis(500L)
+            setMaxUpdateDelayMillis(1_500L)
+            setGranularity(Granularity.GRANULARITY_FINE)
+            setWaitForAccurateLocation(false)
+        }.build()
+
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val loc = result.lastLocation ?: return
+                val fix = loc.toDeviceFix() ?: return
+                if (continuation.isActive) {
+                    continuation.resume(fix)
                 }
-                .addOnFailureListener { failure ->
-                    if (continuation.isActive) {
-                        if (failure is SecurityException) continuation.resumeWithException(failure)
-                        else continuation.resume(null) // Platform acquisition remains available.
-                    }
-                }
-                .addOnCanceledListener { if (continuation.isActive) continuation.resume(null) }
+            }
         }
-    } finally {
-        cancellation.cancel()
+
+        continuation.invokeOnCancellation {
+            runCatching { fusedClient.removeLocationUpdates(callback) }
+        }
+
+        fusedClient.requestLocationUpdates(locationRequest, callback, Looper.getMainLooper())
+            .addOnFailureListener { failure ->
+                if (continuation.isActive) {
+                    if (failure is SecurityException) continuation.resumeWithException(failure)
+                    else continuation.resume(null)
+                }
+            }
     }
 }
 
 @SuppressLint("MissingPermission")
 private suspend fun capturePlatformLocation(manager: LocationManager): DeviceLocationFix? {
-    // "fused" is optional, including on devices without Play services.
-    val enabled = manager.getProviders(true)
-    val providers = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "passive")
+    val enabled = runCatching { manager.getProviders(true) }.getOrDefault(emptyList())
+    val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, "passive")
         .filter { it in enabled }
     if (providers.isEmpty()) return null
     var listener: LocationListener? = null
@@ -155,25 +162,33 @@ private suspend fun capturePlatformLocation(manager: LocationManager): DeviceLoc
                 try {
                     manager.requestLocationUpdates(provider, 1_000L, 0f, callback, Looper.getMainLooper())
                     activeProviders.add(provider)
-                } catch (_: IllegalArgumentException) {
-                    // A disappearing/unsupported provider must not disable the others.
-                }
+                } catch (_: Exception) {}
             }
             if (activeProviders.isEmpty() && continuation.isActive) continuation.resume(null)
+            continuation.invokeOnCancellation {
+                runCatching { manager.removeUpdates(callback) }
+            }
         }
     } finally {
-        listener?.let { manager.removeUpdates(it) }
+        listener?.let { runCatching { manager.removeUpdates(it) } }
     }
 }
 
 private fun Location.toDeviceFix(): DeviceLocationFix? {
     val acc = if (hasAccuracy()) accuracy else 25.0f
+    val nowElapsed = SystemClock.elapsedRealtime()
+    val sampleElapsed = if (elapsedRealtimeNanos > 0) {
+        val sample = elapsedRealtimeNanos / 1_000_000L
+        if (nowElapsed - sample in 0..DeviceLocationFix.MAX_SAMPLE_AGE_MILLIS) sample else nowElapsed
+    } else {
+        nowElapsed
+    }
     return DeviceLocationFix.fromSample(
         latitude = latitude,
         longitude = longitude,
         accuracy = acc,
         capturedAtMillis = if (time > 0) time else System.currentTimeMillis(),
-        sampleElapsedMillis = SystemClock.elapsedRealtime(),
-        nowElapsedMillis = SystemClock.elapsedRealtime()
+        sampleElapsedMillis = sampleElapsed,
+        nowElapsedMillis = nowElapsed
     )
 }

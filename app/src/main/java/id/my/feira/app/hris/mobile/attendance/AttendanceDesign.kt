@@ -291,9 +291,10 @@ internal fun AttendanceDashboard(
                                         }
                                     }
 
-                                    // Button Ambil GPS (shaking saat gpsBusy)
+                                    // Button Ambil GPS (shaking HANYA saat pembaharuan GPS ketika gpsAccuracyMeters sudah ada)
+                                    val isUpdatingGps = gpsBusy && gpsAccuracyMeters != null
                                     val gpsShakeTransition = rememberInfiniteTransition(label = "gpsShake")
-                                    val gpsShakeX by if (gpsBusy) {
+                                    val gpsShakeX by if (isUpdatingGps) {
                                         gpsShakeTransition.animateFloat(
                                             initialValue = -3.5f,
                                             targetValue = 3.5f,
@@ -306,7 +307,7 @@ internal fun AttendanceDashboard(
                                     } else {
                                         remember { mutableFloatStateOf(0f) }
                                     }
-                                    val gpsIconRot by if (gpsBusy) {
+                                    val gpsIconRot by if (isUpdatingGps) {
                                         gpsShakeTransition.animateFloat(
                                             initialValue = -12f,
                                             targetValue = 12f,

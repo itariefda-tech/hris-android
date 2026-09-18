@@ -20,6 +20,7 @@ import java.net.UnknownHostException
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import javax.net.ssl.SSLException
+import java.time.LocalDate
 import java.util.UUID
 
 interface MobileApi {
@@ -33,7 +34,12 @@ interface MobileApi {
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Foto profil belum tersedia.", false))
     fun getAttendanceToday(accessToken: String, deviceSessionId: String): MobileResult<AttendanceTodayContext> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
-    fun getSchedule(accessToken: String, deviceSessionId: String): MobileResult<List<AttendanceScheduleItem>> =
+    fun getSchedule(
+        accessToken: String,
+        deviceSessionId: String,
+        fromDate: String? = null,
+        toDate: String? = null,
+    ): MobileResult<List<AttendanceScheduleItem>> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Jadwal belum tersedia.", false))
     fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
@@ -46,8 +52,16 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
     override fun employeeRequest(method: String, path: String, body: JSONObject?, accessToken: String, sessionId: String): MobileResult<JSONObject> =
         request(method, path, body, accessToken, sessionId)
 
-    override fun getSchedule(accessToken: String, deviceSessionId: String): MobileResult<List<AttendanceScheduleItem>> =
-        employeeRequest("GET", "/schedule", null, accessToken, deviceSessionId).map { data ->
+    override fun getSchedule(
+        accessToken: String,
+        deviceSessionId: String,
+        fromDate: String?,
+        toDate: String?,
+    ): MobileResult<List<AttendanceScheduleItem>> {
+        val today = LocalDate.now()
+        val start = fromDate ?: today.minusDays(3).toString()
+        val end = toDate ?: today.plusDays(6).toString()
+        return employeeRequest("GET", "/schedule?from=$start&to=$end", null, accessToken, deviceSessionId).map { data ->
             val arr = data.optJSONArray("items") ?: JSONArray()
             val list = mutableListOf<AttendanceScheduleItem>()
             for (i in 0 until arr.length()) {
@@ -67,6 +81,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             }
             list
         }
+    }
 
     override fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
         request("GET", "/me/profile-photo", null, accessToken, deviceSessionId).flatMap(ProfilePhotoCodec::decode)

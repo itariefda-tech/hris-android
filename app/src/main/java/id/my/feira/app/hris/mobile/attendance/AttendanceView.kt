@@ -65,7 +65,7 @@ fun AttendanceScreen(
     var gpsJob by remember { mutableStateOf<Job?>(null) }
 
     fun captureGps() {
-        if (loading || isSubmitting || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        if (isSubmitting || !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
         selectedMethod = "gps"
         if (gpsFix == null) gpsError = null
         qrError = null
@@ -96,7 +96,7 @@ fun AttendanceScreen(
         }
     }
     fun requestGps() {
-        if (loading || isSubmitting) return
+        if (isSubmitting) return
         gpsJob?.cancel()
         gpsBusy = false
         if (hasPreciseLocation(context)) captureGps()
@@ -114,18 +114,16 @@ fun AttendanceScreen(
             gpsJob?.cancel()
         }
     }
-    // Auto-GPS: meminta lokasi dan memperbarui secara berkala selama aplikasi berjalan
-    LaunchedEffect(todayContext?.policy?.allowGps, lifecycleOwner.lifecycle.currentState) {
-        if (todayContext?.policy?.allowGps != false) {
-            if (hasPreciseLocation(context)) {
-                captureGps()
-            } else {
-                locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-            }
+    // Auto-GPS: meminta lokasi segera saat screen aktif dan memperbarui secara berkala
+    LaunchedEffect(Unit) {
+        if (hasPreciseLocation(context)) {
+            captureGps()
+        } else {
+            locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
         while (true) {
             delay(10_000L)
-            if (todayContext?.policy?.allowGps != false && !gpsBusy && !isSubmitting && !loading &&
+            if (todayContext?.policy?.allowGps != false && !gpsBusy && !isSubmitting &&
                 lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 if (hasPreciseLocation(context)) {
                     captureGps()
@@ -137,7 +135,7 @@ fun AttendanceScreen(
         val fix = gpsFix ?: return@LaunchedEffect
         while (fix.isFresh()) delay(1000)
         // Ketika fix mulai kedaluwarsa, ambil ulang otomatis
-        if (hasPreciseLocation(context) && !gpsBusy && !isSubmitting && !loading &&
+        if (hasPreciseLocation(context) && !gpsBusy && !isSubmitting &&
             lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             captureGps()
         }
@@ -153,17 +151,18 @@ fun AttendanceScreen(
     LaunchedEffect(loading, errorMessage, latestReceipt) {
         if (!loading) isSubmitting = false
     }
-    LaunchedEffect(todayContext?.date, todayContext?.site?.id, todayContext?.dutyStatus) {
-        // Evidence from another business date/Site or once checked in (ON_DUTY) must be reset for checkout.
-        if (todayContext?.dutyStatus == DutyStatus.ON_DUTY) {
+    LaunchedEffect(latestReceipt) {
+        if (latestReceipt != null) {
             capturedBitmap = null
             qrValue = null
         }
+    }
+    LaunchedEffect(todayContext?.date, todayContext?.site?.id) {
+        // Evidence from another business date or Site must be reset
+        capturedBitmap = null
+        qrValue = null
         cameraError = null
         qrError = null
-        gpsJob?.cancel()
-        gpsFix = null
-        gpsError = null
     }
 
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->

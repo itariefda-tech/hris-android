@@ -227,15 +227,19 @@ internal fun JadwalPage(today: AttendanceTodayContext?, accountReference: String
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
+    val todayKey = today?.date ?: LocalDate.now().toString()
+    val currentDate = remember(todayKey) { runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now()) }
 
     fun loadSchedule() {
         scope.launch {
             isLoading = scheduleItems == null
             isRefreshing = scheduleItems != null
             errorMessage = null
+            val fromDate = currentDate.minusDays(3).toString()
+            val toDate = currentDate.plusDays(6).toString()
             val result = withContext(Dispatchers.IO) {
                 runtime.auth.authorized(accountReference) {
-                    runtime.api.getSchedule(it.accessToken, it.deviceSessionId)
+                    runtime.api.getSchedule(it.accessToken, it.deviceSessionId, fromDate, toDate)
                 }
             }
             isLoading = false
@@ -320,86 +324,130 @@ internal fun JadwalPage(today: AttendanceTodayContext?, accountReference: String
                     }
                 } else {
                     val list = scheduleItems ?: emptyList()
-                    val todayKey = today?.date ?: LocalDate.now().toString()
-                    val currentDate = runCatching { LocalDate.parse(todayKey) }.getOrDefault(LocalDate.now())
-
-                    list.forEach { item ->
-                        val itemDate = runCatching { LocalDate.parse(item.date) }.getOrNull()
-                        val isToday = item.date == todayKey
-                        val isPast = itemDate?.isBefore(currentDate) ?: false
-                        val dayName = when (itemDate?.dayOfWeek?.value) {
-                            1 -> "Senin"; 2 -> "Selasa"; 3 -> "Rabu"; 4 -> "Kamis"; 5 -> "Jumat"; 6 -> "Sabtu"; else -> "Minggu"
-                        }
-                        val isOff = item.isOffDay || (item.shiftName?.lowercase()?.contains("libur") == true)
-
-                        val badgeBg = if (isToday) AttendanceColors.Teal
-                            else if (isOff) Color(0xFFEF4444)
-                            else if (isPast) Color(0xFF94A3B8)
-                            else AttendanceColors.Navy
-
-                        val pillBg = if (isToday) Color(0xFFD1FAE5)
-                            else if (isOff) Color(0xFFFEE2E2)
-                            else if (isPast) Color(0xFFF1F5F9)
-                            else Color(0xFFE0E7FF)
-
-                        val pillFg = if (isToday) Color(0xFF065F46)
-                            else if (isOff) Color(0xFF991B1B)
-                            else if (isPast) Color(0xFF475569)
-                            else Color(0xFF3730A3)
-
-                        val pillText = if (isToday) "Hari Ini"
-                            else if (isOff) "Off"
-                            else if (isPast) "Selesai"
-                            else "Siap"
-
+                    if (list.isEmpty()) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = if (isToday) Color(0xFFE8F5F4) else Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, if (isToday) AttendanceColors.Teal else Color(0xFFE2E8F0)),
+                            color = Color(0xFFF8FAFC),
+                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(36.dp), AttendanceColors.Muted)
+                                Text("Belum Ada Roster Jadwal", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                                Text(
+                                    "Belum ada jadwal / roster kerja yang ditentukan untuk periode ini. Hubungi HRD atau operasional untuk penetapan shift Anda.",
+                                    fontSize = 12.sp,
+                                    color = AttendanceColors.Muted,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        list.forEach { item ->
+                            val itemDate = runCatching { LocalDate.parse(item.date) }.getOrNull()
+                            val isToday = item.date == todayKey
+                            val isPast = itemDate?.isBefore(currentDate) ?: false
+                            val dayName = when (itemDate?.dayOfWeek?.value) {
+                                1 -> "Senin"; 2 -> "Selasa"; 3 -> "Rabu"; 4 -> "Kamis"; 5 -> "Jumat"; 6 -> "Sabtu"; else -> "Minggu"
+                            }
+                            val isOff = item.isOffDay || (item.shiftName?.lowercase()?.contains("libur") == true)
+                            val hasNoSchedule = item.shiftName.isNullOrBlank() && !item.isOffDay
+
+                            val badgeBg = when {
+                                isToday -> AttendanceColors.Teal
+                                isOff -> Color(0xFFEF4444)
+                                hasNoSchedule -> Color(0xFF94A3B8)
+                                isPast -> Color(0xFF94A3B8)
+                                else -> AttendanceColors.Navy
+                            }
+
+                            val pillBg = when {
+                                isToday -> Color(0xFFD1FAE5)
+                                isOff -> Color(0xFFFEE2E2)
+                                hasNoSchedule -> Color(0xFFF1F5F9)
+                                isPast -> Color(0xFFF1F5F9)
+                                else -> Color(0xFFE0E7FF)
+                            }
+
+                            val pillFg = when {
+                                isToday -> Color(0xFF065F46)
+                                isOff -> Color(0xFF991B1B)
+                                hasNoSchedule -> Color(0xFF64748B)
+                                isPast -> Color(0xFF475569)
+                                else -> Color(0xFF3730A3)
+                            }
+
+                            val pillText = when {
+                                isToday -> "Hari Ini"
+                                isOff -> "Off"
+                                hasNoSchedule -> "Kosong"
+                                isPast -> "Selesai"
+                                else -> "Siap"
+                            }
+
+                            val shiftTitle = when {
+                                isOff -> "Libur Kerja"
+                                item.shiftName?.isNotBlank() == true -> item.shiftName
+                                else -> "Belum Ada Jadwal"
+                            }
+
+                            val timeStr = when {
+                                isOff -> "Off Duty"
+                                !item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank() ->
+                                    "${item.startTime.take(5)} - ${item.endTime.take(5)} WIB"
+                                hasNoSchedule -> "Shift belum ditentukan"
+                                else -> "09:00 - 17:30 WIB"
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isToday) Color(0xFFE8F5F4) else Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, if (isToday) AttendanceColors.Teal else Color(0xFFE2E8F0)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = badgeBg
+                                        ) {
+                                            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text(dayName.take(3).uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                Text("${itemDate?.dayOfMonth ?: item.date.takeLast(2)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                            }
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                shiftTitle,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = if (isPast && !isToday) AttendanceColors.Muted else AttendanceColors.Navy
+                                            )
+                                            Text(timeStr, fontSize = 11.sp, color = AttendanceColors.Muted)
+                                            if (!item.siteName.isNullOrBlank()) {
+                                                Text(item.siteName, fontSize = 10.sp, color = AttendanceColors.Teal)
+                                            }
+                                        }
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
-                                        color = badgeBg
+                                        color = pillBg
                                     ) {
-                                        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Text(dayName.take(3).uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                            Text("${itemDate?.dayOfMonth ?: item.date.takeLast(2)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                                        }
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            item.shiftName?.takeIf { it.isNotBlank() } ?: if (isOff) "Libur Kerja" else "Shift Reguler",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = if (isPast && !isToday) AttendanceColors.Muted else AttendanceColors.Navy
+                                            pillText,
+                                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                            color = pillFg
                                         )
-                                        val timeStr = if (isOff) "Off Duty"
-                                            else if (!item.startTime.isNullOrBlank() && !item.endTime.isNullOrBlank())
-                                                "${item.startTime.take(5)} - ${item.endTime.take(5)} WIB"
-                                            else "09:00 - 17:30 WIB"
-                                        Text(timeStr, fontSize = 11.sp, color = AttendanceColors.Muted)
-                                        if (!item.siteName.isNullOrBlank()) {
-                                            Text(item.siteName, fontSize = 10.sp, color = AttendanceColors.Teal)
-                                        }
                                     }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = pillBg
-                                ) {
-                                    Text(
-                                        pillText,
-                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                                        color = pillFg
-                                    )
                                 }
                             }
                         }
