@@ -2,9 +2,11 @@ package id.my.feira.app.hris.mobile.auth
 
 import android.os.Build
 import id.my.feira.app.hris.mobile.BuildConfig
+import id.my.feira.app.hris.mobile.attendance.AttendanceAnnouncementItem
 import id.my.feira.app.hris.mobile.attendance.AttendanceDailyRecord
 import id.my.feira.app.hris.mobile.attendance.AttendanceLeaveItem
 import id.my.feira.app.hris.mobile.attendance.AttendanceMonthlySummary
+import id.my.feira.app.hris.mobile.attendance.AttendanceNotificationItem
 import id.my.feira.app.hris.mobile.attendance.AttendancePolicy
 import id.my.feira.app.hris.mobile.attendance.AttendanceReceipt
 import id.my.feira.app.hris.mobile.attendance.AttendanceRegularizationItem
@@ -69,6 +71,34 @@ interface MobileApi {
         date: String,
     ): MobileResult<AttendanceDailyRecord> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Data presensi harian belum tersedia.", false))
+    fun getNotifications(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: Long = 0,
+    ): MobileResult<List<AttendanceNotificationItem>> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Pemberitahuan belum tersedia.", false))
+    fun ackNotification(
+        accessToken: String,
+        deviceSessionId: String,
+        notificationId: Long,
+    ): MobileResult<Unit> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Tandai dibaca belum tersedia.", false))
+    fun ackAllNotifications(
+        accessToken: String,
+        deviceSessionId: String,
+    ): MobileResult<Unit> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Tandai semua dibaca belum tersedia.", false))
+    fun getAnnouncements(
+        accessToken: String,
+        deviceSessionId: String,
+    ): MobileResult<List<AttendanceAnnouncementItem>> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Pengumuman belum tersedia.", false))
+    fun ackAnnouncement(
+        accessToken: String,
+        deviceSessionId: String,
+        announcementId: Long,
+    ): MobileResult<Unit> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Tandai pengumuman dibaca belum tersedia.", false))
     fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
     fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
@@ -208,6 +238,77 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             )
         }
     }
+
+    override fun getNotifications(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: Long,
+    ): MobileResult<List<AttendanceNotificationItem>> {
+        val query = if (cursor > 0) "?cursor=$cursor" else ""
+        return employeeRequest("GET", "/notifications$query", null, accessToken, deviceSessionId).map { data ->
+            val arr = data.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<AttendanceNotificationItem>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list.add(
+                    AttendanceNotificationItem(
+                        id = item.optLong("id"),
+                        title = item.optString("title", "Pemberitahuan HRIS"),
+                        message = item.optString("message", ""),
+                        type = item.optString("type", "info"),
+                        isRead = item.optBoolean("is_read", false),
+                        createdAt = item.optString("created_at", ""),
+                    )
+                )
+            }
+            list
+        }
+    }
+
+    override fun ackNotification(
+        accessToken: String,
+        deviceSessionId: String,
+        notificationId: Long,
+    ): MobileResult<Unit> =
+        employeeRequest("POST", "/notifications/$notificationId/ack", JSONObject(), accessToken, deviceSessionId).map { }
+
+    override fun ackAllNotifications(
+        accessToken: String,
+        deviceSessionId: String,
+    ): MobileResult<Unit> =
+        employeeRequest("POST", "/notifications/ack-all", JSONObject(), accessToken, deviceSessionId).map { }
+
+    override fun getAnnouncements(
+        accessToken: String,
+        deviceSessionId: String,
+    ): MobileResult<List<AttendanceAnnouncementItem>> =
+        employeeRequest("GET", "/announcements", null, accessToken, deviceSessionId).map { data ->
+            val arr = data.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<AttendanceAnnouncementItem>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                list.add(
+                    AttendanceAnnouncementItem(
+                        id = item.optLong("id"),
+                        title = item.optString("title", "Pengumuman"),
+                        message = item.optString("message", ""),
+                        targetType = item.optString("target_type", "global"),
+                        isMandatory = item.optBoolean("is_mandatory", false),
+                        isRead = item.optBoolean("is_read", false),
+                        createdAt = item.optString("created_at", ""),
+                        readAt = item.optString("read_at").takeIf { it.isNotBlank() && it != "null" },
+                    )
+                )
+            }
+            list
+        }
+
+    override fun ackAnnouncement(
+        accessToken: String,
+        deviceSessionId: String,
+        announcementId: Long,
+    ): MobileResult<Unit> =
+        employeeRequest("POST", "/announcements/$announcementId/ack", JSONObject(), accessToken, deviceSessionId).map { }
 
     override fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
         request("GET", "/me/profile-photo", null, accessToken, deviceSessionId).flatMap(ProfilePhotoCodec::decode)

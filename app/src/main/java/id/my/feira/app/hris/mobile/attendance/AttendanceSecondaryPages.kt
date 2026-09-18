@@ -1698,33 +1698,545 @@ internal fun ReportPage(
 /* -------------------------------------------------------------------------- */
 @Composable
 internal fun NotifikasiPage(accountReference: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val notifications = listOf(
-            Triple("Pengumuman Shift Libur Nasional", "Diberitahukan kepada seluruh karyawan bahwa operasional cuti bersama disesuaikan dengan jadwal shift masing-masing unit.", "17 Sep 2026"),
-            Triple("Slip Gaji Periode September Terbit", "Slip gaji periode September 2026 telah selesai diproses dan dapat diakses pada menu Gaji.", "15 Sep 2026"),
-            Triple("Pembaruan Sistem Presensi Mobile", "Aplikasi kini mendukung auto-GPS dan selfie biometrik presisi tinggi.", "12 Sep 2026")
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
-            Text("Pemberitahuan & Pengumuman", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
-            Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFFEF4444))
-        }
-        Notice("** Pesan pemberitahuan di bawah ini masih merupakan data simulasi / Mock lokal.", false)
-        notifications.forEach { (title, msg, date) ->
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = Color.White,
-                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AttendanceColors.Navy)
-                        Text(date, fontSize = 10.sp, color = AttendanceColors.Muted)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtime = remember { MobileRuntime.from(context) }
+
+    var activeTab by remember { mutableStateOf("notifications") } // "notifications" | "announcements"
+    var filterUnreadOnly by remember { mutableStateOf(false) }
+
+    var notifications by remember { mutableStateOf<List<AttendanceNotificationItem>?>(null) }
+    var announcements by remember { mutableStateOf<List<AttendanceAnnouncementItem>?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+
+    fun loadData() {
+        scope.launch {
+            isLoading = true
+            errorMessage = null
+            val notifResult = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.getNotifications(it.accessToken, it.deviceSessionId)
+                }
+            }
+            val annResult = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.getAnnouncements(it.accessToken, it.deviceSessionId)
+                }
+            }
+            isLoading = false
+            when {
+                notifResult is MobileResult.Success && annResult is MobileResult.Success -> {
+                    notifications = notifResult.value
+                    announcements = annResult.value
+                    errorMessage = null
+                }
+                notifResult is MobileResult.Success -> {
+                    notifications = notifResult.value
+                    if (annResult is MobileResult.Failure) {
+                        announcements = emptyList()
                     }
-                    Text(msg, fontSize = 11.5.sp, color = AttendanceColors.Muted, lineHeight = 16.sp)
+                }
+                annResult is MobileResult.Success -> {
+                    announcements = annResult.value
+                    if (notifResult is MobileResult.Failure) {
+                        notifications = emptyList()
+                        errorMessage = notifResult.error.message
+                    }
+                }
+                else -> {
+                    val err = (notifResult as? MobileResult.Failure)?.error?.message
+                        ?: (annResult as? MobileResult.Failure)?.error?.message
+                        ?: "Gagal memuat notifikasi."
+                    errorMessage = err
                 }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        loadData()
+    }
+
+    fun markNotifRead(item: AttendanceNotificationItem) {
+        if (item.isRead) return
+        notifications = notifications?.map { if (it.id == item.id) it.copy(isRead = true) else it }
+        scope.launch(Dispatchers.IO) {
+            runtime.auth.authorized(accountReference) {
+                runtime.api.ackNotification(it.accessToken, it.deviceSessionId, item.id)
+            }
+        }
+    }
+
+    fun markAnnRead(item: AttendanceAnnouncementItem) {
+        if (item.isRead) return
+        announcements = announcements?.map { if (it.id == item.id) it.copy(isRead = true) else it }
+        scope.launch(Dispatchers.IO) {
+            runtime.auth.authorized(accountReference) {
+                runtime.api.ackAnnouncement(it.accessToken, it.deviceSessionId, item.id)
+            }
+        }
+    }
+
+    fun markAllRead() {
+        if (activeTab == "notifications") {
+            notifications = notifications?.map { it.copy(isRead = true) }
+            scope.launch {
+                feedbackMessage = "Menandai semua notifikasi telah dibaca..."
+                val res = withContext(Dispatchers.IO) {
+                    runtime.auth.authorized(accountReference) {
+                        runtime.api.ackAllNotifications(it.accessToken, it.deviceSessionId)
+                    }
+                }
+                feedbackMessage = if (res is MobileResult.Success) {
+                    "Semua notifikasi ditandai telah dibaca."
+                } else {
+                    "Gagal memperbarui status ke server."
+                }
+                delay(3000)
+                feedbackMessage = null
+            }
+        } else {
+            val unread = announcements?.filter { !it.isRead }.orEmpty()
+            announcements = announcements?.map { it.copy(isRead = true) }
+            scope.launch {
+                feedbackMessage = "Menandai semua pengumuman telah dibaca..."
+                withContext(Dispatchers.IO) {
+                    unread.forEach { ann ->
+                        runtime.auth.authorized(accountReference) {
+                            runtime.api.ackAnnouncement(it.accessToken, it.deviceSessionId, ann.id)
+                        }
+                    }
+                }
+                feedbackMessage = "Semua pengumuman ditandai telah dibaca."
+                delay(3000)
+                feedbackMessage = null
+            }
+        }
+    }
+
+    val unreadNotifCount = notifications?.count { !it.isRead } ?: 0
+    val unreadAnnCount = announcements?.count { !it.isRead } ?: 0
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Header & Refresh Button
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Pusat Pemberitahuan",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 17.sp,
+                    color = AttendanceColors.Navy,
+                )
+                Text(
+                    text = "Notifikasi akun dan pengumuman resmi perusahaan",
+                    fontSize = 11.5.sp,
+                    color = AttendanceColors.Muted,
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFFF1F5F9),
+                border = BorderStroke(0.5.dp, Color(0xFFCBD5E1)),
+                modifier = Modifier.size(36.dp).clickable { loadData() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(16.dp), AttendanceColors.Navy)
+                }
+            }
+        }
+
+        // Sub-Tab Switch (Pemberitahuan vs Pengumuman)
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Color(0xFFF1F5F9), RoundedCornerShape(12.dp)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            // Tab Pemberitahuan
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (activeTab == "notifications") AttendanceColors.Navy else Color.Transparent,
+                modifier = Modifier.weight(1f).clickable { activeTab = "notifications" }
+            ) {
+                Row(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Pemberitahuan",
+                        fontWeight = if (activeTab == "notifications") FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.5.sp,
+                        color = if (activeTab == "notifications") Color.White else AttendanceColors.Navy
+                    )
+                    if (unreadNotifCount > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = if (activeTab == "notifications") AttendanceColors.Teal else Color(0xFFEF4444),
+                        ) {
+                            Text(
+                                text = unreadNotifCount.toString(),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Tab Pengumuman
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (activeTab == "announcements") AttendanceColors.Navy else Color.Transparent,
+                modifier = Modifier.weight(1f).clickable { activeTab = "announcements" }
+            ) {
+                Row(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Pengumuman",
+                        fontWeight = if (activeTab == "announcements") FontWeight.Bold else FontWeight.Medium,
+                        fontSize = 12.5.sp,
+                        color = if (activeTab == "announcements") Color.White else AttendanceColors.Navy
+                    )
+                    if (unreadAnnCount > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = if (activeTab == "announcements") AttendanceColors.Teal else Color(0xFFEF4444),
+                        ) {
+                            Text(
+                                text = unreadAnnCount.toString(),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Filter Bar & Action Row
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Chip Semua
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (!filterUnreadOnly) Color(0xFFE2E8F0) else Color.Transparent,
+                    border = BorderStroke(0.5.dp, Color(0xFFCBD5E1)),
+                    modifier = Modifier.clickable { filterUnreadOnly = false }
+                ) {
+                    Text(
+                        text = "Semua",
+                        fontSize = 11.sp,
+                        fontWeight = if (!filterUnreadOnly) FontWeight.Bold else FontWeight.Normal,
+                        color = AttendanceColors.Navy,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                // Chip Belum Dibaca
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (filterUnreadOnly) Color(0xFFE2E8F0) else Color.Transparent,
+                    border = BorderStroke(0.5.dp, Color(0xFFCBD5E1)),
+                    modifier = Modifier.clickable { filterUnreadOnly = true }
+                ) {
+                    Text(
+                        text = "Belum Dibaca",
+                        fontSize = 11.sp,
+                        fontWeight = if (filterUnreadOnly) FontWeight.Bold else FontWeight.Normal,
+                        color = AttendanceColors.Navy,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            val currentUnread = if (activeTab == "notifications") unreadNotifCount else unreadAnnCount
+            if (currentUnread > 0) {
+                Text(
+                    text = "Tandai Semua Dibaca",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AttendanceColors.Teal,
+                    modifier = Modifier.clickable { markAllRead() }
+                )
+            }
+        }
+
+        // Feedback Banner
+        if (feedbackMessage != null) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color(0xFFE0F2FE),
+                border = BorderStroke(1.dp, Color(0xFF7DD3FC)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = feedbackMessage.orEmpty(),
+                    fontSize = 12.sp,
+                    color = AttendanceColors.Navy,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        }
+
+        // Error Message
+        if (errorMessage != null) {
+            Notice(errorMessage.orEmpty(), true)
+        }
+
+        // Loading State
+        if (isLoading && (notifications == null && announcements == null)) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(32.dp), strokeWidth = 2.5.dp)
+            }
+        } else if (activeTab == "notifications") {
+            // NOTIFICATIONS LIST
+            val list = notifications.orEmpty().filter { !filterUnreadOnly || !it.isRead }
+            if (list.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFF8FAFC),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AttendanceIcon(AttendanceGlyph.Bell, Modifier.size(32.dp), AttendanceColors.Muted)
+                        Text(
+                            text = if (filterUnreadOnly) "Tidak ada notifikasi yang belum dibaca" else "Belum ada notifikasi baru",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = AttendanceColors.Navy
+                        )
+                        Text(
+                            text = "Semua pembaruan terkait permohonan izin, koreksi, dan profil akun akan tampil di sini.",
+                            fontSize = 11.5.sp,
+                            color = AttendanceColors.Muted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                list.forEach { item ->
+                    val badgeColor = when (item.type.lowercase()) {
+                        "critical", "danger" -> Color(0xFFEF4444)
+                        "warning" -> Color(0xFFF59E0B)
+                        "success" -> Color(0xFF10B981)
+                        else -> AttendanceColors.Teal
+                    }
+                    val badgeBg = when (item.type.lowercase()) {
+                        "critical", "danger" -> Color(0xFFFEE2E2)
+                        "warning" -> Color(0xFFFEF3C7)
+                        "success" -> Color(0xFFD1FAE5)
+                        else -> Color(0xFFE0F2FE)
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (!item.isRead) Color(0xFFFAFDFF) else Color.White,
+                        border = if (!item.isRead) BorderStroke(1.5.dp, AttendanceColors.Teal.copy(alpha = 0.6f))
+                                 else BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier.fillMaxWidth().clickable { markNotifRead(item) }
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = badgeBg) {
+                                        Text(
+                                            text = item.type.uppercase(),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = badgeColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    if (!item.isRead) {
+                                        Surface(shape = CircleShape, color = AttendanceColors.Teal) {
+                                            Text(
+                                                text = "BARU",
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = formatIndoDateTime(item.createdAt),
+                                    fontSize = 10.sp,
+                                    color = AttendanceColors.Muted
+                                )
+                            }
+                            Text(
+                                text = item.title,
+                                fontWeight = if (!item.isRead) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                color = AttendanceColors.Navy
+                            )
+                            Text(
+                                text = item.message,
+                                fontSize = 11.5.sp,
+                                color = if (!item.isRead) AttendanceColors.Navy.copy(alpha = 0.85f) else AttendanceColors.Muted,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // ANNOUNCEMENTS LIST
+            val list = announcements.orEmpty().filter { !filterUnreadOnly || !it.isRead }
+            if (list.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFF8FAFC),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AttendanceIcon(AttendanceGlyph.Document, Modifier.size(32.dp), AttendanceColors.Muted)
+                        Text(
+                            text = if (filterUnreadOnly) "Tidak ada pengumuman yang belum dibaca" else "Belum ada pengumuman baru",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.5.sp,
+                            color = AttendanceColors.Navy
+                        )
+                        Text(
+                            text = "Pengumuman resmi dari manajemen unit dan perusahaan akan tampil di sini.",
+                            fontSize = 11.5.sp,
+                            color = AttendanceColors.Muted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                list.forEach { item ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (!item.isRead) Color(0xFFFAFDFF) else Color.White,
+                        border = if (!item.isRead) BorderStroke(1.5.dp, AttendanceColors.Teal.copy(alpha = 0.6f))
+                                 else BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier.fillMaxWidth().clickable { markAnnRead(item) }
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFE0E7FF)) {
+                                        Text(
+                                            text = item.targetType.uppercase(),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF3730A3),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    if (item.isMandatory) {
+                                        Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFFEE2E2)) {
+                                            Text(
+                                                text = "PENTING",
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFDC2626),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (!item.isRead) {
+                                        Surface(shape = CircleShape, color = AttendanceColors.Teal) {
+                                            Text(
+                                                text = "BARU",
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = formatIndoDateTime(item.createdAt),
+                                    fontSize = 10.sp,
+                                    color = AttendanceColors.Muted
+                                )
+                            }
+                            Text(
+                                text = item.title,
+                                fontWeight = if (!item.isRead) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 13.5.sp,
+                                color = AttendanceColors.Navy
+                            )
+                            Text(
+                                text = item.message,
+                                fontSize = 11.5.sp,
+                                color = if (!item.isRead) AttendanceColors.Navy.copy(alpha = 0.85f) else AttendanceColors.Muted,
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatIndoDateTime(raw: String): String {
+    if (raw.isBlank()) return "—"
+    return try {
+        val clean = raw.replace("T", " ").substringBefore("+").substringBefore("Z")
+        val parts = clean.split(" ")
+        val dateParts = parts[0].split("-")
+        val timePart = if (parts.size > 1) parts[1].take(5) else ""
+        if (dateParts.size == 3) {
+            val d = dateParts[2]
+            val m = when (dateParts[1].toIntOrNull()) {
+                1 -> "Jan"; 2 -> "Feb"; 3 -> "Mar"; 4 -> "Apr"; 5 -> "Mei"; 6 -> "Jun"
+                7 -> "Jul"; 8 -> "Agu"; 9 -> "Sep"; 10 -> "Okt"; 11 -> "Nov"; 12 -> "Des"
+                else -> dateParts[1]
+            }
+            val y = dateParts[0]
+            if (timePart.isNotBlank()) "$d $m $y, $timePart" else "$d $m $y"
+        } else raw
+    } catch (_: Exception) {
+        raw
     }
 }
 

@@ -131,5 +131,22 @@ data class AttendanceDailyRecord(
     val method: String?,
 )
 
+data class AttendanceNotificationItem(
+    val id: Long,
+    val title: String,
+    val message: String,
+    val type: String,
+    val isRead: Boolean,
+    val createdAt: String,
+)
 
-
+data class AttendanceAnnouncementItem(
+    val id: Long,
+    val title: String,
+    val message: String,
+    val targetType: String,
+    val isMandatory: Boolean,
+    val isRead: Boolean,
+    val createdAt: String,
+    val readAt: String?,
+)
