@@ -116,4 +116,20 @@ data class AttendanceMonthlySummary(
     val period: String?,
 )
 
+data class AttendanceDailyRecord(
+    val date: String,
+    val status: String,
+    val checkinTime: String?,
+    val checkoutTime: String?,
+    val shiftName: String?,
+    val shiftStart: String?,
+    val shiftEnd: String?,
+    val siteName: String?,
+    val isOffDay: Boolean,
+    val leaveType: String?,
+    val leaveReason: String?,
+    val method: String?,
+)
+
+
 

@@ -114,7 +114,13 @@ internal fun AttendanceDashboard(
         var showWorkingLogoutBlocked by remember { mutableStateOf(false) }
         var showSelfie by remember { mutableStateOf(false) }
         var activePage by remember { mutableStateOf("Masuk / Pulang") }
-        var hideHeaderBars by remember { mutableStateOf(false) }
+        var hideHeaderBars by remember { mutableStateOf(true) }
+
+        LaunchedEffect(activePage) {
+            if (activePage != "Masuk / Pulang") {
+                hideHeaderBars = true
+            }
+        }
 
         fun openSection(label: String) {
             val target = if (label.equals("Presensi", true)) "Masuk / Pulang" else label

@@ -2,6 +2,7 @@ package id.my.feira.app.hris.mobile.auth
 
 import android.os.Build
 import id.my.feira.app.hris.mobile.BuildConfig
+import id.my.feira.app.hris.mobile.attendance.AttendanceDailyRecord
 import id.my.feira.app.hris.mobile.attendance.AttendanceLeaveItem
 import id.my.feira.app.hris.mobile.attendance.AttendanceMonthlySummary
 import id.my.feira.app.hris.mobile.attendance.AttendancePolicy
@@ -62,6 +63,12 @@ interface MobileApi {
         month: String? = null,
     ): MobileResult<AttendanceMonthlySummary> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Ringkasan presensi belum tersedia.", false))
+    fun getDailyAttendance(
+        accessToken: String,
+        deviceSessionId: String,
+        date: String,
+    ): MobileResult<AttendanceDailyRecord> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Data presensi harian belum tersedia.", false))
     fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
     fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
@@ -174,6 +181,30 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 absent = data.optInt("absent", 0),
                 workingDays = data.optInt("working_days", 0),
                 period = data.optString("period").takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    override fun getDailyAttendance(
+        accessToken: String,
+        deviceSessionId: String,
+        date: String,
+    ): MobileResult<AttendanceDailyRecord> {
+        return employeeRequest("GET", "/attendance/daily?date=$date", null, accessToken, deviceSessionId).map { data ->
+            val leaveObj = data.optJSONObject("leave")
+            AttendanceDailyRecord(
+                date = data.optString("date", date),
+                status = data.optString("status", "NOT_RECORDED"),
+                checkinTime = data.optString("checkin_time").takeIf { it.isNotBlank() },
+                checkoutTime = data.optString("checkout_time").takeIf { it.isNotBlank() },
+                shiftName = data.optString("shift_name").takeIf { it.isNotBlank() },
+                shiftStart = data.optString("shift_start").takeIf { it.isNotBlank() },
+                shiftEnd = data.optString("shift_end").takeIf { it.isNotBlank() },
+                siteName = data.optString("site_name").takeIf { it.isNotBlank() },
+                isOffDay = data.optBoolean("is_off_day", false),
+                leaveType = leaveObj?.optString("type"),
+                leaveReason = leaveObj?.optString("reason"),
+                method = data.optString("method").takeIf { it.isNotBlank() },
             )
         }
     }
