@@ -1431,15 +1431,20 @@ internal fun ReportPage(
     }
 
     fun pickDate(initialDate: LocalDate, onDatePicked: (LocalDate) -> Unit) {
-        DatePickerDialog(
+        val today = LocalDate.now()
+        val base = if (initialDate.isAfter(today)) today else initialDate
+        val dialog = DatePickerDialog(
             context,
             { _, year, month, dayOfMonth ->
-                onDatePicked(LocalDate.of(year, month + 1, dayOfMonth))
+                val picked = LocalDate.of(year, month + 1, dayOfMonth)
+                onDatePicked(if (picked.isAfter(today)) today else picked)
             },
-            initialDate.year,
-            initialDate.monthValue - 1,
-            initialDate.dayOfMonth
-        ).show()
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth
+        )
+        dialog.datePicker.maxDate = System.currentTimeMillis()
+        dialog.show()
     }
 
     fun loadSummary() {
@@ -1551,6 +1556,7 @@ internal fun ReportPage(
                 }
 
                 // Baris Navigasi: Previous & Next (Tanggal Mundur / Tanggal Maju)
+                val canAdvance = selectedDate.isBefore(LocalDate.now())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { selectedDate = selectedDate.minusDays(1) },
@@ -1561,12 +1567,22 @@ internal fun ReportPage(
                         Text("‹ Hari Sebelumnya", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
                     }
                     OutlinedButton(
-                        onClick = { selectedDate = selectedDate.plusDays(1) },
+                        onClick = {
+                            if (canAdvance) {
+                                selectedDate = selectedDate.plusDays(1)
+                            }
+                        },
+                        enabled = canAdvance,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f).height(40.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Text("Hari Berikutnya ›", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                        Text(
+                            "Hari Berikutnya ›",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (canAdvance) AttendanceColors.Navy else AttendanceColors.Muted.copy(alpha = 0.4f)
+                        )
                     }
                 }
 
