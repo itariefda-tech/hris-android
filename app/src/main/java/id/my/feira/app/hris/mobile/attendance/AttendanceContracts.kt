@@ -150,3 +150,23 @@ data class AttendanceAnnouncementItem(
     val createdAt: String,
     val readAt: String?,
 )
+
+data class PersonalArchiveItem(
+    val key: String,
+    val label: String,
+    val status: String
+)
+
+data class PersonalArchivePayload(
+    val name: String,
+    val site: String,
+    val shift: String,
+    val dutyStatus: String,
+    val nik: String,
+    val phone: String,
+    val address: String,
+    val archiveVerified: Int,
+    val archivePending: Int,
+    val archiveTotal: Int,
+    val items: List<PersonalArchiveItem>
+)

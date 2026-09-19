@@ -93,6 +93,11 @@ interface MobileApi {
         deviceSessionId: String,
     ): MobileResult<List<AttendanceAnnouncementItem>> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Pengumuman belum tersedia.", false))
+    fun getPersonalArchive(
+        accessToken: String,
+        deviceSessionId: String
+    ): MobileResult<id.my.feira.app.hris.mobile.attendance.PersonalArchivePayload> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Data archive belum tersedia.", false))
     fun ackAnnouncement(
         accessToken: String,
         deviceSessionId: String,
@@ -312,6 +317,40 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
 
     override fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
         request("GET", "/me/profile-photo", null, accessToken, deviceSessionId).flatMap(ProfilePhotoCodec::decode)
+
+    override fun getPersonalArchive(
+        accessToken: String,
+        deviceSessionId: String
+    ): MobileResult<id.my.feira.app.hris.mobile.attendance.PersonalArchivePayload> {
+        return employeeRequest("GET", "/dashboard-v2/personal", null, accessToken, deviceSessionId).map { data ->
+            val profile = data.optJSONObject("profile") ?: org.json.JSONObject()
+            val employee = data.optJSONObject("employee") ?: org.json.JSONObject()
+            val assignment = data.optJSONObject("assignment") ?: org.json.JSONObject()
+            val archiveObj = data.optJSONObject("archive") ?: org.json.JSONObject()
+            val itemsArr = archiveObj.optJSONArray("items") ?: org.json.JSONArray()
+            val items = (0 until itemsArr.length()).mapNotNull { i ->
+                val obj = itemsArr.optJSONObject(i) ?: return@mapNotNull null
+                id.my.feira.app.hris.mobile.attendance.PersonalArchiveItem(
+                    key = obj.optString("key"),
+                    label = obj.optString("label"),
+                    status = obj.optString("status")
+                )
+            }
+            id.my.feira.app.hris.mobile.attendance.PersonalArchivePayload(
+                name = profile.optString("name", "-"),
+                site = profile.optString("site", "-"),
+                dutyStatus = profile.optString("duty_status", "-"),
+                shift = assignment.optString("shift", "-"),
+                nik = employee.optString("nik", "-"),
+                phone = employee.optString("no_hp", "-"),
+                address = employee.optString("address", "-"),
+                archiveVerified = archiveObj.optInt("verified", 0),
+                archivePending = archiveObj.optInt("pending", 0),
+                archiveTotal = items.size,
+                items = items
+            )
+        }
+    }
 
     override fun login(email: String, password: String, installationId: String): MobileResult<MobileTokenPair> {
         fun makePayload(replaceSessionKey: String? = null) = JSONObject().apply {
@@ -603,3 +642,4 @@ internal inline fun <T, R> MobileResult<T>.flatMap(transform: (T) -> MobileResul
     is MobileResult.Success -> transform(value)
     is MobileResult.Failure -> this
 }
+

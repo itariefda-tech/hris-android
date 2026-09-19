@@ -1246,7 +1246,8 @@ internal fun GajiPage(accountReference: String) {
 }
 
 /* -------------------------------------------------------------------------- */
-/* 6. HALAMAN DATA RECORD (Arsip Biometrik & Jejak Digital Presensi)          */
+/* -------------------------------------------------------------------------- */
+/* 6. HALAMAN DATA RECORD (Profile Archive & Document Vault)                  */
 /* -------------------------------------------------------------------------- */
 @Composable
 internal fun DataRecordPage(
@@ -1257,140 +1258,115 @@ internal fun DataRecordPage(
     onTakeSelfie: () -> Unit
 ) {
     val context = LocalContext.current.applicationContext
-    var localEvents by remember { mutableStateOf(emptyList<OutboxEventEntity>()) }
+    val runtime = remember { MobileRuntime.from(context) }
+    var payload by remember { mutableStateOf<PersonalArchivePayload?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var tabIndex by remember { mutableStateOf(0) }
 
     LaunchedEffect(accountReference) {
         withContext(Dispatchers.IO) {
-            val repository = OutboxRepository.from(context)
-            localEvents = repository.recent(accountReference)
+            val res = runtime.auth.authorized(accountReference) {
+                runtime.api.getPersonalArchive(it.accessToken, it.deviceSessionId)
+            }
+            if (res is MobileResult.Success) {
+                payload = res.value
+            }
+            loading = false
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Hero Biometric & Device Binding Status
-        Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
-            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF134E5E), AttendanceColors.Teal)))) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("IDENTITAS & ARSIP BIOMETRIK", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.2f)) {
-                            Text("Hardware Terikat ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
-                        }
-                    }
-                    Text("Jejak Digital Presensi Terverifikasi", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                    Text("Foto selfie biometrik dan koordinat GPS diikat dengan kunci kriptografi Android Keystore perangkat fisik Anda.", fontSize = 11.5.sp, color = Color(0xFFCFDFE9))
-
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.15f), thickness = 0.5.dp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Perangkat Resmi:", fontSize = 11.sp, color = Color(0xFFCFDFE9))
-                        Text("${Build.MANUFACTURER.uppercase()} ${Build.MODEL} (API ${Build.VERSION.SDK_INT})", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    }
-                }
-            }
+        TabRow(selectedTabIndex = tabIndex, containerColor = Color.Transparent, contentColor = AttendanceColors.Navy) {
+            Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Profile Archive", fontWeight = FontWeight.Bold) })
+            Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Document Vault", fontWeight = FontWeight.Bold) })
         }
-
-        // Arsip Foto Selfie Terakhir
-        AttendancePanel(warm = true) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("ARSIP FOTO SELFIE HARI INI", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AttendanceColors.Gold)
-                    Text(if (selfieBitmap != null) "Tersedia ✓" else "Belum Diambil", fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        color = if (selfieBitmap != null) Color(0xFF047857) else AttendanceColors.Muted)
-                }
-
-                if (selfieBitmap != null) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            bitmap = selfieBitmap.asImageBitmap(),
-                            contentDescription = "Foto Selfie Terdaftar",
-                            modifier = Modifier.size(80.dp).clip(RoundedCornerShape(14.dp)).border(2.dp, AttendanceColors.Teal, RoundedCornerShape(14.dp)),
-                            contentScale = ContentScale.Crop
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Selfie Biometrik Presensi", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
-                            Text("Waktu: ${today?.checkinTime ?: "Hari ini"}", fontSize = 11.sp, color = AttendanceColors.Muted)
-                            Text("Lokasi: ${today?.site?.name ?: "Head Office"}", fontSize = 11.sp, color = AttendanceColors.Muted)
-                            Text("Status: Face Verification Passed", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
+        
+        if (loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
+        } else if (payload != null) {
+            val data = payload!!
+            if (tabIndex == 0) {
+                // Profile Archive
+                AttendancePanel {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Profile Archive", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                        Text(data.name, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("NIK", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.nik, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("No HP", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.phone, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Address", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.address, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                } else {
-                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF1F5F9), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(32.dp), AttendanceColors.Navy.copy(alpha = 0.4f))
-                            Text("Belum ada foto selfie sesi aktif", fontSize = 12.sp, color = AttendanceColors.Muted)
-                            OutlinedButton(onClick = onTakeSelfie, shape = RoundedCornerShape(10.dp)) {
-                                Text("Buka Kamera Selfie", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+                AttendancePanel {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Employee Snapshot", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                        Text(data.site, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Shift Today", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.shift, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Duty Status", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.dutyStatus, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Archive Ready", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.archiveVerified.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                // Document Vault
+                AttendancePanel {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Document Status", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                        Text("${data.archiveVerified}/${data.archiveTotal} Ready", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                        data.items.forEach { item ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(item.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                Surface(shape = RoundedCornerShape(4.dp), color = if(item.status == "verified" || item.status == "available") Color(0xFF047857).copy(alpha=0.1f) else Color(0xFFB45309).copy(alpha=0.1f)) {
+                                    Text(item.status.uppercase(), Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if(item.status == "verified" || item.status == "available") Color(0xFF047857) else Color(0xFFB45309))
+                                }
                             }
+                        }
+                    }
+                }
+                AttendancePanel {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Storage Usage", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                        Text("Digital Vault", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Total Arsip", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.archiveTotal.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Verified", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.archiveVerified.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("Pending Upload", fontSize = 12.sp, color = AttendanceColors.Muted)
+                            Text(data.archivePending.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
-        }
-
-        // Log Jejak Digital Presensi
-        AttendancePanel {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Log Jejak Audit Presensi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                }
-                Text("Daftar arsip transaksi presensi terenkripsi di penyimpanan lokal perangkat:", fontSize = 12.sp, color = AttendanceColors.Muted)
-
-                if (localEvents.isNotEmpty()) {
-                    localEvents.take(5).forEach { ev ->
-                        val actionName = if (ev.operationType.contains("checkin", ignoreCase = true)) {
-                            "Presensi Masuk"
-                        } else if (ev.operationType.contains("checkout", ignoreCase = true)) {
-                            "Presensi Pulang"
-                        } else {
-                            ev.operationType
-                        }
-                        val (statusText, statusColor) = when (ev.state) {
-                            OutboxState.SYNCED -> "Tersinkron ✓" to Color(0xFF047857)
-                            OutboxState.PENDING_SYNC, OutboxState.LOCAL_SAVED, OutboxState.SYNCING, OutboxState.RETRYING ->
-                                "Menunggu Sinkron" to Color(0xFFB45309)
-                            else -> "Gagal" to Color(0xFFDC2626)
-                        }
-                        val payload = runCatching { JSONObject(ev.requestJson) }.getOrNull()
-                        val timeStr = payload?.optString("time").orEmpty()
-                        val dateStr = payload?.optString("date").orEmpty()
-                        val detailInfo = if (dateStr.isNotBlank()) "$dateStr $timeStr".trim() else "ID: ${ev.clientEventId.take(8)}"
-
-                        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(actionName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
-                                    Text(detailInfo, fontSize = 10.5.sp, color = AttendanceColors.Muted)
-                                }
-                                Text(statusText, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = statusColor)
-                            }
-                        }
-                    }
-                } else {
-                    listOf(
-                        Triple("Presensi Masuk", today?.checkinTime ?: "Belum Dicatat", if (today?.checkinTime != null) "Tercatat" else "Belum Masuk"),
-                        Triple("Presensi Pulang", today?.checkoutTime ?: "Belum Dicatat", if (today?.checkoutTime != null) "Tercatat" else "Belum Pulang")
-                    ).forEach { (event, time, note) ->
-                        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Column {
-                                    Text(event, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
-                                    Text(note, fontSize = 11.sp, color = AttendanceColors.Muted)
-                                }
-                                Text(time, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Teal)
-                            }
-                        }
-                    }
-                }
-
-                receipt?.let {
-                    Notice("Tanda Terima Server:\nID: ${it.receiptId}\nWaktu: ${it.occurredAt}\nStatus: ${it.status}", false)
-                }
-            }
+        } else {
+            Text("Gagal memuat data archive.", color = AttendanceColors.Muted)
         }
     }
 }
-
-/* -------------------------------------------------------------------------- */
 /* 7. HALAMAN REPORT (Rekapitulasi Kehadiran)                                 */
 /* -------------------------------------------------------------------------- */
 @Composable

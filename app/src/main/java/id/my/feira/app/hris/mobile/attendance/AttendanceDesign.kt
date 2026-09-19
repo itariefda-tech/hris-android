@@ -1,5 +1,6 @@
 package id.my.feira.app.hris.mobile.attendance
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -144,19 +145,29 @@ internal fun AttendanceDashboard(
                            fadeOut(animationSpec = tween(250))
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        AttendancePanel {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Image(painterResource(R.drawable.gmi_logo), "Logo Group Mitra Indonesia", Modifier.size(42.dp))
-                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                    Text("PT. Group Mitra Indonesia", fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                                        color = AttendanceColors.Navy)
-                                    Text("H R I S", fontSize = 10.sp, letterSpacing = 2.sp, color = AttendanceColors.Muted)
-                                }
-                                RoundAction(AttendanceGlyph.Exit, "Keluar") {
-                                    if (isWorking) {
-                                        showWorkingLogoutBlocked = true
-                                    } else {
-                                        showLogout = true
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color(0xFFFFFDF5),
+                            border = BorderStroke(1.dp, Brush.linearGradient(listOf(Color(0xFFFFE7A0), Color(0xFFFFD452)))),
+                            shadowElevation = 6.dp
+                        ) {
+                            Box(modifier = Modifier.background(Brush.linearGradient(
+                                colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF5D6))
+                            ))) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Image(painterResource(R.drawable.gmi_logo), "Logo Group Mitra Indonesia", Modifier.size(42.dp))
+                                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                        Text("PT. Group Mitra Indonesia", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                                            color = AttendanceColors.Navy)
+                                        Text("H R I S", fontSize = 10.sp, letterSpacing = 2.sp, color = AttendanceColors.Muted)
+                                    }
+                                    RoundAction(AttendanceGlyph.Exit, "Keluar") {
+                                        if (isWorking) {
+                                            showWorkingLogoutBlocked = true
+                                        } else {
+                                            showLogout = true
+                                        }
                                     }
                                 }
                             }
@@ -418,6 +429,34 @@ internal fun AttendanceDashboard(
                     Text("PT. GROUP MITRA INDONESIA", fontSize = 8.sp, letterSpacing = 1.sp, color = AttendanceColors.Muted)
                     Text("HUMAN CAPITAL\nFOR A BETTER TOMORROW", fontSize = 8.sp, lineHeight = 12.sp,
                         textAlign = TextAlign.End, color = AttendanceColors.Muted)
+                }
+            }
+
+            // FLOATING BOTTOM NAV BAR
+            val navPages = listOf("Masuk / Pulang", "Jadwal", "Izin", "Report", "Data record")
+            val currentNavIndex = navPages.indexOf(activePage)
+            if (currentNavIndex >= 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 24.dp)
+                        .clip(RoundedCornerShape(40.dp))
+                        .background(AttendanceColors.Navy.copy(alpha = 0.7f)) // 30% transparent navy (70% opacity)
+                        .border(1.dp, AttendanceColors.Teal.copy(alpha = 0.5f), RoundedCornerShape(40.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (currentNavIndex > 0) {
+                            FloatingNavAction("Previous", true) { activePage = navPages[currentNavIndex - 1] }
+                        }
+                        FloatingNavAction("Home", false, isSelected = (currentNavIndex == 0)) { activePage = "Masuk / Pulang" }
+                        if (currentNavIndex < navPages.size - 1) {
+                            FloatingNavAction("Next", false) { activePage = navPages[currentNavIndex + 1] }
+                        }
+                    }
                 }
             }
         }
@@ -1557,3 +1596,50 @@ private fun AttendanceReferencePreview() {
         onOpenSection = {}, selfieContent = { Text("Belum ada foto") }, designPreview = true,
     )
 }
+@Composable
+internal fun FloatingNavAction(label: String, isLeftNav: Boolean, isSelected: Boolean = false, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(46.dp)
+            .clip(CircleShape)
+            .clickable { onClick() }
+            .background(if (isSelected) AttendanceColors.Teal else Color.Transparent)
+    ) {
+        val tint = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f)
+        if (label == "Home") {
+            AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(24.dp), tint)
+        } else {
+            androidx.compose.foundation.Canvas(Modifier.size(22.dp)) {
+                val path = androidx.compose.ui.graphics.Path().apply {
+                    if (isLeftNav) {
+                        moveTo(size.width * 0.6f, size.height * 0.2f)
+                        lineTo(size.width * 0.3f, size.height * 0.5f)
+                        lineTo(size.width * 0.6f, size.height * 0.8f)
+                        moveTo(size.width * 0.9f, size.height * 0.2f)
+                        lineTo(size.width * 0.6f, size.height * 0.5f)
+                        lineTo(size.width * 0.9f, size.height * 0.8f)
+                    } else {
+                        moveTo(size.width * 0.4f, size.height * 0.2f)
+                        lineTo(size.width * 0.7f, size.height * 0.5f)
+                        lineTo(size.width * 0.4f, size.height * 0.8f)
+                        moveTo(size.width * 0.1f, size.height * 0.2f)
+                        lineTo(size.width * 0.4f, size.height * 0.5f)
+                        lineTo(size.width * 0.1f, size.height * 0.8f)
+                    }
+                }
+                drawPath(
+                    path = path,
+                    color = tint,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 4.5f,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        join = androidx.compose.ui.graphics.StrokeJoin.Round
+                    )
+                )
+            }
+        }
+    }
+}
+
+
