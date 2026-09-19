@@ -63,7 +63,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "document", "profile", "laporan", "info update", "pengumuman", "finance" -> false
     else -> true
 }
 
@@ -115,6 +115,7 @@ internal fun AttendanceDashboard(
         var showWorkingLogoutBlocked by remember { mutableStateOf(false) }
         var showSelfie by remember { mutableStateOf(false) }
         var activePage by remember { mutableStateOf("Masuk / Pulang") }
+        var activeSubTab by remember { mutableStateOf("") }
         var hideHeaderBars by remember { mutableStateOf(true) }
 
         LaunchedEffect(activePage) {
@@ -124,8 +125,57 @@ internal fun AttendanceDashboard(
         }
 
         fun openSection(label: String) {
-            val target = if (label.equals("Presensi", true)) "Masuk / Pulang" else label
-            activePage = target
+            val normalized = label.lowercase().trim()
+            when (normalized) {
+                "presensi", "masuk / pulang" -> {
+                    activePage = "Masuk / Pulang"
+                    activeSubTab = ""
+                }
+                "gaji", "finance" -> {
+                    activePage = "Data record"
+                    activeSubTab = "finance"
+                }
+                "koreksi", "form koreksi", "form_koreksi" -> {
+                    activePage = "Izin"
+                    activeSubTab = "form_koreksi"
+                }
+                "antrean", "outbox" -> {
+                    activePage = "Report"
+                    activeSubTab = "antrean"
+                }
+                "notifikasi", "info update", "info_update", "pemberitahuan" -> {
+                    activePage = "Jadwal"
+                    activeSubTab = "info_update"
+                }
+                "pengumuman", "announcements" -> {
+                    activePage = "Jadwal"
+                    activeSubTab = "pengumuman"
+                }
+                "schedule", "jadwal" -> {
+                    activePage = "Jadwal"
+                    activeSubTab = "schedule"
+                }
+                "form izin", "form_izin", "izin" -> {
+                    activePage = "Izin"
+                    activeSubTab = "form_izin"
+                }
+                "document", "vault", "document vault" -> {
+                    activePage = "Data record"
+                    activeSubTab = "document"
+                }
+                "profile", "profile archive" -> {
+                    activePage = "Data record"
+                    activeSubTab = "profile"
+                }
+                "laporan", "report" -> {
+                    activePage = "Report"
+                    activeSubTab = "laporan"
+                }
+                else -> {
+                    activePage = if (label.equals("Presensi", true)) "Masuk / Pulang" else label
+                    activeSubTab = ""
+                }
+            }
         }
         val isWorking = today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null)
         Box(Modifier.fillMaxSize()) {
@@ -180,7 +230,7 @@ internal fun AttendanceDashboard(
                                 AttendanceHeaderGrid(
                                     displayName = displayName, today = today, deviceTime = deviceTime,
                                     profilePhotoContent = profilePhotoContent,
-                                    onMenu = { showMenu = true }, onNotifications = { activePage = "Notifikasi" },
+                                    onMenu = { showMenu = true }, onNotifications = { openSection("notifikasi") },
                                 )
                             }
                         }
@@ -249,11 +299,11 @@ internal fun AttendanceDashboard(
 
                 // Baris 5 Tombol Shortcut Tab
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", isMock = false) { activePage = "Masuk / Pulang" }
-                    Shortcut("Jadwal", AttendanceGlyph.Calendar, activePage == "Jadwal", isMock = false) { activePage = "Jadwal" }
-                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", isMock = false) { activePage = "Izin" }
-                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", isMock = false) { activePage = "Report" }
-                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", isMock = false) { activePage = "Data record" }
+                    Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", isMock = false) { openSection("Masuk / Pulang") }
+                    Shortcut("Jadwal", AttendanceGlyph.Calendar, activePage == "Jadwal", isMock = false) { openSection("Jadwal") }
+                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", isMock = false) { openSection("Izin") }
+                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", isMock = false) { openSection("Report") }
+                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", isMock = false) { openSection("Data record") }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
                 error?.takeIf(String::isNotBlank)?.let { Notice(it, true) }
@@ -394,9 +444,9 @@ internal fun AttendanceDashboard(
                             }
                         }
                     }
-                    "Antrean" -> AntreanPage(accountReference = accountReference, onNavigate = { activePage = it })
-                    "Jadwal" -> JadwalPage(today = today, accountReference = accountReference)
-                    "Izin" -> IzinPage(accountReference = accountReference)
+                    "Antrean" -> AntreanPage(accountReference = accountReference, onNavigate = { openSection(it) })
+                    "Jadwal" -> JadwalNotifPage(today = today, accountReference = accountReference, initialSubTab = activeSubTab.ifBlank { "schedule" })
+                    "Izin" -> IzinPage(accountReference = accountReference, initialSubTab = activeSubTab.ifBlank { "form_izin" })
                     "Koreksi" -> KoreksiPage(accountReference = accountReference)
                     "Gaji" -> GajiPage(accountReference = accountReference)
                     "Data record" -> DataRecordPage(
@@ -404,16 +454,18 @@ internal fun AttendanceDashboard(
                         selfieBitmap = selfieBitmap,
                         accountReference = accountReference,
                         receipt = receipt,
-                        onTakeSelfie = { showSelfie = true }
+                        onTakeSelfie = { showSelfie = true },
+                        initialSubTab = activeSubTab.ifBlank { "profile" }
                     )
                     "Report" -> ReportPage(
                         today = today,
                         receipt = receipt,
                         accountReference = accountReference,
                         onRefresh = onRefresh,
-                        onOpenAntrean = { activePage = "Antrean" }
+                        onOpenAntrean = { openSection("antrean") },
+                        initialSubTab = activeSubTab.ifBlank { "laporan" }
                     )
-                    "Notifikasi" -> NotifikasiPage(accountReference = accountReference)
+                    "Notifikasi" -> JadwalNotifPage(today = today, accountReference = accountReference, initialSubTab = "info_update")
                     else -> {
                         AttendancePanel {
                             Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
