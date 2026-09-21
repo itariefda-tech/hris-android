@@ -1,9 +1,12 @@
 package id.my.feira.app.hris.mobile.attendance
 
+import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import androidx.core.content.ContextCompat
 import android.os.Build
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -803,6 +806,8 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
     val workDateDisplay = selectedWorkDate?.format(dateFormatter).orEmpty()
     var actualTime by remember { mutableStateOf("") }
     var regReason by remember { mutableStateOf("") }
+    var regAttachmentBase64 by remember { mutableStateOf<String?>(null) }
+    var regAttachmentName by remember { mutableStateOf<String?>(null) }
     var isSubmittingReg by remember { mutableStateOf(false) }
     var regFeedbackMessage by remember { mutableStateOf<String?>(null) }
     var isRegError by remember { mutableStateOf(false) }
@@ -855,6 +860,31 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
         }
     }
 
+    val leaveCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+            val bytes = stream.toByteArray()
+            if (bytes.size <= 2 * 1024 * 1024) {
+                attachmentBase64 = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                attachmentName = "Foto Kamera (${bytes.size / 1024} KB) ✓"
+                leaveFeedbackMessage = null
+            } else {
+                leaveFeedbackMessage = "Ukuran foto melebihi 2 MB."
+                isLeaveError = true
+            }
+        }
+    }
+
+    val leaveCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            leaveCameraLauncher.launch(null)
+        } else {
+            leaveFeedbackMessage = "Izin kamera diperlukan untuk mengambil foto bukti."
+            isLeaveError = true
+        }
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -869,12 +899,64 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                         }
                     } ?: error("Gagal membaca dokumen.")
                     require(bytes.size <= 2 * 1024 * 1024) { "Ukuran dokumen maksimal 2 MB." }
-                    attachmentBase64 = "data:application/pdf;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    val mime = context.contentResolver.getType(uri) ?: "application/pdf"
+                    attachmentBase64 = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
                     attachmentName = "Dokumen terlampir (${bytes.size / 1024} KB) ✓"
                     leaveFeedbackMessage = null
                 } catch (e: Exception) {
                     leaveFeedbackMessage = e.message ?: "Lampiran tidak dapat dibaca."
                     isLeaveError = true
+                }
+            }
+        }
+    }
+
+    val regCameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) {
+            val stream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+            val bytes = stream.toByteArray()
+            if (bytes.size <= 2 * 1024 * 1024) {
+                regAttachmentBase64 = "data:image/jpeg;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                regAttachmentName = "Foto Kamera (${bytes.size / 1024} KB) ✓"
+                regFeedbackMessage = null
+            } else {
+                regFeedbackMessage = "Ukuran foto melebihi 2 MB."
+                isRegError = true
+            }
+        }
+    }
+
+    val regCameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            regCameraLauncher.launch(null)
+        } else {
+            regFeedbackMessage = "Izin kamera diperlukan untuk mengambil foto bukti."
+            isRegError = true
+        }
+    }
+
+    val regFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var len: Int
+                            while (input.read(buf).also { len = it } > 0) { out.write(buf, 0, len) }
+                            out.toByteArray()
+                        }
+                    } ?: error("Gagal membaca dokumen.")
+                    require(bytes.size <= 2 * 1024 * 1024) { "Ukuran dokumen maksimal 2 MB." }
+                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                    regAttachmentBase64 = "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+                    regAttachmentName = "Dokumen terlampir (${bytes.size / 1024} KB) ✓"
+                    regFeedbackMessage = null
+                } catch (e: Exception) {
+                    regFeedbackMessage = e.message ?: "Lampiran tidak dapat dibaca."
+                    isRegError = true
                 }
             }
         }
@@ -929,9 +1011,9 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
 
                         Text("Jenis Izin / Ketidakhadiran", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
                         val leaveTypes = listOf(
-                            "annual" to "Cuti Tahunan",
+                            "annual" to "Cuti",
                             "sakit" to "Sakit",
-                            "izin" to "Izin Pribadi",
+                            "izin" to "Izin",
                             "special" to "Cuti Khusus"
                         )
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -994,18 +1076,90 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                             shape = RoundedCornerShape(12.dp)
                         )
 
-                        Surface(
-                            onClick = { filePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (attachmentName != null) Color(0xFFECFDF5) else Color(0xFFF1F5F9),
-                            border = BorderStroke(1.dp, if (attachmentName != null) Color(0xFF10B981) else Color(0xFFCBD5E1)),
-                            modifier = Modifier.fillMaxWidth().height(42.dp)
-                        ) {
-                            Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                AttendanceIcon(AttendanceGlyph.Document, Modifier.size(16.dp), if (attachmentName != null) Color(0xFF047857) else AttendanceColors.Navy)
-                                Spacer(Modifier.width(6.dp))
-                                Text(attachmentName ?: "Tambah Dokumen / Surat Dokter (Maks 2MB)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                    color = if (attachmentName != null) Color(0xFF047857) else AttendanceColors.Navy)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Bukti / Surat Pendukung", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                                Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFFF1F5F9)) {
+                                    Text("Opsional", fontSize = 9.5.sp, color = AttendanceColors.Muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                }
+                            }
+                            if (attachmentName != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFECFDF5),
+                                    border = BorderStroke(1.dp, Color(0xFF10B981)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            AttendanceIcon(AttendanceGlyph.Document, Modifier.size(16.dp), Color(0xFF047857))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                attachmentName ?: "Dokumen terlampir",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF047857)
+                                            )
+                                        }
+                                        Text(
+                                            "Hapus",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFDC2626),
+                                            modifier = Modifier.clickable {
+                                                attachmentBase64 = null
+                                                attachmentName = null
+                                            }
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        onClick = {
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                                leaveCameraLauncher.launch(null)
+                                            } else {
+                                                leaveCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFF1F5F9),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        modifier = Modifier.weight(1f).height(42.dp)
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(15.dp), AttendanceColors.Navy)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Ambil Foto", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { filePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFF1F5F9),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        modifier = Modifier.weight(1f).height(42.dp)
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            AttendanceIcon(AttendanceGlyph.Document, Modifier.size(15.dp), AttendanceColors.Navy)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Unggah File", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -1071,10 +1225,10 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
 
                         Text("Jenis Koreksi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
                         val regularizationsList = listOf(
-                            "missing_checkin" to "Lupa Masuk",
-                            "missing_checkout" to "Lupa Pulang",
-                            "update_checkin" to "Koreksi Masuk",
-                            "update_checkout" to "Koreksi Pulang"
+                            "missing_checkin" to "Error-In",
+                            "missing_checkout" to "Error-Out",
+                            "update_checkin" to "Correct-In",
+                            "update_checkout" to "Correct-Out"
                         )
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             regularizationsList.forEach { (id, label) ->
@@ -1136,6 +1290,94 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                             shape = RoundedCornerShape(12.dp)
                         )
 
+                        // Bukti Pendukung Koreksi (Opsional / Penguat)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Bukti Pendukung (Opsional)", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                                Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFFF1F5F9)) {
+                                    Text("Penguat", fontSize = 9.5.sp, color = AttendanceColors.Muted, modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp))
+                                }
+                            }
+                            if (regAttachmentName != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFECFDF5),
+                                    border = BorderStroke(1.dp, Color(0xFF10B981)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            AttendanceIcon(AttendanceGlyph.Document, Modifier.size(16.dp), Color(0xFF047857))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                regAttachmentName ?: "Bukti terlampir",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF047857)
+                                            )
+                                        }
+                                        Text(
+                                            "Hapus",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFDC2626),
+                                            modifier = Modifier.clickable {
+                                                regAttachmentBase64 = null
+                                                regAttachmentName = null
+                                            }
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        onClick = {
+                                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                                regCameraLauncher.launch(null)
+                                            } else {
+                                                regCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFF1F5F9),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        modifier = Modifier.weight(1f).height(42.dp)
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(15.dp), AttendanceColors.Navy)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Ambil Foto", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                    }
+                                    Surface(
+                                        onClick = { regFilePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFF1F5F9),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        modifier = Modifier.weight(1f).height(42.dp)
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            AttendanceIcon(AttendanceGlyph.Document, Modifier.size(15.dp), AttendanceColors.Navy)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Unggah File", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         regFeedbackMessage?.let { Notice(it, isRegError) }
 
                         Button(
@@ -1154,6 +1396,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                         put("date", selectedWorkDate.toString())
                                         put("time", actualTime)
                                         put("reason", regReason)
+                                        regAttachmentBase64?.let { put("attachment_base64", it) }
                                     }
                                     val result = withContext(Dispatchers.IO) {
                                         runtime.auth.authorized(accountReference) {
@@ -1168,6 +1411,8 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                             selectedWorkDate = null
                                             actualTime = ""
                                             regReason = ""
+                                            regAttachmentBase64 = null
+                                            regAttachmentName = null
                                             loadHistory()
                                         }
                                         is MobileResult.Failure -> {
@@ -1243,9 +1488,9 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     else -> Triple("Menunggu Review", Color(0xFFFEF3C7), Color(0xFF92400E))
                                 }
                                 val typeLabel = when (item.leaveType.lowercase()) {
-                                    "annual" -> "Cuti Tahunan"
+                                    "annual" -> "Cuti"
                                     "sakit" -> "Sakit"
-                                    "izin" -> "Izin Pribadi"
+                                    "izin" -> "Izin"
                                     "special" -> "Cuti Khusus"
                                     else -> item.leaveType.replaceFirstChar { it.uppercase() }
                                 }
@@ -1283,10 +1528,10 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     else -> Triple("Menunggu Approval", Color(0xFFFEF3C7), Color(0xFF92400E))
                                 }
                                 val typeLabel = when (item.correctionType.lowercase()) {
-                                    "missing_checkin" -> "Lupa Masuk"
-                                    "missing_checkout" -> "Lupa Pulang"
-                                    "update_checkin" -> "Koreksi Masuk"
-                                    "update_checkout" -> "Koreksi Pulang"
+                                    "missing_checkin" -> "Error-In"
+                                    "missing_checkout" -> "Error-Out"
+                                    "update_checkin" -> "Correct-In"
+                                    "update_checkout" -> "Correct-Out"
                                     else -> item.correctionType.replaceFirstChar { it.uppercase() }
                                 }
                                 val workDateFormatted = runCatching { LocalDate.parse(item.workDate).format(dateFormatter) }.getOrDefault(item.workDate)

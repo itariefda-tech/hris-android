@@ -63,8 +63,8 @@ private fun RequestForm(tab: String, path: String, account: String, runtime: Mob
     var message by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     val typeKey = if (tab == "Izin") "permission_type" else "regularization_type"
-    val choices = if (tab == "Izin") linkedMapOf("izin" to "Izin", "annual" to "Cuti tahunan", "sakit" to "Sakit", "special" to "Cuti khusus", "unpaid" to "Tanpa upah")
-        else linkedMapOf("missing_checkin" to "Lupa masuk", "missing_checkout" to "Lupa pulang", "update_checkin" to "Koreksi masuk", "update_checkout" to "Koreksi pulang")
+    val choices = if (tab == "Izin") linkedMapOf("izin" to "Izin", "annual" to "Cuti", "sakit" to "Sakit", "special" to "Cuti khusus", "unpaid" to "Tanpa upah")
+        else linkedMapOf("missing_checkin" to "Error-In", "missing_checkout" to "Error-Out", "update_checkin" to "Correct-In", "update_checkout" to "Correct-Out")
     fun edit(field: String, value: String) {
         val updated = JSONObject(form.toString()).put(field, value)
         try {
