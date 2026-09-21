@@ -3,11 +3,9 @@ package id.my.feira.app.hris.mobile.auth
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,13 +19,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,6 +67,9 @@ fun HrisOnboardingGateScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
 
+    val newPasswordFocus = remember { FocusRequester() }
+    val newPassword2Focus = remember { FocusRequester() }
+
     // Camera launcher
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicturePreview()
@@ -74,7 +80,7 @@ fun HrisOnboardingGateScreen(
             bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
             photoBytes = stream.toByteArray()
             errorMessage = null
-            successMessage = "Foto berhasil diambil. Ketuk 'Simpan Foto' untuk melanjutkan."
+            successMessage = "Foto berhasil diambil. Ketuk 'Simpan Foto' untuk mengunggah."
         } else if (photoBytes == null) {
             errorMessage = "Kamera tidak menghasilkan foto atau dibatalkan. Coba lagi."
         }
@@ -112,7 +118,7 @@ fun HrisOnboardingGateScreen(
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
                 photoBytes = out.toByteArray()
                 errorMessage = null
-                successMessage = "Foto berhasil dipilih. Ketuk 'Simpan Foto' untuk melanjutkan."
+                successMessage = "Foto berhasil dipilih. Ketuk 'Simpan Foto' untuk mengunggah."
             } else {
                 errorMessage = "Gagal memuat foto dari galeri."
             }
@@ -128,7 +134,7 @@ fun HrisOnboardingGateScreen(
             photoUploading = false
             if (success) {
                 photoComplete = true
-                successMessage = "Foto referensi berhasil disimpan. Lanjutkan ke langkah ganti kata sandi."
+                successMessage = "Foto referensi tersimpan! Silakan lanjutkan ke Langkah 2 (Ganti Kata Sandi)."
             } else {
                 errorMessage = err ?: "Gagal mengunggah foto."
             }
@@ -167,329 +173,351 @@ fun HrisOnboardingGateScreen(
         val palette = MaterialTheme.colorScheme
         val background = Brush.linearGradient(
             if (dark) listOf(AuthColors.DarkBackground, AuthColors.DarkBackgroundEnd)
-            else listOf(AuthColors.LightBackground, AuthColors.LightBackgroundEnd)
+            else listOf(AuthColors.LightBackground, AuthColors.LightBackgroundEnd),
         )
 
         Box(Modifier.fillMaxSize().background(background)) {
+            AuthBackdrop(Modifier.matchParentSize(), dark)
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
-                    // Header
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "Aktivasi Akun Pegawai",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 22.sp,
-                                ),
-                                color = palette.onSurface,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "${pending.name} · ${pending.email}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.onSurfaceVariant,
-                            )
-                        }
-                    }
-
+                Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
+                    CompanyIdentity()
                     Spacer(Modifier.height(16.dp))
 
-                    if (errorMessage != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = palette.errorContainer,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        ) {
-                            Text(
-                                text = errorMessage!!,
-                                color = palette.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-
-                    if (successMessage != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFDCFCE7),
-                            border = BorderStroke(1.dp, Color(0xFF86EFAC)),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        ) {
-                            Text(
-                                text = successMessage!!,
-                                color = Color(0xFF166534),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-
-                    // STEP 1: FOTO REFERENSI
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = palette.surface,
-                        border = BorderStroke(1.dp, palette.outlineVariant),
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (dark) Color(0xFF112438).copy(alpha = .88f)
+                        else lerp(Color(0xFFFFF1D6), Color.White, .15f).copy(alpha = .84f),
+                        border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = .2f) else Color(0xFFE5CB91).copy(alpha = .65f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
+                        Column(Modifier.authFormPattern(dark)) {
+                            Column(
+                                Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                // Title Header
+                                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SingleLineAuthText(
+                                        text = "AKTIVASI AKUN PEGAWAI",
+                                        style = TextStyle(
+                                            brush = Brush.linearGradient(listOf(Color(0xFF345D7E), Color(0xFF56AA79))),
+                                            fontSize = 24.sp,
+                                            lineHeight = 30.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        ),
+                                        modifier = Modifier.semantics { heading() },
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        Modifier
+                                            .width(42.dp)
+                                            .height(2.dp)
+                                            .background(Brush.horizontalGradient(listOf(AuthColors.Gold, AuthColors.Green, AuthColors.Blue)))
+                                    )
+                                    SingleLineAuthText(
+                                        text = "${pending.name} · ${pending.email}",
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                        style = MaterialTheme.typography.bodyMedium.copy(color = palette.onSurfaceVariant),
+                                    )
+                                }
+
+                                // Interactive 2-Step Progress Bar
+                                Row(
                                     modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(if (photoComplete) Color(0xFF166534) else AuthColors.Gold),
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color.White.copy(alpha = if (dark) .06f else .7f))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text(
-                                        text = if (photoComplete) "✓" else "1",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Foto Referensi Profil",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    )
-                                    Text(
-                                        text = if (photoComplete) "Foto referensi tersimpan" else "Ambil selfie wajah yang jelas",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.onSurfaceVariant,
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = if (photoComplete) Color(0xFFDCFCE7) else Color(0xFFFEF3C7),
-                                ) {
-                                    Text(
-                                        text = if (photoComplete) "Tersimpan" else "Wajib",
-                                        color = if (photoComplete) Color(0xFF166534) else Color(0xFF92400E),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.height(14.dp))
-
-                            // Photo preview frame
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(180.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFF0F172A)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val currentBitmap = photoBitmap
-                                if (currentBitmap != null) {
-                                    Image(
-                                        bitmap = currentBitmap.asImageBitmap(),
-                                        contentDescription = "Pratinjau Foto Selfie",
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentScale = ContentScale.Crop,
-                                    )
-                                } else {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.auth_person),
-                                            contentDescription = null,
-                                            tint = Color(0xFF94A3B8),
-                                            modifier = Modifier.size(48.dp),
-                                        )
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            text = if (photoComplete) "Foto referensi sudah ada di sistem.\nBisa diambil ulang jika perlu." else "Belum ada foto yang diambil.",
-                                            color = Color(0xFFCBD5E1),
-                                            fontSize = 12.sp,
-                                            textAlign = TextAlign.Center,
-                                        )
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = { takeSelfie() },
-                                    enabled = !photoUploading,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Text("📷 Selfie")
-                                }
-                                OutlinedButton(
-                                    onClick = { galleryLauncher.launch("image/*") },
-                                    enabled = !photoUploading,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Text("Pilih Foto")
-                                }
-                                if (photoBytes != null) {
-                                    Button(
-                                        onClick = { submitPhoto() },
-                                        enabled = !photoUploading,
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF166534)),
-                                    ) {
-                                        if (photoUploading) {
-                                            CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
-                                        } else {
-                                            Text("Simpan Foto")
+                                    // Step 1
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(if (photoComplete) AuthColors.Green else AuthColors.Gold),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = if (photoComplete) "✓" else "1",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
                                         }
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "Foto ini disimpan sebagai referensi profil karyawan dan bukan verifikasi biometrik langsung.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(16.dp))
-
-                    // STEP 2: GANTI KATA SANDI BARU
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = palette.surface,
-                        border = BorderStroke(1.dp, palette.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(if (photoComplete) AuthColors.Blue else Color(0xFF94A3B8)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = "2",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Ganti Kata Sandi",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    )
-                                    Text(
-                                        text = if (photoComplete) "Buat kata sandi pribadi baru" else "Menunggu foto selesai",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.onSurfaceVariant,
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.height(14.dp))
-
-                            OutlinedTextField(
-                                value = currentPassword,
-                                onValueChange = { currentPassword = it },
-                                label = { Text("Kata sandi sementara") },
-                                enabled = photoComplete && !passwordSubmitting,
-                                singleLine = true,
-                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                            )
-
-                            Spacer(Modifier.height(10.dp))
-
-                            OutlinedTextField(
-                                value = newPassword,
-                                onValueChange = { newPassword = it },
-                                label = { Text("Kata sandi baru (min 8 karakter)") },
-                                enabled = photoComplete && !passwordSubmitting,
-                                singleLine = true,
-                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
-                                trailingIcon = {
-                                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                        Icon(
-                                            painterResource(if (passwordVisible) R.drawable.auth_eye_off else R.drawable.auth_eye),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp),
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Foto Selfie",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (!photoComplete) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (!photoComplete) palette.onSurface else palette.onSurfaceVariant,
+                                            ),
                                         )
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                            )
 
-                            Spacer(Modifier.height(10.dp))
+                                    // Line
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(2.dp)
+                                            .padding(horizontal = 8.dp)
+                                            .background(
+                                                if (photoComplete) AuthColors.Green
+                                                else palette.outlineVariant
+                                            )
+                                    )
 
-                            OutlinedTextField(
-                                value = newPassword2,
-                                onValueChange = { newPassword2 = it },
-                                label = { Text("Ulangi kata sandi baru") },
-                                enabled = photoComplete && !passwordSubmitting,
-                                singleLine = true,
-                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { submitPassword() }),
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                            )
+                                    // Step 2
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (photoComplete) AuthColors.Blue
+                                                    else palette.outlineVariant
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = "2",
+                                                color = Color.White,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "Ganti Sandi",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (photoComplete) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (photoComplete) palette.onSurface else palette.onSurfaceVariant,
+                                            ),
+                                        )
+                                    }
+                                }
 
-                            Spacer(Modifier.height(16.dp))
+                                if (errorMessage != null) {
+                                    StatusNotice(errorMessage!!, error = true)
+                                }
 
-                            Button(
-                                onClick = { submitPassword() },
-                                enabled = photoComplete && !passwordSubmitting && newPassword.isNotBlank(),
-                                modifier = Modifier.fillMaxWidth().height(48.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF166534)),
-                            ) {
-                                if (passwordSubmitting) {
-                                    CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Mengaktifkan akun…")
-                                } else {
-                                    Text("Selesaikan Aktivasi & Masuk", fontWeight = FontWeight.Bold)
+                                if (successMessage != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFDCFCE7),
+                                        border = BorderStroke(1.dp, Color(0xFF86EFAC)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = successMessage!!,
+                                            color = Color(0xFF166534),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(12.dp),
+                                        )
+                                    }
+                                }
+
+                                // STEP 1: FOTO REFERENSI PROFIL
+                                BiometricPhotoFrame(
+                                    bitmap = photoBitmap,
+                                    isComplete = photoComplete,
+                                    title = "Langkah 1: Foto Selfie Referensi",
+                                    subtitle = if (photoComplete) "Foto tersimpan di database" else "Ambil selfie wajah jelas dan cukup cahaya",
+                                    dark = dark,
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { takeSelfie() },
+                                        enabled = !photoUploading,
+                                        modifier = Modifier.weight(1.1f).heightIn(min = 46.dp),
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, Color(0xFFCEA94A)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = Color.White.copy(alpha = if (dark) .08f else .85f),
+                                            contentColor = palette.onSurface,
+                                        ),
+                                    ) {
+                                        Text("📷 Ambil Selfie", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { galleryLauncher.launch("image/*") },
+                                        enabled = !photoUploading,
+                                        modifier = Modifier.weight(0.9f).heightIn(min = 46.dp),
+                                        shape = RoundedCornerShape(50),
+                                        border = BorderStroke(1.dp, palette.outlineVariant),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = Color.White.copy(alpha = if (dark) .06f else .75f),
+                                            contentColor = palette.onSurfaceVariant,
+                                        ),
+                                    ) {
+                                        Text("Galeri", fontWeight = FontWeight.Normal, fontSize = 13.sp)
+                                    }
+                                }
+
+                                if (photoBytes != null && !photoComplete) {
+                                    GradientLoginButton(
+                                        busy = photoUploading,
+                                        enabled = !photoUploading,
+                                        dark = dark,
+                                        label = if (photoUploading) "Mengunggah foto…" else "Simpan Foto Referensi",
+                                        trailingIcon = null,
+                                        onClick = { submitPhoto() },
+                                    )
+                                }
+
+                                HorizontalDivider(color = palette.outlineVariant.copy(alpha = .5f))
+
+                                // STEP 2: GANTI KATA SANDI BARU
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Langkah 2: Ganti Kata Sandi",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (photoComplete) palette.onSurface else palette.onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = if (photoComplete) "Buat kata sandi pribadi baru Anda" else "Menunggu foto selesai di Langkah 1",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (!photoComplete) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.auth_lock),
+                                            contentDescription = "Terkunci",
+                                            tint = palette.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+
+                                // Password fields
+                                LoginField(
+                                    value = currentPassword,
+                                    onChange = { currentPassword = it },
+                                    label = "Kata sandi sementara",
+                                    placeholder = "Kata sandi sementara dari HR",
+                                    icon = R.drawable.auth_lock,
+                                    enabled = photoComplete && !passwordSubmitting,
+                                    error = false,
+                                    transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                                    actions = KeyboardActions(onNext = { newPasswordFocus.requestFocus() }),
+                                )
+
+                                LoginField(
+                                    value = newPassword,
+                                    onChange = { newPassword = it; errorMessage = null },
+                                    label = "Kata sandi baru (min. 8 karakter)",
+                                    placeholder = "Kata sandi pribadi baru",
+                                    icon = R.drawable.auth_lock,
+                                    enabled = photoComplete && !passwordSubmitting,
+                                    error = false,
+                                    modifier = Modifier.focusRequester(newPasswordFocus),
+                                    transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                                    actions = KeyboardActions(onNext = { newPassword2Focus.requestFocus() }),
+                                    trailing = {
+                                        IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = photoComplete && !passwordSubmitting) {
+                                            Icon(
+                                                painterResource(if (passwordVisible) R.drawable.auth_eye_off else R.drawable.auth_eye),
+                                                contentDescription = if (passwordVisible) "Sembunyikan" else "Lihat",
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    },
+                                )
+
+                                LoginField(
+                                    value = newPassword2,
+                                    onChange = { newPassword2 = it; errorMessage = null },
+                                    label = "Konfirmasi kata sandi baru",
+                                    placeholder = "Ulangi kata sandi baru",
+                                    icon = R.drawable.auth_lock,
+                                    enabled = photoComplete && !passwordSubmitting,
+                                    error = false,
+                                    modifier = Modifier.focusRequester(newPassword2Focus),
+                                    transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                                    actions = KeyboardActions(onDone = { submitPassword() }),
+                                )
+
+                                Spacer(Modifier.height(4.dp))
+
+                                // Submit Password Button
+                                GradientLoginButton(
+                                    busy = passwordSubmitting,
+                                    enabled = photoComplete && !passwordSubmitting && newPassword.isNotBlank(),
+                                    dark = dark,
+                                    label = if (passwordSubmitting) "Mengaktifkan akun…" else "Selesaikan Aktivasi & Masuk",
+                                    onClick = { submitPassword() },
+                                )
+
+                                Spacer(Modifier.height(4.dp))
+
+                                // Logout Button
+                                OutlinedButton(
+                                    onClick = onLogout,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, palette.outlineVariant),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.White.copy(alpha = if (dark) .06f else .82f),
+                                        contentColor = palette.onSurface,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) {
+                                    Text("Keluar dari Akun", fontWeight = FontWeight.SemiBold)
+                                }
+
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(painterResource(R.drawable.auth_lock), null, Modifier.size(13.dp), tint = palette.onSurfaceVariant)
+                                    Spacer(Modifier.width(6.dp))
+                                    SingleLineAuthText(
+                                        "Take the right solution for your business with GROUP MITRA INDONESIA",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 14.sp, lineHeight = 17.sp, color = palette.onSurfaceVariant
+                                        ),
+                                        maxLines = 2,
+                                    )
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(20.dp))
-
-                    OutlinedButton(
-                        onClick = onLogout,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Text("Keluar")
+                    Column(Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)) {
+                        Box(Modifier.width(32.dp).height(1.dp).background(AuthColors.Gold))
+                        SingleLineAuthText(
+                            "Together We Build a Brighter Tomorrow",
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = palette.onSurfaceVariant, fontStyle = FontStyle.Italic
+                            )
+                        )
                     }
                 }
             }

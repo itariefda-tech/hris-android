@@ -289,7 +289,7 @@ fun HrisLoginScreen(
 }
 
 @Composable
-private fun SingleLineAuthText(
+internal fun SingleLineAuthText(
     text: String,
     style: TextStyle,
     modifier: Modifier = Modifier,
@@ -311,7 +311,7 @@ private fun SingleLineAuthText(
 }
 
 @Composable
-private fun CompanyIdentity() {
+internal fun CompanyIdentity() {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Image(painterResource(R.drawable.gmi_logo), contentDescription = "Logo Group Mitra Indonesia",
             modifier = Modifier.size(80.dp))
@@ -344,7 +344,7 @@ private fun CompanyIdentity() {
 }
 
 /** Decorative underlay only: cached geometry, clipped by the card, no input/semantics. */
-private fun Modifier.authFormPattern(dark: Boolean): Modifier = drawWithCache {
+internal fun Modifier.authFormPattern(dark: Boolean): Modifier = drawWithCache {
     val step = 28.dp.toPx()
     val fine = .54.dp.toPx()
     val medium = 1.08.dp.toPx()
@@ -423,7 +423,7 @@ private fun Modifier.authFormPattern(dark: Boolean): Modifier = drawWithCache {
 
 /** Static vector facets; no bitmap or animation dependency. */
 @Composable
-private fun AuthBackdrop(modifier: Modifier, dark: Boolean) {
+internal fun AuthBackdrop(modifier: Modifier, dark: Boolean) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -476,7 +476,7 @@ private fun AuthBackdrop(modifier: Modifier, dark: Boolean) {
 }
 
 @Composable
-private fun LoginMethod(label: String, icon: Int, selected: Boolean, enabled: Boolean,
+internal fun LoginMethod(label: String, icon: Int, selected: Boolean, enabled: Boolean,
                         modifier: Modifier, onClick: () -> Unit) {
     val selectedBrush = Brush.linearGradient(listOf(Color(0xFFCBE8CC), Color(0xFFB5E0ED)))
     Surface(shape = RoundedCornerShape(50), color = Color.Transparent,
@@ -494,7 +494,7 @@ private fun LoginMethod(label: String, icon: Int, selected: Boolean, enabled: Bo
 }
 
 @Composable
-private fun LoginField(value: String, onChange: (String) -> Unit, label: String,
+internal fun LoginField(value: String, onChange: (String) -> Unit, label: String,
                        placeholder: String, icon: Int, enabled: Boolean, error: Boolean,
                        keyboard: KeyboardOptions, actions: KeyboardActions,
                        modifier: Modifier = Modifier, transformation: VisualTransformation = VisualTransformation.None,
@@ -514,7 +514,7 @@ private fun LoginField(value: String, onChange: (String) -> Unit, label: String,
 }
 
 @Composable
-private fun StatusNotice(message: String, error: Boolean = false) {
+internal fun StatusNotice(message: String, error: Boolean = false) {
     Surface(color = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
         Text(message, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall,
@@ -523,24 +523,32 @@ private fun StatusNotice(message: String, error: Boolean = false) {
 }
 
 @Composable
-private fun GradientLoginButton(busy: Boolean, enabled: Boolean, dark: Boolean, label: String, onClick: () -> Unit) {
+internal fun GradientLoginButton(
+    busy: Boolean,
+    enabled: Boolean,
+    dark: Boolean,
+    label: String,
+    modifier: Modifier = Modifier,
+    trailingIcon: Int? = R.drawable.auth_arrow,
+    onClick: () -> Unit
+) {
     val colors = if (dark) listOf(AuthColors.Blue, AuthColors.Green) else listOf(AuthColors.Green, AuthColors.Blue)
     val foreground = if (dark) AuthColors.Ink else Color.White
     Button(onClick = onClick, enabled = enabled, shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = foreground,
             disabledContainerColor = Color.Transparent, disabledContentColor = foreground.copy(alpha = .65f)),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(50))
+        modifier = modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(50))
             .background(Brush.linearGradient(colors.map { it.copy(alpha = if (enabled || busy) 1f else .35f) }))
             .semantics { liveRegion = LiveRegionMode.Polite }) {
         if (busy) {
             CircularProgressIndicator(Modifier.size(18.dp), color = foreground, strokeWidth = 2.dp)
             Spacer(Modifier.width(10.dp))
         }
-        Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-        if (!busy) {
-            Spacer(Modifier.width(14.dp))
-            Icon(painterResource(R.drawable.auth_arrow), null, Modifier.size(22.dp))
+        Text(label, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        if (!busy && trailingIcon != null) {
+            Spacer(Modifier.width(12.dp))
+            Icon(painterResource(trailingIcon), null, Modifier.size(20.dp))
         }
     }
 }

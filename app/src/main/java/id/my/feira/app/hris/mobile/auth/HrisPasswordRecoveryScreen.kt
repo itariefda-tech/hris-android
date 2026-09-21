@@ -4,7 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -12,15 +14,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.my.feira.app.hris.mobile.R
@@ -48,10 +58,14 @@ fun HrisPasswordRecoveryScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var successMessage by remember { mutableStateOf<String?>(null) }
 
+    val tokenFocus = remember { FocusRequester() }
+    val newPasswordFocus = remember { FocusRequester() }
+    val newPassword2Focus = remember { FocusRequester() }
+
     fun sendRequest() {
         focusManager.clearFocus()
         if (identifier.isBlank()) {
-            errorMessage = if (usePhone) "Nomor telepon wajib diisi." else "Email wajib diisi."
+            errorMessage = if (usePhone) "Nomor WhatsApp wajib diisi." else "Email wajib diisi."
             return
         }
         submitting = true
@@ -100,239 +114,256 @@ fun HrisPasswordRecoveryScreen(
         val palette = MaterialTheme.colorScheme
         val background = Brush.linearGradient(
             if (dark) listOf(AuthColors.DarkBackground, AuthColors.DarkBackgroundEnd)
-            else listOf(AuthColors.LightBackground, AuthColors.LightBackgroundEnd)
+            else listOf(AuthColors.LightBackground, AuthColors.LightBackgroundEnd),
         )
 
         Box(Modifier.fillMaxSize().background(background)) {
+            AuthBackdrop(Modifier.matchParentSize(), dark)
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .safeDrawingPadding()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "LUPA KATA SANDI",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 24.sp,
-                                color = palette.onSurface,
-                            ),
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Pulihkan akses akun karyawan Anda",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.onSurfaceVariant,
-                        )
-                    }
-
-                    Spacer(Modifier.height(18.dp))
-
-                    if (errorMessage != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = palette.errorContainer,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        ) {
-                            Text(
-                                text = errorMessage!!,
-                                color = palette.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
-
-                    if (successMessage != null) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFDCFCE7),
-                            border = BorderStroke(1.dp, Color(0xFF86EFAC)),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                        ) {
-                            Text(
-                                text = successMessage!!,
-                                color = Color(0xFF166534),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(12.dp),
-                            )
-                        }
-                    }
+                Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
+                    CompanyIdentity()
+                    Spacer(Modifier.height(16.dp))
 
                     Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = palette.surface,
-                        border = BorderStroke(1.dp, palette.outlineVariant),
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (dark) Color(0xFF112438).copy(alpha = .88f)
+                        else lerp(Color(0xFFFFF1D6), Color.White, .15f).copy(alpha = .84f),
+                        border = BorderStroke(1.dp, if (dark) Color.White.copy(alpha = .2f) else Color(0xFFE5CB91).copy(alpha = .65f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.padding(18.dp)) {
-                            if (!hasRequestedToken) {
-                                // Step 1: Request recovery
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(50))
-                                        .background(Color.White.copy(alpha = if (dark) .08f else .8f)),
-                                ) {
-                                    Button(
-                                        onClick = { usePhone = false; method = "email_link" },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (!usePhone) AuthColors.Blue else Color.Transparent,
-                                            contentColor = if (!usePhone) Color.White else palette.onSurfaceVariant,
+                        Column(Modifier.authFormPattern(dark)) {
+                            Column(
+                                Modifier.padding(horizontal = 18.dp, vertical = 20.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                // Title Header
+                                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    SingleLineAuthText(
+                                        text = "LUPA KATA SANDI",
+                                        style = TextStyle(
+                                            brush = Brush.linearGradient(listOf(Color(0xFF345D7E), Color(0xFF56AA79))),
+                                            fontSize = 24.sp,
+                                            lineHeight = 30.sp,
+                                            fontWeight = FontWeight.ExtraBold,
                                         ),
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.semantics { heading() },
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Box(
+                                        Modifier
+                                            .width(42.dp)
+                                            .height(2.dp)
+                                            .background(Brush.horizontalGradient(listOf(AuthColors.Gold, AuthColors.Green, AuthColors.Blue)))
+                                    )
+                                    SingleLineAuthText(
+                                        text = "Pulihkan akses akun karyawan Anda",
+                                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                        style = MaterialTheme.typography.bodyMedium.copy(color = palette.onSurfaceVariant),
+                                    )
+                                }
+
+                                if (errorMessage != null) {
+                                    StatusNotice(errorMessage!!, error = true)
+                                }
+
+                                if (successMessage != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFFDCFCE7),
+                                        border = BorderStroke(1.dp, Color(0xFF86EFAC)),
+                                        modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        Text("Email")
+                                        Text(
+                                            text = successMessage!!,
+                                            color = Color(0xFF166534),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(12.dp),
+                                        )
                                     }
-                                    Button(
-                                        onClick = { usePhone = true; method = "whatsapp_otp" },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = if (usePhone) AuthColors.Blue else Color.Transparent,
-                                            contentColor = if (usePhone) Color.White else palette.onSurfaceVariant,
-                                        ),
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier.weight(1f),
+                                }
+
+                                if (!hasRequestedToken) {
+                                    // STEP 1: Request Recovery Token
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.White.copy(alpha = if (dark) .08f else .8f))
+                                            .selectableGroup()
                                     ) {
-                                        Text("WhatsApp")
-                                    }
-                                }
-
-                                Spacer(Modifier.height(12.dp))
-
-                                OutlinedTextField(
-                                    value = identifier,
-                                    onValueChange = { identifier = it },
-                                    label = { Text(if (usePhone) "Nomor WhatsApp Terdaftar" else "Alamat Email Terdaftar") },
-                                    placeholder = { Text(if (usePhone) "08xxxxxxxxxx" else "nama@perusahaan.co.id") },
-                                    singleLine = true,
-                                    enabled = !submitting,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = if (usePhone) KeyboardType.Phone else KeyboardType.Email,
-                                        imeAction = ImeAction.Done,
-                                    ),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                )
-
-                                Spacer(Modifier.height(16.dp))
-
-                                Button(
-                                    onClick = { sendRequest() },
-                                    enabled = !submitting && identifier.isNotBlank(),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AuthColors.Blue),
-                                ) {
-                                    if (submitting) {
-                                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Mengirim instruksi…")
-                                    } else {
-                                        Text("Kirim Instruksi Pemulihan", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-
-                                Spacer(Modifier.height(10.dp))
-                                TextButton(
-                                    onClick = { hasRequestedToken = true },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text("Sudah punya token reset? Masukkan di sini")
-                                }
-                            } else {
-                                // Step 2: Enter token & new password
-                                OutlinedTextField(
-                                    value = token,
-                                    onValueChange = { token = it },
-                                    label = { Text("Kode Token / OTP") },
-                                    placeholder = { Text("Masukkan token dari email/WA") },
-                                    singleLine = true,
-                                    enabled = !submitting,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                )
-
-                                Spacer(Modifier.height(10.dp))
-
-                                OutlinedTextField(
-                                    value = newPassword,
-                                    onValueChange = { newPassword = it },
-                                    label = { Text("Kata Sandi Baru (min 6 karakter)") },
-                                    singleLine = true,
-                                    enabled = !submitting,
-                                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
-                                    trailingIcon = {
-                                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                            Icon(
-                                                painterResource(if (passwordVisible) R.drawable.auth_eye_off else R.drawable.auth_eye),
-                                                contentDescription = null,
-                                                modifier = Modifier.size(20.dp),
-                                            )
+                                        LoginMethod("Email", R.drawable.auth_email, !usePhone, !submitting, Modifier.weight(1f)) {
+                                            usePhone = false; method = "email_link"; errorMessage = null
                                         }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                )
+                                        LoginMethod("WhatsApp", R.drawable.auth_phone, usePhone, !submitting, Modifier.weight(1f)) {
+                                            usePhone = true; method = "whatsapp_otp"; errorMessage = null
+                                        }
+                                    }
 
-                                Spacer(Modifier.height(10.dp))
+                                    LoginField(
+                                        value = identifier,
+                                        onChange = { identifier = it.take(254); errorMessage = null },
+                                        label = if (usePhone) "Nomor WhatsApp Terdaftar" else "Alamat Email Terdaftar",
+                                        placeholder = if (usePhone) "08xx-xxxx-xxxx" else "nama@perusahaan.co.id",
+                                        icon = if (usePhone) R.drawable.auth_phone else R.drawable.auth_email,
+                                        enabled = !submitting,
+                                        error = false,
+                                        keyboard = KeyboardOptions(
+                                            keyboardType = if (usePhone) KeyboardType.Phone else KeyboardType.Email,
+                                            imeAction = ImeAction.Done,
+                                        ),
+                                        actions = KeyboardActions(onDone = { sendRequest() }),
+                                    )
 
-                                OutlinedTextField(
-                                    value = newPassword2,
-                                    onValueChange = { newPassword2 = it },
-                                    label = { Text("Ulangi Kata Sandi Baru") },
-                                    singleLine = true,
-                                    enabled = !submitting,
-                                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                )
+                                    GradientLoginButton(
+                                        busy = submitting,
+                                        enabled = !submitting && identifier.isNotBlank(),
+                                        dark = dark,
+                                        label = if (submitting) "Mengirim instruksi…" else "Kirim Instruksi Pemulihan",
+                                        onClick = { sendRequest() },
+                                    )
 
-                                Spacer(Modifier.height(16.dp))
+                                    TextButton(
+                                        onClick = { hasRequestedToken = true; errorMessage = null },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF087DBA)),
+                                    ) {
+                                        Text("Sudah punya token / OTP reset? Masukkan di sini", fontSize = 13.sp)
+                                    }
+                                } else {
+                                    // STEP 2: Input Token & New Password
+                                    LoginField(
+                                        value = token,
+                                        onChange = { token = it.trim(); errorMessage = null },
+                                        label = "Kode Token / OTP",
+                                        placeholder = "Masukkan kode token reset",
+                                        icon = R.drawable.auth_lock,
+                                        enabled = !submitting,
+                                        error = false,
+                                        modifier = Modifier.focusRequester(tokenFocus),
+                                        keyboard = KeyboardOptions(imeAction = ImeAction.Next),
+                                        actions = KeyboardActions(onNext = { newPasswordFocus.requestFocus() }),
+                                    )
 
-                                Button(
-                                    onClick = { submitReset() },
-                                    enabled = !submitting && token.isNotBlank() && newPassword.isNotBlank(),
-                                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF166534)),
-                                ) {
-                                    if (submitting) {
-                                        CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Memperbarui kata sandi…")
-                                    } else {
-                                        Text("Simpan Kata Sandi Baru", fontWeight = FontWeight.Bold)
+                                    LoginField(
+                                        value = newPassword,
+                                        onChange = { newPassword = it.take(1024); errorMessage = null },
+                                        label = "Kata Sandi Baru (min. 6 karakter)",
+                                        placeholder = "Kata sandi baru",
+                                        icon = R.drawable.auth_lock,
+                                        enabled = !submitting,
+                                        error = false,
+                                        modifier = Modifier.focusRequester(newPasswordFocus),
+                                        transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+                                        actions = KeyboardActions(onNext = { newPassword2Focus.requestFocus() }),
+                                        trailing = {
+                                            IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !submitting) {
+                                                Icon(
+                                                    painterResource(if (passwordVisible) R.drawable.auth_eye_off else R.drawable.auth_eye),
+                                                    contentDescription = if (passwordVisible) "Sembunyikan" else "Lihat",
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        },
+                                    )
+
+                                    LoginField(
+                                        value = newPassword2,
+                                        onChange = { newPassword2 = it.take(1024); errorMessage = null },
+                                        label = "Ulangi Kata Sandi Baru",
+                                        placeholder = "Konfirmasi kata sandi baru",
+                                        icon = R.drawable.auth_lock,
+                                        enabled = !submitting,
+                                        error = false,
+                                        modifier = Modifier.focusRequester(newPassword2Focus),
+                                        transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                                        actions = KeyboardActions(onDone = { submitReset() }),
+                                    )
+
+                                    GradientLoginButton(
+                                        busy = submitting,
+                                        enabled = !submitting && token.isNotBlank() && newPassword.isNotBlank(),
+                                        dark = dark,
+                                        label = if (submitting) "Memperbarui sandi…" else "Simpan Kata Sandi Baru",
+                                        onClick = { submitReset() },
+                                    )
+
+                                    TextButton(
+                                        onClick = { hasRequestedToken = false; errorMessage = null },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFF087DBA)),
+                                    ) {
+                                        Text("Kirim ulang kode pemulihan", fontSize = 13.sp)
                                     }
                                 }
 
-                                Spacer(Modifier.height(10.dp))
-                                TextButton(
-                                    onClick = { hasRequestedToken = false },
-                                    modifier = Modifier.fillMaxWidth(),
+                                // Divider
+                                Row(
+                                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Kirim ulang kode pemulihan")
+                                    HorizontalDivider(Modifier.weight(1f), color = palette.outlineVariant)
+                                    Text("atau", Modifier.padding(horizontal = 14.dp),
+                                        style = MaterialTheme.typography.bodySmall, color = palette.onSurfaceVariant)
+                                    HorizontalDivider(Modifier.weight(1f), color = palette.outlineVariant)
+                                }
+
+                                // Back to Login
+                                OutlinedButton(
+                                    onClick = onBackToLogin,
+                                    enabled = !submitting,
+                                    shape = RoundedCornerShape(50),
+                                    border = BorderStroke(1.dp, palette.outlineVariant),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color.White.copy(alpha = if (dark) .06f else .82f),
+                                        contentColor = palette.onSurface,
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) {
+                                    Icon(painterResource(R.drawable.auth_person), null, Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("Kembali ke Halaman Masuk", fontWeight = FontWeight.Bold)
+                                }
+
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(painterResource(R.drawable.auth_lock), null, Modifier.size(13.dp), tint = palette.onSurfaceVariant)
+                                    Spacer(Modifier.width(6.dp))
+                                    SingleLineAuthText(
+                                        "Take the right solution for your business with GROUP MITRA INDONESIA",
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 14.sp, lineHeight = 17.sp, color = palette.onSurfaceVariant
+                                        ),
+                                        maxLines = 2,
+                                    )
                                 }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
-
-                    OutlinedButton(
-                        onClick = onBackToLogin,
-                        enabled = !submitting,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Text("Kembali ke Halaman Masuk")
+                    Column(Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp)) {
+                        Box(Modifier.width(32.dp).height(1.dp).background(AuthColors.Gold))
+                        SingleLineAuthText(
+                            "Together We Build a Brighter Tomorrow",
+                            modifier = Modifier.padding(top = 8.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = palette.onSurfaceVariant, fontStyle = FontStyle.Italic
+                            )
+                        )
                     }
                 }
             }
