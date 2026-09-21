@@ -24,6 +24,49 @@ class AuthRepository(
             loadBootstrap(pair)
         }
 
+    fun submitOnboardingPhoto(
+        email: String,
+        tempPassword: String,
+        photoBytes: ByteArray,
+    ): MobileResult<Unit> = api.submitOnboardingPhoto(email, tempPassword, photoBytes)
+
+    @Synchronized
+    fun submitOnboardingPassword(
+        email: String,
+        currentPassword: String,
+        newPassword: String,
+        newPassword2: String,
+    ): MobileResult<BootstrapSnapshot> =
+        api.submitOnboardingPassword(
+            email = email,
+            currentPassword = currentPassword,
+            newPassword = newPassword,
+            newPassword2 = newPassword2,
+            installationId = installationIdentityStore.id(),
+        ).flatMap { pair ->
+            persist(pair)
+            loadBootstrap(pair)
+        }
+
+    @Synchronized
+    fun signup(request: SignupRequest): MobileResult<BootstrapSnapshot> =
+        api.signup(request, installationIdentityStore.id()).flatMap { pair ->
+            persist(pair)
+            loadBootstrap(pair)
+        }
+
+    fun forgotPassword(
+        identifier: String,
+        loginType: String = "email",
+        method: String = "email_link",
+    ): MobileResult<String> = api.forgotPassword(identifier, loginType, method)
+
+    fun resetPassword(
+        token: String,
+        newPassword: String,
+        newPassword2: String,
+    ): MobileResult<String> = api.resetPassword(token, newPassword, newPassword2)
+
     @Synchronized fun logout(): MobileResult<Unit> {
         val session = inMemorySession ?: secureSessionStore.load()
         val result = session?.let(api::logout) ?: MobileResult.Success(Unit)

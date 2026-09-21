@@ -108,6 +108,37 @@ interface MobileApi {
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
     fun attendanceCheckout(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
+    fun submitOnboardingPhoto(
+        email: String,
+        tempPassword: String,
+        photoBytes: ByteArray,
+    ): MobileResult<Unit> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Fitur belum tersedia.", false))
+    fun submitOnboardingPassword(
+        email: String,
+        currentPassword: String,
+        newPassword: String,
+        newPassword2: String,
+        installationId: String,
+    ): MobileResult<MobileTokenPair> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Fitur belum tersedia.", false))
+    fun signup(
+        request: SignupRequest,
+        installationId: String,
+    ): MobileResult<MobileTokenPair> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Fitur belum tersedia.", false))
+    fun forgotPassword(
+        identifier: String,
+        loginType: String = "email",
+        method: String = "email_link",
+    ): MobileResult<String> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Fitur belum tersedia.", false))
+    fun resetPassword(
+        token: String,
+        newPassword: String,
+        newPassword2: String,
+    ): MobileResult<String> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Fitur belum tersedia.", false))
 }
 
 class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
@@ -396,6 +427,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                     code = finalResponse.envelope.optString("code", "REQUEST_FAILED"),
                     message = finalResponse.envelope.optString("message", "Permintaan tidak dapat diproses."),
                     retryable = finalResponse.envelope.optBoolean("retryable", finalResponse.status == 429 || finalResponse.status >= 500),
+                    extra = finalResponse.envelope,
                 ),
             )
             is EnvelopeResponse.Failure -> MobileResult.Failure(finalResponse.error)
@@ -488,6 +520,114 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         return request("POST", "/attendance/checkout", payload, accessToken, deviceSessionId).flatMap(::parseAttendanceReceipt)
     }
 
+    override fun submitOnboardingPhoto(
+        email: String,
+        tempPassword: String,
+        photoBytes: ByteArray,
+    ): MobileResult<Unit> {
+        val fields = mapOf(
+            "email" to email.trim(),
+            "password" to tempPassword,
+            "capture_source" to "camera",
+        )
+        return when (val res = requestMultipartWithEnvelope("/auth/onboarding/photo", fields, "photo", "selfie.jpg", photoBytes)) {
+            is EnvelopeResponse.Success -> MobileResult.Success(Unit)
+            is EnvelopeResponse.Error -> MobileResult.Failure(
+                MobileApiError(
+                    code = res.envelope.optString("code", "REQUEST_FAILED"),
+                    message = res.envelope.optString("message", "Gagal mengunggah foto selfie."),
+                    retryable = res.envelope.optBoolean("retryable", res.status == 429 || res.status >= 500),
+                    extra = res.envelope,
+                )
+            )
+            is EnvelopeResponse.Failure -> MobileResult.Failure(res.error)
+        }
+    }
+
+    override fun submitOnboardingPassword(
+        email: String,
+        currentPassword: String,
+        newPassword: String,
+        newPassword2: String,
+        installationId: String,
+    ): MobileResult<MobileTokenPair> {
+        val payload = JSONObject().apply {
+            put("email", email.trim())
+            put("current_password", currentPassword)
+            put("new_password", newPassword)
+            put("new_password2", newPassword2)
+            put("login_attempt_id", UUID.randomUUID().toString())
+            put("device", JSONObject().apply {
+                put("installation_id", installationId)
+                put("label", "${Build.MANUFACTURER} ${Build.MODEL}".take(120))
+                put("os_version", Build.VERSION.RELEASE.take(40))
+            })
+        }
+        return request("POST", "/auth/onboarding/password", payload, null, null).flatMap(::tokenPair)
+    }
+
+    override fun signup(
+        request: SignupRequest,
+        installationId: String,
+    ): MobileResult<MobileTokenPair> {
+        val deviceJson = JSONObject().apply {
+            put("installation_id", installationId)
+            put("label", "${Build.MANUFACTURER} ${Build.MODEL}".take(120))
+            put("os_version", Build.VERSION.RELEASE.take(40))
+        }.toString()
+        val fields = mapOf(
+            "company_code" to request.companyCode.trim(),
+            "invite_code" to request.inviteCode.trim(),
+            "login_type" to request.loginType,
+            "identifier" to request.identifier.trim(),
+            "password" to request.password,
+            "password2" to request.password2,
+            "device" to deviceJson,
+        )
+        return when (val res = requestMultipartWithEnvelope("/auth/signup", fields, "selfie", "selfie.jpg", request.selfieBytes)) {
+            is EnvelopeResponse.Success -> tokenPair(res.data)
+            is EnvelopeResponse.Error -> MobileResult.Failure(
+                MobileApiError(
+                    code = res.envelope.optString("code", "SIGNUP_FAILED"),
+                    message = res.envelope.optString("message", "Pendaftaran akun gagal."),
+                    retryable = res.envelope.optBoolean("retryable", res.status == 429 || res.status >= 500),
+                    extra = res.envelope,
+                )
+            )
+            is EnvelopeResponse.Failure -> MobileResult.Failure(res.error)
+        }
+    }
+
+    override fun forgotPassword(
+        identifier: String,
+        loginType: String,
+        method: String,
+    ): MobileResult<String> {
+        val payload = JSONObject().apply {
+            put("identifier", identifier.trim())
+            put("login_type", loginType)
+            put("method", method)
+        }
+        return request("POST", "/auth/forgot", payload, null, null).map { data ->
+            data.optString("message", "Instruksi pemulihan kata sandi telah dikirim.")
+        }
+    }
+
+    override fun resetPassword(
+        token: String,
+        newPassword: String,
+        newPassword2: String,
+    ): MobileResult<String> {
+        val payload = JSONObject().apply {
+            put("token", token.trim())
+            put("new_password", newPassword)
+            put("new_password2", newPassword2)
+        }
+        return request("POST", "/auth/reset_password", payload, null, null).map { data ->
+            data.optString("message", "Kata sandi berhasil diperbarui.")
+        }
+    }
+
     private fun parseAttendanceReceipt(data: JSONObject): MobileResult<AttendanceReceipt> =
         MobileResult.Success(
             AttendanceReceipt(
@@ -523,9 +663,70 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 code = res.envelope.optString("code", "REQUEST_FAILED"),
                 message = res.envelope.optString("message", "Permintaan tidak dapat diproses."),
                 retryable = res.envelope.optBoolean("retryable", res.status == 429 || res.status >= 500),
+                extra = res.envelope,
             ),
         )
         is EnvelopeResponse.Failure -> MobileResult.Failure(res.error)
+    }
+
+    private fun requestMultipartWithEnvelope(
+        path: String,
+        fields: Map<String, String>,
+        fileFieldName: String,
+        fileName: String,
+        fileBytes: ByteArray,
+        mimeType: String = "image/jpeg",
+    ): EnvelopeResponse = runCatching {
+        require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
+            "HRIS URL harus diawali http:// atau https://."
+        }
+        val boundary = "====HrisBoundary${UUID.randomUUID()}===="
+        val connection = (URL("$baseUrl/api/v1/mobile$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 20_000
+            doInput = true
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Mobile-API-Version", "1")
+            setRequestProperty("X-Mobile-Platform", "android")
+            setRequestProperty("X-Mobile-App-Version", BuildConfig.VERSION_NAME)
+            setRequestProperty("X-Mobile-Build", BuildConfig.VERSION_CODE.toString())
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        }
+        connection.outputStream.use { out ->
+            val crlf = "\r\n"
+            for ((key, value) in fields) {
+                out.write(("--$boundary$crlf").toByteArray(StandardCharsets.UTF_8))
+                out.write(("Content-Disposition: form-data; name=\"$key\"$crlf$crlf").toByteArray(StandardCharsets.UTF_8))
+                out.write(value.toByteArray(StandardCharsets.UTF_8))
+                out.write(crlf.toByteArray(StandardCharsets.UTF_8))
+            }
+            out.write(("--$boundary$crlf").toByteArray(StandardCharsets.UTF_8))
+            out.write(("Content-Disposition: form-data; name=\"$fileFieldName\"; filename=\"$fileName\"$crlf").toByteArray(StandardCharsets.UTF_8))
+            out.write(("Content-Type: $mimeType$crlf$crlf").toByteArray(StandardCharsets.UTF_8))
+            out.write(fileBytes)
+            out.write(crlf.toByteArray(StandardCharsets.UTF_8))
+            out.write(("--$boundary--$crlf").toByteArray(StandardCharsets.UTF_8))
+            out.flush()
+        }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val raw = try {
+            stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } finally {
+            connection.disconnect()
+        }
+        val envelope = runCatching { JSONObject(raw) }.getOrElse {
+            return EnvelopeResponse.Failure(MobileApiError("INVALID_RESPONSE", "Respons HRIS tidak dapat diproses.", status >= 500))
+        }
+        if (status in 200..299 && envelope.optBoolean("ok", false)) {
+            EnvelopeResponse.Success(envelope.optJSONObject("data") ?: JSONObject(), envelope)
+        } else {
+            EnvelopeResponse.Error(status, envelope)
+        }
+    }.getOrElse { cause ->
+        EnvelopeResponse.Failure(networkError(cause))
     }
 
     private fun requestWithEnvelope(

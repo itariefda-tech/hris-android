@@ -32,7 +32,121 @@ class AuthPresenter(
             return
         }
         publish(AuthState.Loading)
-        executor.execute { publish(repository.signIn(email, password).toState()) }
+        executor.execute {
+            val result = repository.signIn(email, password)
+            if (result is MobileResult.Failure && result.error.code == "ONBOARDING_REQUIRED") {
+                val onboardingObj = result.error.extra?.optJSONObject("onboarding")
+                val photoComplete = onboardingObj?.optBoolean("photo_complete", false) ?: false
+                val passwordComplete = onboardingObj?.optBoolean("password_complete", false) ?: false
+                val pendingName = onboardingObj?.optString("name", "Karyawan").orEmpty()
+                val expiresAt = onboardingObj?.optString("credential_expires_at")
+                val pending = OnboardingPendingData(
+                    email = email.trim(),
+                    name = pendingName.ifBlank { "Karyawan" },
+                    photoComplete = photoComplete,
+                    passwordComplete = passwordComplete,
+                    credentialExpiresAt = expiresAt,
+                    currentPassword = password,
+                )
+                publish(AuthState.OnboardingGate(pending))
+            } else {
+                publish(result.toState())
+            }
+        }
+    }
+
+    fun showSelfRegister() {
+        publish(AuthState.SelfRegister)
+    }
+
+    fun showPasswordRecovery() {
+        publish(AuthState.PasswordRecovery)
+    }
+
+    fun backToLogin() {
+        publish(AuthState.SignedOut)
+    }
+
+    fun submitOnboardingPhoto(
+        pending: OnboardingPendingData,
+        photoBytes: ByteArray,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        executor.execute {
+            val result = repository.submitOnboardingPhoto(pending.email, pending.currentPassword, photoBytes)
+            when (result) {
+                is MobileResult.Success -> {
+                    val updated = pending.copy(photoComplete = true)
+                    publish(AuthState.OnboardingGate(updated))
+                    onDone(true, null)
+                }
+                is MobileResult.Failure -> onDone(false, result.error.message)
+            }
+        }
+    }
+
+    fun submitOnboardingPassword(
+        pending: OnboardingPendingData,
+        newPass: String,
+        newPass2: String,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        executor.execute {
+            val result = repository.submitOnboardingPassword(pending.email, pending.currentPassword, newPass, newPass2)
+            when (result) {
+                is MobileResult.Success -> {
+                    publish(result.value.toReadyState(stale = false))
+                    onDone(true, null)
+                }
+                is MobileResult.Failure -> onDone(false, result.error.message)
+            }
+        }
+    }
+
+    fun submitSelfRegister(
+        request: SignupRequest,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        executor.execute {
+            val result = repository.signup(request)
+            when (result) {
+                is MobileResult.Success -> {
+                    publish(result.value.toReadyState(stale = false))
+                    onDone(true, null)
+                }
+                is MobileResult.Failure -> onDone(false, result.error.message)
+            }
+        }
+    }
+
+    fun submitForgotPassword(
+        identifier: String,
+        loginType: String,
+        method: String,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        executor.execute {
+            val result = repository.forgotPassword(identifier, loginType, method)
+            when (result) {
+                is MobileResult.Success -> onDone(true, result.value)
+                is MobileResult.Failure -> onDone(false, result.error.message)
+            }
+        }
+    }
+
+    fun submitResetPassword(
+        token: String,
+        newPass: String,
+        newPass2: String,
+        onDone: (Boolean, String?) -> Unit,
+    ) {
+        executor.execute {
+            val result = repository.resetPassword(token, newPass, newPass2)
+            when (result) {
+                is MobileResult.Success -> onDone(true, result.value)
+                is MobileResult.Failure -> onDone(false, result.error.message)
+            }
+        }
     }
 
     fun logout() {

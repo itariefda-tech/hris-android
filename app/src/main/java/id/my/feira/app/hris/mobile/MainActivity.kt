@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
                 } else {
-                    AuthRoot(current, presenter::signIn, presenter::logout)
+                    AuthRoot(current, presenter)
                 }
             }
         }
