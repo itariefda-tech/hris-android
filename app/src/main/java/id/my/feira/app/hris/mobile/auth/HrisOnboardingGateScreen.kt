@@ -143,10 +143,6 @@ fun HrisOnboardingGateScreen(
 
     fun submitPassword() {
         focusManager.clearFocus()
-        if (!photoComplete) {
-            errorMessage = "Selesaikan penyimpanan foto referensi terlebih dahulu."
-            return
-        }
         if (newPassword.length < 8) {
             errorMessage = "Kata sandi baru minimal 8 karakter."
             return
@@ -159,6 +155,37 @@ fun HrisOnboardingGateScreen(
             errorMessage = "Kata sandi baru harus berbeda dari kata sandi sementara."
             return
         }
+
+        if (!photoComplete) {
+            val bytes = photoBytes
+            if (bytes == null) {
+                errorMessage = "Harap ambil foto selfie referensi pada Langkah 1 terlebih dahulu."
+                return
+            }
+            photoUploading = true
+            errorMessage = null
+            successMessage = "Mengunggah foto selfie referensi…"
+            onSubmitPhoto(bytes) { success, err ->
+                photoUploading = false
+                if (success) {
+                    photoComplete = true
+                    successMessage = "Foto tersimpan. Mengaktifkan akun…"
+                    passwordSubmitting = true
+                    onSubmitPassword(newPassword, newPassword2) { passSuccess, passErr ->
+                        passwordSubmitting = false
+                        if (!passSuccess) {
+                            errorMessage = passErr ?: "Gagal memperbarui kata sandi."
+                            successMessage = null
+                        }
+                    }
+                } else {
+                    errorMessage = err ?: "Gagal mengunggah foto selfie referensi."
+                    successMessage = null
+                }
+            }
+            return
+        }
+
         passwordSubmitting = true
         errorMessage = null
         onSubmitPassword(newPassword, newPassword2) { success, err ->
@@ -285,10 +312,7 @@ fun HrisOnboardingGateScreen(
                                             modifier = Modifier
                                                 .size(24.dp)
                                                 .clip(CircleShape)
-                                                .background(
-                                                    if (photoComplete) AuthColors.Blue
-                                                    else palette.outlineVariant
-                                                ),
+                                                .background(AuthColors.Blue),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
@@ -302,8 +326,8 @@ fun HrisOnboardingGateScreen(
                                         Text(
                                             text = "Ganti Sandi",
                                             style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = if (photoComplete) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (photoComplete) palette.onSurface else palette.onSurfaceVariant,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.onSurface,
                                             ),
                                         )
                                     }
@@ -394,20 +418,12 @@ fun HrisOnboardingGateScreen(
                                         Text(
                                             text = "Langkah 2: Ganti Kata Sandi",
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (photoComplete) palette.onSurface else palette.onSurfaceVariant,
+                                            color = palette.onSurface,
                                         )
                                         Text(
-                                            text = if (photoComplete) "Buat kata sandi pribadi baru Anda" else "Menunggu foto selesai di Langkah 1",
+                                            text = if (photoComplete) "Foto referensi tersimpan · Buat kata sandi baru (min. 8 karakter)" else "Buat kata sandi pribadi baru Anda (min. 8 karakter)",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = palette.onSurfaceVariant,
-                                        )
-                                    }
-                                    if (!photoComplete) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.auth_lock),
-                                            contentDescription = "Terkunci",
-                                            tint = palette.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
                                         )
                                     }
                                 }
@@ -419,7 +435,7 @@ fun HrisOnboardingGateScreen(
                                     label = "Kata sandi sementara",
                                     placeholder = "Kata sandi sementara dari HR",
                                     icon = R.drawable.auth_lock,
-                                    enabled = photoComplete && !passwordSubmitting,
+                                    enabled = !passwordSubmitting && !photoUploading,
                                     error = false,
                                     transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
@@ -432,14 +448,14 @@ fun HrisOnboardingGateScreen(
                                     label = "Kata sandi baru (min. 8 karakter)",
                                     placeholder = "Kata sandi pribadi baru",
                                     icon = R.drawable.auth_lock,
-                                    enabled = photoComplete && !passwordSubmitting,
+                                    enabled = !passwordSubmitting && !photoUploading,
                                     error = false,
                                     modifier = Modifier.focusRequester(newPasswordFocus),
                                     transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
                                     actions = KeyboardActions(onNext = { newPassword2Focus.requestFocus() }),
                                     trailing = {
-                                        IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = photoComplete && !passwordSubmitting) {
+                                        IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !passwordSubmitting && !photoUploading) {
                                             Icon(
                                                 painterResource(if (passwordVisible) R.drawable.auth_eye_off else R.drawable.auth_eye),
                                                 contentDescription = if (passwordVisible) "Sembunyikan" else "Lihat",
@@ -455,7 +471,7 @@ fun HrisOnboardingGateScreen(
                                     label = "Konfirmasi kata sandi baru",
                                     placeholder = "Ulangi kata sandi baru",
                                     icon = R.drawable.auth_lock,
-                                    enabled = photoComplete && !passwordSubmitting,
+                                    enabled = !passwordSubmitting && !photoUploading,
                                     error = false,
                                     modifier = Modifier.focusRequester(newPassword2Focus),
                                     transformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -467,10 +483,14 @@ fun HrisOnboardingGateScreen(
 
                                 // Submit Password Button
                                 GradientLoginButton(
-                                    busy = passwordSubmitting,
-                                    enabled = photoComplete && !passwordSubmitting && newPassword.isNotBlank(),
+                                    busy = passwordSubmitting || photoUploading,
+                                    enabled = !passwordSubmitting && !photoUploading && newPassword.isNotBlank(),
                                     dark = dark,
-                                    label = if (passwordSubmitting) "Mengaktifkan akun…" else "Selesaikan Aktivasi & Masuk",
+                                    label = when {
+                                        photoUploading -> "Mengunggah foto selfie…"
+                                        passwordSubmitting -> "Mengaktifkan akun…"
+                                        else -> "Selesaikan Aktivasi & Masuk"
+                                    },
                                     onClick = { submitPassword() },
                                 )
 
