@@ -9,6 +9,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import id.my.feira.app.hris.mobile.sync.OutboxRepository
+import id.my.feira.app.hris.mobile.sync.OutboxWorkScheduler
 import java.util.UUID
 
 class AttendancePresenter(
@@ -21,8 +24,11 @@ class AttendancePresenter(
     private var currentContext: AttendanceTodayContext? = null
     private var contextAccount: String? = null
     private var lastReceipt: AttendanceReceipt? = null
+    private var submitting = false
+    val submissionInProgress: Boolean get() = submitting
 
     fun loadToday() {
+        if (submitting) return
         onStateChanged(currentContext, true, null, lastReceipt)
         scope.launch {
             val account = authRepository.cachedBootstrap()?.accountReference
@@ -34,7 +40,7 @@ class AttendancePresenter(
             val result = withContext(Dispatchers.IO) {
                 authRepository.authorized(account) { session -> api.getAttendanceToday(session.accessToken, session.deviceSessionId) }
             }
-            if (authRepository.cachedBootstrap()?.accountReference != account) return@launch
+            if (authRepository.cachedBootstrap()?.accountReference != account || submitting) return@launch
             when (result) {
                 is MobileResult.Success -> {
                     currentContext = result.value
@@ -64,38 +70,92 @@ class AttendancePresenter(
         accuracy: Float? = null,
         capturedAt: String? = null,
     ) {
-        onStateChanged(currentContext, true, null, lastReceipt)
+        if (submitting || action !in setOf("checkin", "checkout")) return
+        submitting = true
+        lastReceipt = null
+        onStateChanged(currentContext, true, null, null)
         scope.launch {
             val account = authRepository.cachedBootstrap()?.accountReference
-            if (account.isNullOrBlank() || currentContext == null || contextAccount != account) {
+            val today = currentContext
+            if (account.isNullOrBlank() || today == null || contextAccount != account) {
+                submitting = false
                 onStateChanged(currentContext, false, "Buka jadwal saat online sebelum menyimpan presensi.", lastReceipt)
                 return@launch
             }
-            if (action !in setOf("checkin", "checkout")) return@launch
             try {
-                withContext(Dispatchers.IO) {
-                    val outbox = id.my.feira.app.hris.mobile.sync.OutboxRepository.from(context)
-                    if (outbox.recent(account).any { it.operationType == "attendance.$action" && it.state in setOf(
-                        id.my.feira.app.hris.mobile.sync.OutboxState.PENDING_SYNC,
-                        id.my.feira.app.hris.mobile.sync.OutboxState.RETRYING,
-                        id.my.feira.app.hris.mobile.sync.OutboxState.SYNCING) }) {
-                        error("Presensi ini masih menunggu sinkronisasi. Jangan kirim ulang.")
+                val eventId = UUID.randomUUID().toString()
+                val resolvedMethod = method ?: if (selfieBase64 != null) "gps_selfie" else "gps"
+                val deviceTimestamp = capturedAt ?: java.time.Instant.now().toString()
+                val payload = org.json.JSONObject(AttendanceSubmitRequest(
+                    clientEventId = eventId, method = resolvedMethod,
+                    lat = lat, lon = lon, accuracy = accuracy, selfieBase64 = selfieBase64, qrData = qrData,
+                    deviceTimestamp = deviceTimestamp,
+                ).asPayloadMap()).put("delivery_version", 1)
+                    .put("site_id", today.site?.id)
+                    .put("business_date", today.date)
+
+                // ── Step 1: Try direct API call (like web) ──
+                val directResult = withContext(Dispatchers.IO) {
+                    authRepository.authorized(account) { session ->
+                        api.employeeRequest("POST", "/attendance/$action", payload, session.accessToken, session.deviceSessionId)
                     }
-                    val eventId = UUID.randomUUID().toString()
-                    val payload = org.json.JSONObject(AttendanceSubmitRequest(
-                        clientEventId = eventId, method = method ?: if (selfieBase64 != null) "gps_selfie" else "gps",
-                        lat = lat, lon = lon, accuracy = accuracy, selfieBase64 = selfieBase64, qrData = qrData,
-                        deviceTimestamp = capturedAt ?: java.time.Instant.now().toString(),
-                    ).asPayloadMap()).put("delivery_version", 1)
-                        .put("site_id", currentContext?.site?.id)
-                        .put("business_date", currentContext?.date)
-                    outbox.saveLocally(account, "attendance.$action", payload.toString(), System.currentTimeMillis(), eventId)
-                    id.my.feira.app.hris.mobile.sync.OutboxWorkScheduler(context).enqueue(account)
                 }
-                onStateChanged(currentContext, false, "Tersimpan di perangkat, menunggu bukti dari server. Lihat tab Antrean.", lastReceipt)
+                if (authRepository.cachedBootstrap()?.accountReference != account) return@launch
+
+                when (directResult) {
+                    is MobileResult.Success -> {
+                        // Direct success — identical to web behaviour
+                        val data = directResult.value
+                        if (data.optString("status") == "accepted" &&
+                            data.optString("receipt_id").isNotBlank()) {
+                            lastReceipt = AttendanceReceipt(
+                                receiptId = data.optString("receipt_id"), clientEventId = data.optString("client_event_id"),
+                                serverEventId = data.optLong("server_event_id").takeIf { it > 0 },
+                                action = data.optString("action"), status = data.optString("status"),
+                                occurredAt = data.optString("occurred_at"), date = data.optString("date"),
+                                time = data.optString("time"), siteName = data.optString("site_name"),
+                                message = data.optString("message", "Presensi diterima server."),
+                            )
+                            onStateChanged(currentContext, false, null, lastReceipt)
+                            submitting = false
+                            loadToday()
+                        } else {
+                            // Server returned success but unexpected format — save to outbox for retry
+                            saveToOutboxAndSchedule(account, action, payload, eventId)
+                            onStateChanged(currentContext, false,
+                                "Bukti tersimpan lokal, menunggu konfirmasi server. Lihat Antrean.", null)
+                        }
+                    }
+                    is MobileResult.Failure -> {
+                        val error = directResult.error
+                        if (error.retryable || error.code == "NETWORK_UNAVAILABLE" || error.code == "SESSION_REQUIRED") {
+                            // ── Step 2: Network/transient error — save to outbox for retry ──
+                            saveToOutboxAndSchedule(account, action, payload, eventId)
+                            onStateChanged(currentContext, false,
+                                "Koneksi bermasalah. Bukti tersimpan di perangkat; akan otomatis dikirim. Lihat Antrean.", null)
+                        } else {
+                            // ── Business rejection — show immediately, no queue (like web) ──
+                            onStateChanged(currentContext, false, error.message, null)
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
-                onStateChanged(currentContext, false, failure.message ?: "Presensi belum tersimpan. Coba lagi.", lastReceipt)
+                if (authRepository.cachedBootstrap()?.accountReference == account) {
+                    onStateChanged(currentContext, false, "Presensi belum tersimpan. Coba lagi.", null)
+                }
+            } finally {
+                submitting = false
             }
+        }
+    }
+
+    private suspend fun saveToOutboxAndSchedule(account: String, action: String, payload: org.json.JSONObject, eventId: String) {
+        withContext(Dispatchers.IO) {
+            val outbox = OutboxRepository.from(context)
+            outbox.saveLocally(account, "attendance.$action", payload.toString(), System.currentTimeMillis(), eventId)
+            OutboxWorkScheduler(context).enqueue(account, initialDelaySeconds = 5)
         }
     }
 
