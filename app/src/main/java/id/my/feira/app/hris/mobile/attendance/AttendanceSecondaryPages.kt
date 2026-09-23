@@ -55,19 +55,23 @@ import java.util.UUID
 internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var rows by remember { mutableStateOf(emptyList<Pair<OutboxEventEntity, String>>()) }
-    var isSyncing by remember { mutableStateOf(false) }
+    var rows by remember(accountReference) { mutableStateOf(emptyList<Pair<OutboxEventEntity, String>>()) }
+    var isSyncing by remember(accountReference) { mutableStateOf(false) }
+    var syncFeedback by remember(accountReference) { mutableStateOf<String?>(null) }
+    val pendingCount = rows.count { it.first.state.isPending }
+    val actionCount = rows.count { it.first.state.isTerminal && it.first.state != OutboxState.SYNCED }
+
+    suspend fun readRows(): List<Pair<OutboxEventEntity, String>> = withContext(Dispatchers.IO) {
+        val repository = OutboxRepository.from(context)
+        repository.recent(accountReference).map { row ->
+            row to runCatching { OutboxPayload.message(repository.decoded(row)) }
+                .getOrDefault("Detail antrean tidak dapat dibuka.")
+        }
+    }
 
     LaunchedEffect(accountReference) {
         while (true) {
-            rows = withContext(Dispatchers.IO) {
-                val repository = OutboxRepository.from(context)
-                repository.recent(accountReference).map { row ->
-                    row to runCatching {
-                        repository.decoded(row).optJSONObject("result")?.optString("message").orEmpty()
-                    }.getOrDefault("")
-                }
-            }
+            rows = readRows()
             delay(2500)
         }
     }
@@ -89,32 +93,36 @@ internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit)
         AttendancePanel(warm = true) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("SINKRONISASI OFFLINE", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
+                    Text("STATUS PENGIRIMAN", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (rows.any { it.first.state != OutboxState.SYNCED }) Color(0xFFFEF3C7) else Color(0xFFD1FAE5)
+                        color = if (pendingCount + actionCount > 0) Color(0xFFFEF3C7) else Color(0xFFD1FAE5)
                     ) {
                         Text(
-                            if (rows.any { it.first.state != OutboxState.SYNCED }) "Perlu Sinkron" else "Semua Tersinkron ✓",
+                            when {
+                                pendingCount > 0 -> "Menunggu Server"
+                                actionCount > 0 -> "Perlu Tindakan"
+                                rows.isEmpty() -> "Belum Ada Transaksi"
+                                else -> "Semua Diterima ✓"
+                            },
                             Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                            color = if (rows.any { it.first.state != OutboxState.SYNCED }) Color(0xFF92400E) else Color(0xFF065F46)
+                            color = if (pendingCount + actionCount > 0) Color(0xFF92400E) else Color(0xFF065F46)
                         )
                     }
                 }
                 Text("Antrean Presensi Perangkat", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
                 Text(
-                    "Bukti presensi yang dibuat saat sinyal lemah atau offline disimpan terenkripsi di penyimpanan lokal dan otomatis dikirim saat koneksi tersedia.",
+                    "Bukti tersimpan di perangkat sampai ada hasil dari server. Presensi baru terkonfirmasi setelah berstatus Diterima Server.",
                     fontSize = 12.sp, color = AttendanceColors.Muted, lineHeight = 16.sp
                 )
 
                 // Metrik Row
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val syncedCount = rows.count { it.first.state == OutboxState.SYNCED }
-                    val pendingCount = rows.size - syncedCount
-                    MetricMiniCard("Total Antrean", "${rows.size}", AttendanceColors.Navy, Modifier.weight(1f))
                     MetricMiniCard("Tersinkron", "$syncedCount", Color(0xFF047857), Modifier.weight(1f))
                     MetricMiniCard("Menunggu", "$pendingCount", Color(0xFFB45309), Modifier.weight(1f))
+                    MetricMiniCard("Perlu Tindakan", "$actionCount", Color(0xFFC5221F), Modifier.weight(1f))
                 }
 
                 // Sync Action Button
@@ -122,11 +130,26 @@ internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit)
                     onClick = {
                         scope.launch {
                             isSyncing = true
-                            OutboxWorkScheduler(context).enqueue(accountReference)
-                            delay(1500)
-                            isSyncing = false
+                            syncFeedback = null
+                            try {
+                                val pending = withContext(Dispatchers.IO) {
+                                    OutboxWorkScheduler(context).enqueue(accountReference, initialDelaySeconds = 5)
+                                    MobileRuntime.from(context).attendanceDelivery.drain(accountReference, manual = true)
+                                }
+                                rows = readRows()
+                                syncFeedback = if (pending)
+                                    "Masih ada bukti menunggu. Periksa alasan dan jadwal percobaan pada transaksi."
+                                else "Pemeriksaan selesai. Lihat hasil masing-masing transaksi di bawah."
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                syncFeedback = "Sinkronisasi belum selesai. Bukti tetap tersimpan; coba lagi."
+                            } finally {
+                                isSyncing = false
+                            }
                         }
                     },
+                    enabled = !isSyncing && pendingCount > 0,
                     shape = RoundedCornerShape(12.dp),
                     color = AttendanceColors.Teal,
                     modifier = Modifier.fillMaxWidth().height(44.dp)
@@ -142,9 +165,14 @@ internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit)
                             Color.White
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(if (isSyncing) "Menghubungkan Server…" else "Sinkronkan Sekarang", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(if (isSyncing) "Memeriksa Pengiriman…" else "Sinkronkan Sekarang", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
+                syncFeedback?.let { Text(it, fontSize = 12.sp, color = AttendanceColors.Navy) }
+                if (actionCount > 0) Text(
+                    "Transaksi ditolak, konflik, atau kedaluwarsa perlu ditindaklanjuti sesuai pesan server; sinkronisasi ulang tidak mengubah hasilnya.",
+                    fontSize = 12.sp, color = AttendanceColors.Muted,
+                )
             }
         }
 
@@ -163,7 +191,7 @@ internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit)
                 ) {
                     AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(36.dp), AttendanceColors.Teal.copy(alpha = 0.5f))
                     Text("Belum Ada Antrean", fontWeight = FontWeight.Bold, color = AttendanceColors.Navy, fontSize = 15.sp)
-                    Text("Semua bukti presensi Anda telah berhasil diverifikasi oleh cloud server.", fontSize = 12.sp, color = AttendanceColors.Muted, textAlign = TextAlign.Center)
+                    Text("Belum ada transaksi presensi yang tersimpan di perangkat ini.", fontSize = 12.sp, color = AttendanceColors.Muted, textAlign = TextAlign.Center)
                 }
             }
         } else {
@@ -175,7 +203,8 @@ internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit)
                     OutboxState.REJECTED -> Triple(Color(0xFFFCE8E6), Color(0xFFC5221F), "Ditolak")
                     OutboxState.CONFLICT -> Triple(Color(0xFFF3E8FD), Color(0xFF7627BB), "Konflik")
                     OutboxState.EXPIRED -> Triple(Color(0xFFFEF7E0), Color(0xFFB06000), "Kedaluwarsa")
-                    else -> Triple(Color(0xFFFFF4E5), Color(0xFFB45309), "Menunggu Koneksi")
+                    OutboxState.RETRYING -> Triple(Color(0xFFFFF4E5), Color(0xFFB45309), "Menunggu Percobaan Ulang")
+                    else -> Triple(Color(0xFFFFF4E5), Color(0xFFB45309), "Menunggu Pengiriman")
                 }
 
                 Surface(
@@ -212,6 +241,12 @@ internal fun AntreanPage(accountReference: String, onNavigate: (String) -> Unit)
                             Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF8FAFC), modifier = Modifier.fillMaxWidth()) {
                                 Text(serverMsg, Modifier.padding(8.dp), fontSize = 11.sp, color = AttendanceColors.Navy)
                             }
+                        }
+                        if (entity.state == OutboxState.RETRYING) {
+                            val retryAt = java.time.Instant.ofEpochMilli(entity.nextAttemptAtEpochMs)
+                                .atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd MMM HH:mm:ss"))
+                            Text("Percobaan: ${entity.attemptCount} • Jadwal berikutnya paling cepat $retryAt",
+                                fontSize = 11.sp, color = AttendanceColors.Muted)
                         }
                     }
                 }
@@ -2270,4 +2305,3 @@ private fun SalaryRow(label: String, amount: String, isBold: Boolean, customColo
         Text(amount, fontSize = 12.sp, fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium, color = customColor ?: AttendanceColors.Navy)
     }
 }
-

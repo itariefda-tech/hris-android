@@ -10,7 +10,7 @@ class OutboxWorkTest {
     @Test fun backoffIsBoundedAndGrows() {
         val first = OutboxBackoff.delayMs(0, 7)
         val later = OutboxBackoff.delayMs(5, 7)
-        assertTrue(first in 30_000L..37_500L)
+        assertTrue(first in 22_500L..30_000L)
         assertTrue(later > first)
         assertTrue(OutboxBackoff.delayMs(99, Int.MAX_VALUE) <= 21_600_000L)
     }

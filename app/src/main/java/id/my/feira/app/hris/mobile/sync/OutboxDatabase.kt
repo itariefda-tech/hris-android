@@ -32,8 +32,17 @@ data class OutboxEventEntity(
 
 @Dao
 interface OutboxDao {
-    @Query("SELECT * FROM mobile_outbox_events WHERE accountScope=:accountScope ORDER BY createdAtEpochMs DESC LIMIT 30")
+    @Query("SELECT * FROM mobile_outbox_events WHERE accountScope=:accountScope ORDER BY CASE WHEN state IN ('LOCAL_SAVED','PENDING_SYNC','RETRYING','SYNCING') THEN 0 ELSE 1 END, createdAtEpochMs DESC LIMIT 30")
     fun recent(accountScope: String): List<OutboxEventEntity>
+
+    @Query("SELECT * FROM mobile_outbox_events WHERE accountScope=:account AND clientEventId=:eventId")
+    fun find(account: String, eventId: String): OutboxEventEntity?
+
+    @Query("SELECT * FROM mobile_outbox_events WHERE accountScope=:account AND state IN ('PENDING_SYNC','RETRYING') AND (:manual OR nextAttemptAtEpochMs <= :now) ORDER BY CASE WHEN nextAttemptAtEpochMs <= :now THEN 0 ELSE 1 END, createdAtEpochMs LIMIT 20")
+    fun candidates(account: String, now: Long, manual: Boolean): List<OutboxEventEntity>
+
+    @Query("SELECT * FROM mobile_outbox_events WHERE accountScope=:account AND operationType=:operation AND state IN ('LOCAL_SAVED','PENDING_SYNC','RETRYING','SYNCING')")
+    fun pendingOperation(account: String, operation: String): List<OutboxEventEntity>
 
     @Query("SELECT COUNT(*) FROM mobile_outbox_events WHERE accountScope=:accountScope AND state IN ('LOCAL_SAVED','PENDING_SYNC','RETRYING','SYNCING')")
     fun pendingCount(accountScope: String): Int
@@ -46,20 +55,20 @@ interface OutboxDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     fun insert(event: OutboxEventEntity)
 
-    @Query("SELECT * FROM mobile_outbox_events WHERE accountScope = :accountScope AND state IN ('PENDING_SYNC', 'RETRYING') AND nextAttemptAtEpochMs <= :nowEpochMs ORDER BY createdAtEpochMs LIMIT :limit")
-    fun due(accountScope: String, nowEpochMs: Long, limit: Int): List<OutboxEventEntity>
+    @Query("UPDATE mobile_outbox_events SET state='SYNCING', leaseUntilEpochMs=:lease, updatedAtEpochMs=:now WHERE accountScope=:account AND clientEventId=:eventId AND state=:expectedState AND state IN ('PENDING_SYNC','RETRYING') AND updatedAtEpochMs=:expectedUpdatedAt")
+    fun claim(account: String, eventId: String, expectedState: OutboxState, expectedUpdatedAt: Long, now: Long, lease: Long): Int
 
     @Query("UPDATE mobile_outbox_events SET state = :toState, leaseUntilEpochMs = :leaseUntilEpochMs, updatedAtEpochMs = :nowEpochMs WHERE clientEventId = :clientEventId AND accountScope = :accountScope AND state = :fromState")
     fun compareAndSetState(clientEventId: String, accountScope: String, fromState: OutboxState, toState: OutboxState, leaseUntilEpochMs: Long?, nowEpochMs: Long): Int
 
-    @Query("UPDATE mobile_outbox_events SET state = 'RETRYING', attemptCount = attemptCount + 1, nextAttemptAtEpochMs = :nextAttemptAtEpochMs, leaseUntilEpochMs = NULL, updatedAtEpochMs = :nowEpochMs WHERE clientEventId = :clientEventId AND accountScope = :accountScope AND state = 'SYNCING'")
-    fun scheduleRetry(clientEventId: String, accountScope: String, nextAttemptAtEpochMs: Long, nowEpochMs: Long): Int
+    @Query("UPDATE mobile_outbox_events SET state = 'RETRYING', attemptCount = attemptCount + 1, nextAttemptAtEpochMs = :nextAttemptAtEpochMs, leaseUntilEpochMs = NULL, updatedAtEpochMs = :nowEpochMs WHERE clientEventId = :clientEventId AND accountScope = :accountScope AND state = 'SYNCING' AND leaseUntilEpochMs=:lease")
+    fun scheduleRetry(clientEventId: String, accountScope: String, nextAttemptAtEpochMs: Long, nowEpochMs: Long, lease: Long?): Int
 
     @Query("UPDATE mobile_outbox_events SET state = 'RETRYING', attemptCount = attemptCount + 1, nextAttemptAtEpochMs = :nowEpochMs, leaseUntilEpochMs = NULL, updatedAtEpochMs = :nowEpochMs WHERE accountScope = :accountScope AND state = 'SYNCING' AND leaseUntilEpochMs IS NOT NULL AND leaseUntilEpochMs <= :nowEpochMs")
     fun recoverExpiredLeases(accountScope: String, nowEpochMs: Long): Int
 
-    @Query("UPDATE mobile_outbox_events SET state = :terminalState, leaseUntilEpochMs = NULL, updatedAtEpochMs = :nowEpochMs WHERE clientEventId = :clientEventId AND accountScope = :accountScope AND state = 'SYNCING' AND :terminalState IN ('SYNCED', 'REJECTED', 'CONFLICT', 'EXPIRED')")
-    fun completeTerminal(clientEventId: String, accountScope: String, terminalState: OutboxState, nowEpochMs: Long): Int
+    @Query("UPDATE mobile_outbox_events SET state = :terminalState, leaseUntilEpochMs = NULL, updatedAtEpochMs = :nowEpochMs WHERE clientEventId = :clientEventId AND accountScope = :accountScope AND state = 'SYNCING' AND leaseUntilEpochMs=:lease AND :terminalState IN ('SYNCED', 'REJECTED', 'CONFLICT', 'EXPIRED')")
+    fun completeTerminal(clientEventId: String, accountScope: String, terminalState: OutboxState, nowEpochMs: Long, lease: Long?): Int
 
     @Query("DELETE FROM mobile_outbox_events WHERE accountScope = :accountScope AND state IN ('SYNCED', 'REJECTED', 'CONFLICT', 'EXPIRED') AND updatedAtEpochMs < :olderThanEpochMs")
     fun deleteExpiredTerminal(accountScope: String, olderThanEpochMs: Long): Int

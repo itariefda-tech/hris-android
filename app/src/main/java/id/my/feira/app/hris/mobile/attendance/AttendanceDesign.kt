@@ -51,7 +51,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import id.my.feira.app.hris.mobile.R
+
+internal data class AttendanceSuccessAlertState(
+    val title: String,
+    val timeText: String,
+    val isCheckin: Boolean = true,
+)
 
 internal object AttendanceColors {
     val Navy = Color(0xFF102D51)
@@ -117,6 +124,46 @@ internal fun AttendanceDashboard(
         var activePage by remember { mutableStateOf("Masuk / Pulang") }
         var activeSubTab by remember { mutableStateOf("") }
         var hideHeaderBars by remember { mutableStateOf(true) }
+        var successAlertData by remember { mutableStateOf<AttendanceSuccessAlertState?>(null) }
+        var lastHandledReceiptId by remember { mutableStateOf<String?>(null) }
+
+        LaunchedEffect(receipt) {
+            val currentReceipt = receipt
+            if (currentReceipt != null && currentReceipt.receiptId != lastHandledReceiptId) {
+                lastHandledReceiptId = currentReceipt.receiptId
+                val isCheckin = currentReceipt.action.equals("checkin", ignoreCase = true) ||
+                    currentReceipt.message.contains("masuk", ignoreCase = true)
+                val alertTitle = if (isCheckin) "Cek In Berhasil" else "Cek Out Berhasil"
+
+                val timeDisplay = when {
+                    !currentReceipt.time.isNullOrBlank() && currentReceipt.time.count { it == ':' } >= 2 -> {
+                        "${currentReceipt.time} WIB"
+                    }
+                    !currentReceipt.occurredAt.isBlank() && currentReceipt.occurredAt.contains("T") -> {
+                        try {
+                            val raw = currentReceipt.occurredAt.substringAfter("T").take(8)
+                            "$raw WIB"
+                        } catch (_: Exception) {
+                            "$deviceTime WIB"
+                        }
+                    }
+                    else -> "$deviceTime WIB"
+                }
+
+                successAlertData = AttendanceSuccessAlertState(
+                    title = alertTitle,
+                    timeText = timeDisplay,
+                    isCheckin = isCheckin
+                )
+            }
+        }
+
+        LaunchedEffect(successAlertData) {
+            if (successAlertData != null) {
+                delay(4500L)
+                successAlertData = null
+            }
+        }
 
         LaunchedEffect(activePage) {
             if (activePage != "Masuk / Pulang") {
@@ -297,13 +344,13 @@ internal fun AttendanceDashboard(
                     }
                 }
 
-                // Baris 5 Tombol Shortcut Tab
+                // Baris 5 Tombol Shortcut Tab (Warna-warni icon, kartu bershadow, siluet dekoratif)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", isMock = false) { openSection("Masuk / Pulang") }
-                    Shortcut("Jadwal", AttendanceGlyph.Calendar, activePage == "Jadwal", isMock = false) { openSection("Jadwal") }
-                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", isMock = false) { openSection("Izin") }
-                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", isMock = false) { openSection("Report") }
-                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", isMock = false) { openSection("Data record") }
+                    Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", iconColor = Color(0xFF0D9488), isMock = false) { openSection("Masuk / Pulang") }
+                    Shortcut("Jadwal", AttendanceGlyph.Calendar, activePage == "Jadwal", iconColor = Color(0xFF2563EB), isMock = false) { openSection("Jadwal") }
+                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", iconColor = Color(0xFFD97706), isMock = false) { openSection("Izin") }
+                    Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", iconColor = Color(0xFF7C3AED), isMock = false) { openSection("Report") }
+                    Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", iconColor = Color(0xFFE11D48), isMock = false) { openSection("Data record") }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
                 error?.takeIf(String::isNotBlank)?.let { Notice(it, true) }
@@ -511,6 +558,15 @@ internal fun AttendanceDashboard(
                     }
                 }
             }
+
+            // FLOATING ATTENDANCE SUCCESS ALERT (Animasi Cek In / Cek Out Berhasil)
+            FloatingAttendanceSuccessAlert(
+                state = successAlertData,
+                onDismiss = { successAlertData = null },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 18.dp, start = 14.dp, end = 14.dp)
+            )
         }
         mockTitle?.let { title -> AlertDialog(onDismissRequest = { mockTitle = null },
             title = { Text("$title • Mock") },
@@ -607,15 +663,63 @@ private fun AttendanceHeaderGrid(
                     }
                 }
                 Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) {
-                    Surface(shape = CircleShape, color = Color.White.copy(alpha = .1f)) {
-                        Text(when (today?.dutyStatus) {
-                            DutyStatus.ON_DUTY -> "● ON Duty"
-                            DutyStatus.OFF_DUTY -> "● OFF Duty"
-                            DutyStatus.SHIFT_CLOSED -> "● Selesai"
-                            null -> "Belum tersedia"
-                        }, Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                            color = Color(0xFFFFE3A5), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center)
+                    val duty = today?.dutyStatus
+                    val badgeBg = when (duty) {
+                        DutyStatus.ON_DUTY -> Color(0xFF065F46).copy(alpha = 0.75f)
+                        DutyStatus.OFF_DUTY -> Color(0xFF78350F).copy(alpha = 0.65f)
+                        DutyStatus.SHIFT_CLOSED -> Color(0xFF312E81).copy(alpha = 0.65f)
+                        null -> Color.White.copy(alpha = 0.1f)
+                    }
+                    val badgeBorder = when (duty) {
+                        DutyStatus.ON_DUTY -> Color(0xFF34D399).copy(alpha = 0.8f)
+                        DutyStatus.OFF_DUTY -> Color(0xFFF59E0B).copy(alpha = 0.65f)
+                        DutyStatus.SHIFT_CLOSED -> Color(0xFF818CF8).copy(alpha = 0.65f)
+                        null -> Color.White.copy(alpha = 0.2f)
+                    }
+                    val dotColor = when (duty) {
+                        DutyStatus.ON_DUTY -> Color(0xFF34D399) // Hijau menyala tanda berhasil
+                        DutyStatus.OFF_DUTY -> Color(0xFFFBBF24) // Amber hangat
+                        DutyStatus.SHIFT_CLOSED -> Color(0xFFA5B4FC)
+                        null -> Color(0xFF94A3B8)
+                    }
+                    val labelColor = when (duty) {
+                        DutyStatus.ON_DUTY -> Color(0xFF6EE7B7) // Teks On Duty hijau terang tanda berhasil
+                        DutyStatus.OFF_DUTY -> Color(0xFFFFE3A5) // Teks Off Duty warna amber
+                        DutyStatus.SHIFT_CLOSED -> Color(0xFFC7D2FE)
+                        null -> Color(0xFFCBD5E1)
+                    }
+                    val labelText = when (duty) {
+                        DutyStatus.ON_DUTY -> "ON Duty"
+                        DutyStatus.OFF_DUTY -> "OFF Duty"
+                        DutyStatus.SHIFT_CLOSED -> "Selesai"
+                        null -> "Belum tersedia"
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = badgeBg,
+                        border = BorderStroke(1.dp, badgeBorder),
+                        shadowElevation = if (duty == DutyStatus.ON_DUTY) 3.dp else 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = labelText,
+                                color = labelColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }
@@ -642,15 +746,68 @@ private fun RoundAction(icon: AttendanceGlyph, label: String, onDark: Boolean = 
 }
 
 @Composable
-private fun RowScope.Shortcut(label: String, icon: AttendanceGlyph, selected: Boolean, isMock: Boolean = false, action: () -> Unit) {
-    Surface(onClick = action, modifier = Modifier.weight(1f).height(56.dp).semantics {
-        contentDescription = if (isMock) "$label (Mock)" else label
-    }, shape = RoundedCornerShape(16.dp),
-        color = if (selected) AttendanceColors.Teal else Color.White.copy(alpha = .92f),
-        contentColor = if (selected) Color.White else AttendanceColors.Navy,
-        border = BorderStroke(1.dp, if (selected) Color(0xFFDDC77B) else Color.White)) {
-        Box(contentAlignment = Alignment.Center) {
-            AttendanceIcon(icon, Modifier.size(28.dp), if (selected) Color.White else AttendanceColors.Navy)
+private fun RowScope.Shortcut(
+    label: String,
+    icon: AttendanceGlyph,
+    selected: Boolean,
+    iconColor: Color,
+    isMock: Boolean = false,
+    action: () -> Unit
+) {
+    Surface(
+        onClick = action,
+        modifier = Modifier
+            .weight(1f)
+            .height(58.dp)
+            .semantics {
+                contentDescription = if (isMock) "$label (Mock)" else label
+            },
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White.copy(alpha = 0.95f),
+        border = BorderStroke(
+            width = if (selected) 2.dp else 1.dp,
+            color = if (selected) iconColor else Color(0xFFE2E8F0)
+        ),
+        shadowElevation = if (selected) 6.dp else 3.5.dp
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(16.dp))
+        ) {
+            // Siluet transparan sebagai dekorasi kartu 5 tab (watermark icon di latar belakang)
+            AttendanceIcon(
+                icon = icon,
+                modifier = Modifier
+                    .size(46.dp)
+                    .align(Alignment.BottomEnd)
+                    .offset(x = 10.dp, y = 12.dp)
+                    .graphicsLayer(alpha = if (selected) 0.18f else 0.10f),
+                tint = iconColor
+            )
+
+            // Icon utama yang diwarnai warna-warni
+            AttendanceIcon(
+                icon = icon,
+                modifier = Modifier
+                    .size(26.dp)
+                    .align(Alignment.Center),
+                tint = iconColor
+            )
+
+            // Indikator aktif elegan di bagian bawah kartu saat tab dipilih
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 3.5.dp)
+                        .width(18.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(iconColor)
+                )
+            }
+
             if (isMock) {
                 Text(
                     "**",
@@ -1693,5 +1850,215 @@ internal fun FloatingNavAction(label: String, isLeftNav: Boolean, isSelected: Bo
         }
     }
 }
+
+@Composable
+internal fun FloatingAttendanceSuccessAlert(
+    state: AttendanceSuccessAlertState?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AnimatedVisibility(
+        visible = state != null,
+        enter = slideInVertically(
+            initialOffsetY = { -it },
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        ) + scaleIn(
+            initialScale = 0.88f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        ) + fadeIn(animationSpec = tween(250)),
+        exit = slideOutVertically(
+            targetOffsetY = { -it },
+            animationSpec = tween(250, easing = FastOutSlowInEasing)
+        ) + scaleOut(targetScale = 0.92f) + fadeOut(animationSpec = tween(200)),
+        modifier = modifier.zIndex(100f)
+    ) {
+        if (state != null) {
+            val infiniteTransition = rememberInfiniteTransition(label = "pulseRing")
+            val pulseScale by infiniteTransition.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.38f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1300, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "pulseScale"
+            )
+            val pulseAlpha by infiniteTransition.animateFloat(
+                initialValue = 0.5f,
+                targetValue = 0f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(1300, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "pulseAlpha"
+            )
+
+            val primaryGreen = Color(0xFF10B981)
+            val darkGreen = Color(0xFF047857)
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onDismiss() },
+                shape = RoundedCornerShape(22.dp),
+                color = Color.White,
+                border = BorderStroke(
+                    1.5.dp,
+                    Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF34D399),
+                            Color(0xFF10B981),
+                            Color(0xFF059669)
+                        )
+                    )
+                ),
+                shadowElevation = 12.dp
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFF0FDF4),
+                                    Color(0xFFFFFFFF),
+                                    Color(0xFFECFDF5)
+                                )
+                            )
+                        )
+                ) {
+                    // Siluet transparan di background alert
+                    AttendanceIcon(
+                        icon = if (state.isCheckin) AttendanceGlyph.Enter else AttendanceGlyph.Exit,
+                        modifier = Modifier
+                            .size(76.dp)
+                            .align(Alignment.CenterEnd)
+                            .offset(x = 14.dp, y = 10.dp)
+                            .graphicsLayer(alpha = 0.08f),
+                        tint = primaryGreen
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        // Badge Ikon Sukses dengan animasi pulse ripple ring
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.size(46.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .graphicsLayer(
+                                        scaleX = pulseScale,
+                                        scaleY = pulseScale,
+                                        alpha = pulseAlpha
+                                    )
+                                    .clip(CircleShape)
+                                    .background(primaryGreen)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF34D399), darkGreen)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AttendanceIcon(
+                                    icon = if (state.isCheckin) AttendanceGlyph.Enter else AttendanceGlyph.Exit,
+                                    modifier = Modifier.size(22.dp),
+                                    tint = Color.White
+                                )
+                            }
+                        }
+
+                        // Text Column:
+                        // Baris 1: "Cek In Berhasil" / "Cek Out Berhasil"
+                        // Baris 2: "{tunjukkan waktu dari jam sampai detik}"
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = state.title,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF064E3B),
+                                    letterSpacing = 0.2.sp
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFFD1FAE5))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = "Sukses ✓",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = darkGreen
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                AttendanceIcon(
+                                    icon = AttendanceGlyph.Clock,
+                                    modifier = Modifier.size(13.dp),
+                                    tint = Color(0xFF059669)
+                                )
+                                Text(
+                                    text = state.timeText,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF047857)
+                                )
+                            }
+                        }
+
+                        // Close Button (tap to dismiss)
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFFE2E8F0).copy(alpha = 0.7f),
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clickable { onDismiss() }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "✕",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF475569)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 

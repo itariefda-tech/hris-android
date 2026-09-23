@@ -10,6 +10,10 @@ enum class OutboxState {
     REJECTED,
     CONFLICT,
     EXPIRED,
+    ;
+
+    val isTerminal: Boolean get() = this in setOf(SYNCED, REJECTED, CONFLICT, EXPIRED)
+    val isPending: Boolean get() = !isTerminal
 }
 
 object OutboxTransitions {

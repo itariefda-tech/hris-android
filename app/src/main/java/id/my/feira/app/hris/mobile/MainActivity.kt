@@ -85,13 +85,16 @@ class MainActivity : ComponentActivity() {
                     val snapshot = (current as AuthState.Ready).bootstrap
                     androidx.compose.runtime.LaunchedEffect(snapshot.accountReference, snapshot.capabilities["attendance"]?.enabled) {
                         if (snapshot.capabilities["attendance"]?.enabled != true) return@LaunchedEffect
-                        var lastSynced = ""
+                        var lastCompleted = ""
                         while (true) {
                             val next = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 id.my.feira.app.hris.mobile.sync.OutboxRepository.from(applicationContext).recent(snapshot.accountReference)
-                                    .filter { it.state == id.my.feira.app.hris.mobile.sync.OutboxState.SYNCED }.joinToString { it.clientEventId }
+                                    .filter { it.state.isTerminal }.joinToString { "${it.clientEventId}:${it.state}" }
                             }
-                            if (next != lastSynced) { lastSynced = next; attendancePresenter.loadToday() }
+                            if (next != lastCompleted && !attendancePresenter.submissionInProgress) {
+                                lastCompleted = next
+                                attendancePresenter.loadToday()
+                            }
                             kotlinx.coroutines.delay(3000)
                         }
                     }
@@ -150,4 +153,3 @@ private fun HrisMobileTheme(content: @androidx.compose.runtime.Composable () -> 
         )
     }
 }
-

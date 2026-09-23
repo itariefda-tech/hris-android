@@ -47,6 +47,28 @@ the unchecked business workflows below.
 - [ ] Schedule, sanitized notifications, and published payslip are scoped to the signed-in user.
 - [ ] Logout clears account-scoped cache and makes a revoked session fail closed.
 
+## Attendance delivery regression gate (2026-09-23)
+
+All items below remain pending device/server evidence. Use an approved disposable
+tenant/database for load and failure-injection tests, never operational employee data.
+
+- [ ] Repeat the affected 10-user UAT using the exact patched APK and backend versions;
+  online submission returns a matching server receipt without requiring web check-in.
+- [ ] Interrupt a response after server commit, then manually sync; the original event
+  ID/payload is replayed and exactly one canonical Attendance fact exists.
+- [ ] Run foreground submit, manual sync, and worker recovery together; no duplicate
+  Attendance fact, lost intent, or stale lease completion occurs.
+- [ ] Restart/kill the app and switch networks with pending evidence; preserve data and
+  show the server's accepted/expired result rather than a false success.
+- [ ] A pending event from an earlier day does not block today's new event. Terminal
+  errors are excluded from the waiting count, including transactions beyond recent history.
+- [ ] Expired capture, expired session, server busy, rate limiting, and web-created
+  check-in produce actionable messages and retain correlation references where supplied.
+- [ ] Exercise Mobile API bursts at 10, 50, 100, and 500 synthetic users against the
+  representative test environment. Record throughput, p50/p95/p99 receipt latency,
+  status/error codes, oldest pending age, and final reconciliation. Require zero lost
+  or duplicate facts, and evaluate latency against an explicitly agreed service target.
+
 ## Supervisor acceptance
 
 - [ ] Inbox contains only the exact assigned current approval step.
@@ -70,4 +92,3 @@ the unchecked business workflows below.
 `NO-GO FOR CLOSED DISTRIBUTION`. Local debug installation evidence exists, but the signed
 A12 entry gate, approved pilot scope, required device matrix, workflow reconciliation,
 monitoring, rollback drill, and named sign-offs are not complete.
-

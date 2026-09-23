@@ -680,7 +680,9 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
             "HRIS URL harus diawali http:// atau https://."
         }
-        val boundary = "====HrisBoundary${UUID.randomUUID()}===="
+        // Keep the boundary within the HTTP token character set. An unquoted
+        // boundary containing '=' is rejected by Werkzeug, leaving form/files empty.
+        val boundary = "HrisBoundary${UUID.randomUUID().toString().replace("-", "")}"
         val connection = (URL("$baseUrl/api/v1/mobile$path").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
@@ -843,4 +845,3 @@ internal inline fun <T, R> MobileResult<T>.flatMap(transform: (T) -> MobileResul
     is MobileResult.Success -> transform(value)
     is MobileResult.Failure -> this
 }
-

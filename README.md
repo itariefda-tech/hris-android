@@ -197,6 +197,36 @@ Offline acceptance is server-controlled: default age setting zero permits only a
 Server receipt time remains authoritative; this is not multi-day offline timekeeping.
 QR must pass server signature/expiry/Site/action validation when delivered.
 
+Attendance delivery follow-up (2026-09-23): submit now persists an encrypted intent,
+schedules recovery, and attempts that exact transaction immediately on an IO thread.
+Manual sync and WorkManager use the same account-bound delivery adapter. Atomic claims
+prevent concurrent delivery, and completion is fenced by the claim's lease. Pending
+transactions are reused for the same action/business date; older days do not block a
+new day's submission. Manual sync bypasses local network backoff (including legacy
+rows without diagnostics), but respects recorded server busy/rate-limit backoff.
+Automatic retry jitter stays below the corresponding WorkManager retry interval to
+avoid missing the first retry tick. A retrying row does not stop other due rows.
+
+Retry diagnostics and correlation references are encrypted with the original request;
+the adapter sends only the unchanged request, including its original timestamp and
+event ID. Existing unwrapped outbox rows remain readable. Terminal rows retain only
+the server result. Antrean distinguishes pending from terminal outcomes and waits for
+actual manual delivery completion. Only a matching accepted receipt can mark a row
+synced; a check-in made through the web does not establish success for a different
+Android event. Device/UAT verification and a 500-user Mobile API load test are still
+required; local regression tests do not establish production capacity.
+
+The SQL lease/account regression can also be run without Android:
+
+```text
+python3 -m unittest discover -s scripts -p test_outbox_sql.py
+```
+
+This uses disposable in-memory SQLite and the actual DAO statements. It does not
+replace Room/Keystore, process-death, or physical-device acceptance. Rollback to an
+older APK must account for the new encrypted retry metadata envelope; do not downgrade
+with pending rows without a tested compatible reader and a data-preserving procedure.
+
 The earlier checkpoint compiled; later changes were published without new tests/build
 at the user's request. Device acceptance for the changed delivery, QR and ESS flows
 remains pending. Source promotion does not deploy or enable the backend.
