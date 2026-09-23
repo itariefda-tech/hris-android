@@ -281,6 +281,7 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
 
     // --- Schedule State ---
     var scheduleItems by remember { mutableStateOf<List<AttendanceScheduleItem>?>(null) }
+    var scheduleCurrentPage by remember { mutableIntStateOf(0) }
     var isLoadingSchedule by remember { mutableStateOf(true) }
     var scheduleError by remember { mutableStateOf<String?>(null) }
     var isRefreshingSchedule by remember { mutableStateOf(false) }
@@ -292,8 +293,9 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
             isLoadingSchedule = scheduleItems == null
             isRefreshingSchedule = scheduleItems != null
             scheduleError = null
-            val fromDate = currentDate.minusDays(3).toString()
-            val toDate = currentDate.plusDays(6).toString()
+            scheduleCurrentPage = 0
+            val fromDate = currentDate.withDayOfMonth(1).toString()
+            val toDate = currentDate.withDayOfMonth(currentDate.lengthOfMonth()).toString()
             val result = withContext(Dispatchers.IO) {
                 runtime.auth.authorized(accountReference) {
                     runtime.api.getSchedule(it.accessToken, it.deviceSessionId, fromDate, toDate)
@@ -544,7 +546,11 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                                     }
                                 }
                             } else {
-                                list.forEach { item ->
+                                val pageSize = 10
+                                val totalPages = (list.size + pageSize - 1) / pageSize
+                                val visibleList = list.drop(scheduleCurrentPage * pageSize).take(pageSize)
+
+                                visibleList.forEach { item ->
                                     val itemDate = runCatching { LocalDate.parse(item.date) }.getOrNull()
                                     val isToday = item.date == todayKey
                                     val isPast = itemDate?.isBefore(currentDate) ?: false
@@ -617,21 +623,18 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                                                     color = badgeBg
                                                 ) {
                                                     Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                                        Text(dayName.take(3).uppercase(), fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                                        Text("${itemDate?.dayOfMonth ?: item.date.takeLast(2)}", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                                                        Text(dayName.take(3).uppercase(), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                        Text("${itemDate?.dayOfMonth ?: item.date.takeLast(2)}", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
                                                     }
                                                 }
                                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Text(
                                                         shiftTitle,
                                                         fontWeight = FontWeight.Bold,
-                                                        fontSize = 13.sp,
+                                                        fontSize = 15.sp,
                                                         color = if (isPast && !isToday) AttendanceColors.Muted else AttendanceColors.Navy
                                                     )
-                                                    Text(timeStr, fontSize = 11.sp, color = AttendanceColors.Muted)
-                                                    if (!item.siteName.isNullOrBlank()) {
-                                                        Text(item.siteName, fontSize = 10.sp, color = AttendanceColors.Teal)
-                                                    }
+                                                    Text(timeStr, fontSize = 13.sp, color = AttendanceColors.Muted)
                                                 }
                                             }
                                             Surface(
@@ -641,10 +644,32 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                                                 Text(
                                                     pillText,
                                                     Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp, fontWeight = FontWeight.Bold,
                                                     color = pillFg
                                                 )
                                             }
+                                        }
+                                    }
+                                }
+                                
+                                if (totalPages > 1) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = { if (scheduleCurrentPage > 0) scheduleCurrentPage-- },
+                                            enabled = scheduleCurrentPage > 0
+                                        ) {
+                                            Text("Sebelumnya")
+                                        }
+                                        Text("Halaman ${scheduleCurrentPage + 1} dari $totalPages", fontSize = 12.sp, color = AttendanceColors.Navy)
+                                        TextButton(
+                                            onClick = { if (scheduleCurrentPage < totalPages - 1) scheduleCurrentPage++ },
+                                            enabled = scheduleCurrentPage < totalPages - 1
+                                        ) {
+                                            Text("Berikutnya")
                                         }
                                     }
                                 }

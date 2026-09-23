@@ -292,10 +292,17 @@ internal fun AttendanceDashboard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (mock) Color(0xFFFEF2F2) else AttendanceColors.Navy.copy(alpha = 0.08f),
-                            border = BorderStroke(0.5.dp, if (mock) Color(0xFFFCA5A5) else AttendanceColors.Navy.copy(alpha = 0.15f))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (mock) androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFFEF2F2), Color(0xFFFEF2F2)))
+                                    else androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFE7A0)))
+                                )
+                                .border(
+                                    BorderStroke(0.5.dp, if (mock) Color(0xFFFCA5A5) else Color(0xFFFFD452)),
+                                    RoundedCornerShape(12.dp)
+                                )
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -379,6 +386,18 @@ internal fun AttendanceDashboard(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    // Shimmer animation for Ambil Selfie label
+                                    val selfieShimmerTransition = rememberInfiniteTransition(label = "selfieShimmer")
+                                    val selfieShimmerOffset by selfieShimmerTransition.animateFloat(
+                                        initialValue = -200f,
+                                        targetValue = 800f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(durationMillis = 3000, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Restart
+                                        ),
+                                        label = "selfieShimmerOffset"
+                                    )
+
                                     // Button Ambil Selfie
                                     Surface(
                                         modifier = Modifier
@@ -396,12 +415,43 @@ internal fun AttendanceDashboard(
                                         ) {
                                             AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(18.dp), if (hasSelfie) Color(0xFF137333) else AttendanceColors.Teal)
                                             Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                if (hasSelfie) "Selfie Siap ✓" else "Ambil Selfie",
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                color = if (hasSelfie) Color(0xFF137333) else AttendanceColors.Teal
-                                            )
+                                            if (!hasSelfie) {
+                                                Box {
+                                                    // Base Teal text
+                                                    Text(
+                                                        "Ambil Selfie",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        color = AttendanceColors.Teal
+                                                    )
+                                                    // Orange shimmer overlay
+                                                    Text(
+                                                        "Ambil Selfie",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.sp,
+                                                        style = androidx.compose.ui.text.TextStyle(
+                                                            brush = Brush.linearGradient(
+                                                                colors = listOf(
+                                                                    Color.Transparent,
+                                                                    Color(0xFFFF9800).copy(alpha = 0.7f),
+                                                                    Color(0xFFFFB74D).copy(alpha = 0.9f),
+                                                                    Color(0xFFFF9800).copy(alpha = 0.7f),
+                                                                    Color.Transparent
+                                                                ),
+                                                                start = androidx.compose.ui.geometry.Offset(selfieShimmerOffset, 0f),
+                                                                end = androidx.compose.ui.geometry.Offset(selfieShimmerOffset + 200f, 0f)
+                                                            )
+                                                        )
+                                                    )
+                                                }
+                                            } else {
+                                                Text(
+                                                    "Selfie Siap ✓",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    color = Color(0xFF137333)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -1094,7 +1144,6 @@ private fun ModernSelfieModal(
     onTakeSelfie: () -> Unit
 ) {
     var isRecorded by remember { mutableStateOf(false) }
-    var recordMessage by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1173,7 +1222,11 @@ private fun ModernSelfieModal(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(230.dp),
+                        .height(230.dp)
+                        .then(
+                            if (selfieBitmap == null) Modifier.clickable(enabled = !loading) { onTakeSelfie() }
+                            else Modifier
+                        ),
                     shape = RoundedCornerShape(20.dp),
                     color = Color(0xFF0F172A),
                     border = BorderStroke(
@@ -1269,7 +1322,7 @@ private fun ModernSelfieModal(
                                 )
                             }
                         } else {
-                            // Empty State Camera Viewfinder Placeholder
+                            // Empty State: Camera Viewfinder — tap to open camera
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -1281,21 +1334,46 @@ private fun ModernSelfieModal(
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.padding(16.dp)
                                 ) {
+                                    // Camera viewfinder bracket corners
                                     Box(
-                                        modifier = Modifier
-                                            .size(56.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xFFE2E8F0)),
+                                        modifier = Modifier.size(100.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        AttendanceIcon(
-                                            AttendanceGlyph.Camera,
-                                            Modifier.size(28.dp),
-                                            AttendanceColors.Navy
-                                        )
+                                        // Corner brackets
+                                        Canvas(Modifier.fillMaxSize()) {
+                                            val strokeW = 3.dp.toPx()
+                                            val cornerLen = 18.dp.toPx()
+                                            val bracketColor = androidx.compose.ui.graphics.Color(0xFF94A3B8)
+                                            // Top-left
+                                            drawLine(bracketColor, Offset(0f, 0f), Offset(cornerLen, 0f), strokeW)
+                                            drawLine(bracketColor, Offset(0f, 0f), Offset(0f, cornerLen), strokeW)
+                                            // Top-right
+                                            drawLine(bracketColor, Offset(size.width, 0f), Offset(size.width - cornerLen, 0f), strokeW)
+                                            drawLine(bracketColor, Offset(size.width, 0f), Offset(size.width, cornerLen), strokeW)
+                                            // Bottom-left
+                                            drawLine(bracketColor, Offset(0f, size.height), Offset(cornerLen, size.height), strokeW)
+                                            drawLine(bracketColor, Offset(0f, size.height), Offset(0f, size.height - cornerLen), strokeW)
+                                            // Bottom-right
+                                            drawLine(bracketColor, Offset(size.width, size.height), Offset(size.width - cornerLen, size.height), strokeW)
+                                            drawLine(bracketColor, Offset(size.width, size.height), Offset(size.width, size.height - cornerLen), strokeW)
+                                        }
+                                        // Camera icon in center
+                                        Box(
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFE2E8F0)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AttendanceIcon(
+                                                AttendanceGlyph.Camera,
+                                                Modifier.size(28.dp),
+                                                AttendanceColors.Navy
+                                            )
+                                        }
                                     }
                                     Text(
-                                        "Belum Ada Foto Selfie",
+                                        "Ketuk untuk Buka Kamera",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
                                         color = Color(0xFF1E293B)
@@ -1313,19 +1391,14 @@ private fun ModernSelfieModal(
                     }
                 }
 
-                // Modern Cloud Database Record Card (Mock Feature - Toggle Radio / Tag)
+                // Arsipkan Selfie Toggle Card
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = if (isRecorded) Color(0xFFF0FDF4) else Color.White,
                     border = BorderStroke(1.dp, if (isRecorded) Color(0xFF86EFAC) else Color(0xFFE2E8F0)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable {
-                            val next = !isRecorded
-                            isRecorded = next
-                            recordMessage = if (next) "Opsi aktif: Foto selfie ditag untuk tersimpan di arsip database."
-                            else "Opsi nonaktif: Foto selfie tidak disimpan ke arsip."
-                        }
+                        .clickable { isRecorded = !isRecorded }
                 ) {
                     Row(
                         modifier = Modifier
@@ -1347,95 +1420,111 @@ private fun ModernSelfieModal(
                                 if (isRecorded) Color(0xFF16A34A) else Color(0xFF64748B)
                             )
                         }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    "Database Arsip Selfie",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = Color(0xFF0F172A)
-                                )
-                                Text(
-                                    "**",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 13.sp,
-                                    color = Color(0xFFEF4444)
-                                )
-                            }
-                            Text(
-                                if (isRecorded) "✓ Foto tersimpan di arsip database kepegawaian."
-                                else "Tidak disimpan ke arsip (hanya untuk presensi).",
-                                fontSize = 11.sp,
-                                color = if (isRecorded) Color(0xFF16A34A) else Color(0xFF64748B),
-                                lineHeight = 14.sp
-                            )
-                        }
-                        // Toggle Radio / Tag Component
+                        Text(
+                            "Arsipkan Selfie",
+                            modifier = Modifier.weight(1f),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = Color(0xFF0F172A)
+                        )
+                        // Toggle Badge
                         Surface(
                             shape = RoundedCornerShape(20.dp),
-                            color = if (isRecorded) Color(0xFFDCFCE7) else Color(0xFFF8FAFC),
+                            color = if (isRecorded) Color(0xFF16A34A) else Color(0xFFF1F5F9),
                             border = BorderStroke(1.5.dp, if (isRecorded) Color(0xFF16A34A) else Color(0xFFCBD5E1)),
                             modifier = Modifier.padding(start = 2.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (isRecorded) Color(0xFF16A34A) else Color.Transparent,
-                                    border = BorderStroke(1.8.dp, if (isRecorded) Color(0xFF16A34A) else Color(0xFF94A3B8)),
-                                    modifier = Modifier.size(15.dp)
-                                ) {
-                                    if (isRecorded) {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = Color.White,
-                                                modifier = Modifier.size(5.dp)
-                                            ) {}
-                                        }
-                                    }
+                                if (isRecorded) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                    )
                                 }
                                 Text(
-                                    if (isRecorded) "Tersimpan" else "Tidak",
+                                    "Save",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isRecorded) Color(0xFF16A34A) else Color(0xFF64748B)
+                                    color = if (isRecorded) Color.White else Color(0xFF64748B)
                                 )
                             }
                         }
                     }
                 }
 
-                // Feedback Banner if Record Toggled
-                recordMessage?.let { msg ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isRecorded) Color(0xFFF0FDF4) else Color(0xFFF1F5F9),
-                        border = BorderStroke(1.dp, if (isRecorded) Color(0xFF86EFAC) else Color(0xFFE2E8F0)),
-                        modifier = Modifier.fillMaxWidth()
+                // Action Buttons: context-dependent
+                if (selfieBitmap != null) {
+                    // Photo captured: show "Ambil Ulang" and "OK" buttons
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text(
-                            msg,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isRecorded) Color(0xFF15803D) else Color(0xFF475569),
-                            textAlign = TextAlign.Center
-                        )
+                        Button(
+                            onClick = onTakeSelfie,
+                            enabled = !loading,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFE2E8F0),
+                                contentColor = Color(0xFF1E293B)
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(0.75f)
+                                .height(46.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(16.dp), Color(0xFF475569))
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    "Ambil Ulang",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.5.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = onDismiss,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .height(46.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    "✓",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "OK",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
-                }
-
-                // Action Buttons (Buka Kamera & Tutup - dipaksa 1 row)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                } else {
+                    // No photo yet: show "Ambil Foto" capture button
                     Button(
                         onClick = onTakeSelfie,
                         enabled = !loading,
@@ -1443,7 +1532,7 @@ private fun ModernSelfieModal(
                         colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .weight(1.25f)
+                            .fillMaxWidth()
                             .height(46.dp)
                     ) {
                         Row(
@@ -1453,33 +1542,13 @@ private fun ModernSelfieModal(
                             AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(18.dp), Color.White)
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                if (hasSelfie) "Ambil Ulang" else "Buka Kamera",
+                                "Ambil Foto",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp,
+                                fontSize = 13.sp,
                                 maxLines = 1,
                                 softWrap = false
                             )
                         }
-                    }
-                    Button(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFE2E8F0),
-                            contentColor = Color(0xFF1E293B)
-                        ),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(0.75f)
-                            .height(46.dp)
-                    ) {
-                        Text(
-                            "Tutup",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            softWrap = false
-                        )
                     }
                 }
             }

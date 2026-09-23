@@ -165,12 +165,21 @@ fun AttendanceScreen(
         qrError = null
     }
 
-    val picture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+    val picture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val bitmap = result.data?.extras?.get("data") as? Bitmap
         if (bitmap != null) { capturedBitmap = bitmap; cameraError = null }
         else cameraError = "Kamera tidak menghasilkan foto. Coba lagi."
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) { cameraError = null; picture.launch(null) }
+        if (granted) {
+            cameraError = null
+            val intent = android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+                putExtra("android.intent.extras.CAMERA_FACING", android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)
+                putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
+                putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+            }
+            picture.launch(intent)
+        }
         else cameraError = "Izin kamera diperlukan untuk mengambil foto selfie."
     }
     val scanner = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -182,9 +191,14 @@ fun AttendanceScreen(
     }
     fun takeSelfie() {
         if (loading || isSubmitting) return
+        val frontCamIntent = android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra("android.intent.extras.CAMERA_FACING", android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)
+            putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
+            putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             cameraError = null
-            picture.launch(null)
+            picture.launch(frontCamIntent)
         } else cameraPermission.launch(Manifest.permission.CAMERA)
     }
     fun scanQr() {
