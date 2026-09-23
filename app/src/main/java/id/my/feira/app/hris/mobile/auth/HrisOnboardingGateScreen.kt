@@ -46,8 +46,8 @@ import java.io.ByteArrayOutputStream
 @Composable
 fun HrisOnboardingGateScreen(
     pending: OnboardingPendingData,
-    onSubmitPhoto: (ByteArray, (Boolean, String?) -> Unit) -> Unit,
-    onSubmitPassword: (String, String, (Boolean, String?) -> Unit) -> Unit,
+    onSubmitPhoto: (String, ByteArray, (Boolean, String?) -> Unit) -> Unit,
+    onSubmitPassword: (String, String, String, (Boolean, String?) -> Unit) -> Unit,
     onLogout: () -> Unit,
     dark: Boolean = false,
 ) {
@@ -57,7 +57,7 @@ fun HrisOnboardingGateScreen(
     var photoBytes by remember { mutableStateOf<ByteArray?>(null) }
     var photoComplete by remember(pending.photoComplete) { mutableStateOf(pending.photoComplete) }
 
-    var currentPassword by remember { mutableStateOf(pending.currentPassword) }
+    var currentPassword by remember(pending.email, pending.currentPassword) { mutableStateOf(pending.currentPassword) }
     var newPassword by remember { mutableStateOf("") }
     var newPassword2 by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -127,10 +127,14 @@ fun HrisOnboardingGateScreen(
 
     fun submitPhoto() {
         val bytes = photoBytes ?: return
+        if (currentPassword.isBlank()) {
+            errorMessage = "Kata sandi sementara wajib diisi."
+            return
+        }
         photoUploading = true
         errorMessage = null
         successMessage = null
-        onSubmitPhoto(bytes) { success, err ->
+        onSubmitPhoto(currentPassword, bytes) { success, err ->
             photoUploading = false
             if (success) {
                 photoComplete = true
@@ -143,6 +147,10 @@ fun HrisOnboardingGateScreen(
 
     fun submitPassword() {
         focusManager.clearFocus()
+        if (currentPassword.isBlank()) {
+            errorMessage = "Kata sandi sementara wajib diisi."
+            return
+        }
         if (newPassword.length < 8) {
             errorMessage = "Kata sandi baru minimal 8 karakter."
             return
@@ -165,13 +173,13 @@ fun HrisOnboardingGateScreen(
             photoUploading = true
             errorMessage = null
             successMessage = "Mengunggah foto selfie referensi…"
-            onSubmitPhoto(bytes) { success, err ->
+            onSubmitPhoto(currentPassword, bytes) { success, err ->
                 photoUploading = false
                 if (success) {
                     photoComplete = true
                     successMessage = "Foto tersimpan. Mengaktifkan akun…"
                     passwordSubmitting = true
-                    onSubmitPassword(newPassword, newPassword2) { passSuccess, passErr ->
+                    onSubmitPassword(currentPassword, newPassword, newPassword2) { passSuccess, passErr ->
                         passwordSubmitting = false
                         if (!passSuccess) {
                             errorMessage = passErr ?: "Gagal memperbarui kata sandi."
@@ -188,7 +196,7 @@ fun HrisOnboardingGateScreen(
 
         passwordSubmitting = true
         errorMessage = null
-        onSubmitPassword(newPassword, newPassword2) { success, err ->
+        onSubmitPassword(currentPassword, newPassword, newPassword2) { success, err ->
             passwordSubmitting = false
             if (!success) {
                 errorMessage = err ?: "Gagal memperbarui kata sandi."
