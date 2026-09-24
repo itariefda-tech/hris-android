@@ -170,3 +170,40 @@ data class PersonalArchivePayload(
     val archiveTotal: Int,
     val items: List<PersonalArchiveItem>
 )
+
+/* ---------- Payslip / Slip Gaji ----------------------------------------- */
+
+data class PayslipAmounts(
+    val baseSalary: Double,
+    val grossSalary: Double,
+    val allowances: Double,
+    val deductions: Double,
+    val netSalary: Double
+)
+
+data class PayslipAttendance(
+    val workingDays: Int,
+    val attendanceDays: Int,
+    val leaveDays: Int,
+    val lateDays: Int,
+    val absentDays: Int
+)
+
+data class PayslipItem(
+    val reference: String,
+    val period: String,
+    val status: String,
+    val publishedAt: String?,
+    val payDate: String?,
+    val currency: String,
+    val amounts: PayslipAmounts,
+    val attendance: PayslipAttendance,
+    val allowanceComponents: Map<String, Double>,
+    val deductionComponents: Map<String, Double>
+)
+
+data class PayslipListPayload(
+    val items: List<PayslipItem>,
+    val nextCursor: String?,
+    val privacy: String?
+)

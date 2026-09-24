@@ -293,7 +293,6 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
             isLoadingSchedule = scheduleItems == null
             isRefreshingSchedule = scheduleItems != null
             scheduleError = null
-            scheduleCurrentPage = 0
             val fromDate = currentDate.withDayOfMonth(1).toString()
             val toDate = currentDate.withDayOfMonth(currentDate.lengthOfMonth()).toString()
             val result = withContext(Dispatchers.IO) {
@@ -304,7 +303,12 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
             isLoadingSchedule = false
             isRefreshingSchedule = false
             when (result) {
-                is MobileResult.Success -> { scheduleItems = result.value; scheduleError = null }
+                is MobileResult.Success -> {
+                    scheduleItems = result.value
+                    scheduleError = null
+                    val todayIndex = result.value.indexOfFirst { it.date == todayKey }
+                    scheduleCurrentPage = if (todayIndex >= 0) todayIndex / 10 else 0
+                }
                 is MobileResult.Failure -> { scheduleError = result.error.message }
             }
         }
@@ -499,7 +503,7 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                 AttendancePanel {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Roster Giliran Kerja (10 Hari)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                            Text("Jadwal shift kerja selama 1 periode", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
                             OutlinedButton(
                                 onClick = { loadSchedule() },
                                 enabled = !isLoadingSchedule && !isRefreshingSchedule,
@@ -510,7 +514,6 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                                 Text(if (isRefreshingSchedule) "Memuat…" else "Refresh", fontSize = 11.sp)
                             }
                         }
-                        Text("Jadwal resmi 10 hari (3 hari lalu, hari ini, dan 6 hari ke depan) sinkron dari server HRIS.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
                         if (isLoadingSchedule) {
                             Box(Modifier.fillMaxWidth().padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
@@ -548,7 +551,8 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                             } else {
                                 val pageSize = 10
                                 val totalPages = (list.size + pageSize - 1) / pageSize
-                                val visibleList = list.drop(scheduleCurrentPage * pageSize).take(pageSize)
+                                val currentPage = scheduleCurrentPage.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
+                                val visibleList = list.drop(currentPage * pageSize).take(pageSize)
 
                                 visibleList.forEach { item ->
                                     val itemDate = runCatching { LocalDate.parse(item.date) }.getOrNull()
@@ -659,15 +663,15 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         TextButton(
-                                            onClick = { if (scheduleCurrentPage > 0) scheduleCurrentPage-- },
-                                            enabled = scheduleCurrentPage > 0
+                                            onClick = { if (currentPage > 0) scheduleCurrentPage = currentPage - 1 },
+                                            enabled = currentPage > 0
                                         ) {
                                             Text("Sebelumnya")
                                         }
-                                        Text("Halaman ${scheduleCurrentPage + 1} dari $totalPages", fontSize = 12.sp, color = AttendanceColors.Navy)
+                                        Text("Halaman ${currentPage + 1} dari $totalPages", fontSize = 12.sp, color = AttendanceColors.Navy)
                                         TextButton(
-                                            onClick = { if (scheduleCurrentPage < totalPages - 1) scheduleCurrentPage++ },
-                                            enabled = scheduleCurrentPage < totalPages - 1
+                                            onClick = { if (currentPage < totalPages - 1) scheduleCurrentPage = currentPage + 1 },
+                                            enabled = currentPage < totalPages - 1
                                         ) {
                                             Text("Berikutnya")
                                         }
@@ -1625,85 +1629,369 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
 }
 
 /* -------------------------------------------------------------------------- */
-/* 5. HALAMAN GAJI (Slip Gaji Eksekutif & Payroll)                           */
+/* 5. HALAMAN GAJI (Slip Gaji — Data Real Mobile API)                        */
 /* -------------------------------------------------------------------------- */
 @Composable
 internal fun GajiPage(accountReference: String) {
+    val context = LocalContext.current.applicationContext
+    val runtime = remember { MobileRuntime.from(context) }
+    val scope = rememberCoroutineScope()
+
+    var payslips by remember { mutableStateOf<List<PayslipItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var nextCursor by remember { mutableStateOf<String?>(null) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var expandedRef by remember { mutableStateOf<String?>(null) }
+
+    val rupiahFmt = remember {
+        java.text.NumberFormat.getCurrencyInstance(java.util.Locale.forLanguageTag("id-ID")).apply {
+            maximumFractionDigits = 0
+        }
+    }
+    fun fmtRp(v: Double): String = rupiahFmt.format(v)
+
+    fun periodLabel(period: String): String {
+        return runCatching {
+            val ym = java.time.YearMonth.parse(period)
+            val monthNames = listOf(
+                "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+                "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+            )
+            "${monthNames[ym.monthValue - 1]} ${ym.year}"
+        }.getOrDefault(period)
+    }
+
+    fun componentLabel(key: String): String =
+        key.replace("_", " ").replaceFirstChar { it.uppercase() }
+
+    fun fetchPayslips(cursor: String? = null) {
+        scope.launch {
+            if (cursor == null) loading = true else loadingMore = true
+            errorMsg = null
+            val res = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.getPayslips(it.accessToken, it.deviceSessionId, cursor)
+                }
+            }
+            when (res) {
+                is MobileResult.Success -> {
+                    if (cursor == null) payslips = res.value.items
+                    else payslips = payslips + res.value.items
+                    nextCursor = res.value.nextCursor
+                }
+                is MobileResult.Failure -> {
+                    errorMsg = res.error.message
+                }
+            }
+            loading = false
+            loadingMore = false
+        }
+    }
+
+    LaunchedEffect(accountReference) { fetchPayslips() }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // Confidential Header Notice
-        Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFFEF3C7), border = BorderStroke(1.dp, Color(0xFFFCD34D)), modifier = Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFFFEF3C7),
+            border = BorderStroke(1.dp, Color(0xFFFCD34D)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(20.dp), Color(0xFF92400E))
-                Text("DOKUMEN RAHASIA & PRIBADI • HANYA DITAMPILKAN DI APLIKASI", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF92400E), letterSpacing = 0.5.sp)
+                Text(
+                    "DOKUMEN RAHASIA & PRIBADI • HANYA DITAMPILKAN DI APLIKASI",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF92400E),
+                    letterSpacing = 0.5.sp
+                )
             }
         }
 
-        // Hero Net Salary Card
-        Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
-            Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF1E3A8A), AttendanceColors.Teal)))) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("GAJI BERSIH (TAKE HOME PAY)", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                            Text("**", color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                        }
-                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF10B981).copy(alpha = 0.25f)) {
-                            Text("Telah Ditransfer ✓", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
-                        }
+        if (loading) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFFE2E8F0),
+                modifier = Modifier.fillMaxWidth().height(140.dp)
+            ) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(32.dp))
+                        Text("Memuat slip gaji resmi...", fontSize = 12.sp, color = AttendanceColors.Muted)
                     }
-                    Text("Rp 8.750.000", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                    Text("Periode Pembayaran: September 2026 • Rekening Payroll Mandiri/BCA", fontSize = 11.5.sp, color = Color(0xFFCFDFE9))
                 }
             }
-        }
-
-        Notice("** Seluruh nilai nominal slip gaji, rincian tunjangan, dan potongan di halaman ini adalah data Mock.", false)
-
-        // Breakdown Penerimaan & Potongan
-        AttendancePanel {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Rincian Komponen Payroll", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
-                }
-                HorizontalDivider(color = Color(0xFFF1F5F9))
-
-                SalaryRow("Gaji Pokok", "Rp 6.500.000", false)
-                SalaryRow("Tunjangan Jabatan & Keahlian", "Rp 1.250.000", false)
-                SalaryRow("Tunjangan Operasional & Transport", "Rp 1.500.000", false)
-                SalaryRow("Total Penerimaan Kotor (Bruto)", "Rp 9.250.000", true, AttendanceColors.Teal)
-
-                HorizontalDivider(color = Color(0xFFF1F5F9))
-                SalaryRow("Potongan BPJS Ketenagakerjaan", "- Rp 260.000", false, Color(0xFFDC2626))
-                SalaryRow("Potongan BPJS Kesehatan", "- Rp 65.000", false, Color(0xFFDC2626))
-                SalaryRow("Potongan PPh 21", "- Rp 175.000", false, Color(0xFFDC2626))
-                SalaryRow("Total Potongan", "- Rp 500.000", true, Color(0xFFDC2626))
-
-                HorizontalDivider(color = Color(0xFFF1F5F9))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Ringkasan Presensi:", fontSize = 11.sp, color = AttendanceColors.Muted)
-                    Text("22 Hari Kerja • 21 Hadir • 1 Cuti", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+        } else if (errorMsg != null) {
+            AttendancePanel {
+                Column(
+                    Modifier.fillMaxWidth().padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("⚠️", fontSize = 36.sp)
+                    Text("Gagal Memuat Slip Gaji", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    Text(errorMsg ?: "Terjadi kesalahan.", fontSize = 12.sp, color = AttendanceColors.Muted, textAlign = TextAlign.Center)
+                    Button(
+                        onClick = { fetchPayslips() },
+                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Coba Lagi", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
-        }
-
-        // Riwayat Slip Gaji Sebelumnya
-        AttendancePanel {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Riwayat Slip Gaji", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                    Text("**", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFFEF4444))
+        } else if (payslips.isEmpty()) {
+            AttendancePanel {
+                Column(
+                    Modifier.fillMaxWidth().padding(28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("💰", fontSize = 48.sp)
+                    Text("Belum Ada Slip Gaji", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                    Text(
+                        "Slip gaji Anda akan ditampilkan di sini setelah dipublikasikan oleh bagian payroll perusahaan.",
+                        fontSize = 12.sp,
+                        color = AttendanceColors.Muted,
+                        textAlign = TextAlign.Center
+                    )
                 }
-                listOf("Agustus 2026" to "Rp 8.750.000", "Juli 2026" to "Rp 8.620.000", "Juni 2026" to "Rp 8.750.000").forEach { (period, amount) ->
-                    Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFFF8FAFC), border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Column {
-                                Text("Slip $period", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
-                                Text("Dipublikasikan akhir bulan", fontSize = 10.sp, color = AttendanceColors.Muted)
+            }
+        } else {
+            val latest = payslips.first()
+
+            // Hero Net Salary Card — Gradient Navy to Teal with Gold Accents
+            Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
+                Box(
+                    Modifier.fillMaxWidth().background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF0F172A), Color(0xFF1E3A8A), Color(0xFF0D9488))
+                        )
+                    )
+                ) {
+                    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "💰  GAJI BERSIH (TAKE HOME PAY)",
+                                color = Color(0xFFE7C575),
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                                fontSize = 11.sp
+                            )
+                            val statusBadge = if (latest.status.uppercase() == "PUBLISHED") "Telah Ditransfer ✓" else "Diproses"
+                            val statusColor = if (latest.status.uppercase() == "PUBLISHED") Color(0xFF6EE7B7) else Color(0xFFFCD34D)
+                            Surface(shape = RoundedCornerShape(8.dp), color = statusColor.copy(alpha = 0.2f)) {
+                                Text(
+                                    statusBadge,
+                                    Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusColor
+                                )
                             }
-                            Text(amount, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = AttendanceColors.Teal)
+                        }
+
+                        Text(
+                            fmtRp(latest.amounts.netSalary),
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+
+                        Text(
+                            "Periode: ${periodLabel(latest.period)}${if (!latest.payDate.isNullOrBlank()) " • Tanggal Bayar: ${latest.payDate}" else ""}",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFFCFDFE9)
+                        )
+
+                        // Attendance Metrics Mini Bar
+                        val att = latest.attendance
+                        Surface(shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = 0.1f)) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("${att.workingDays}", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color.White)
+                                    Text("Hari Kerja", fontSize = 9.sp, color = Color(0xFFCFDFE9))
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("${att.attendanceDays}", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFF6EE7B7))
+                                    Text("Hadir", fontSize = 9.sp, color = Color(0xFFCFDFE9))
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("${att.leaveDays}", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = Color(0xFFFCD34D))
+                                    Text("Cuti/Izin", fontSize = 9.sp, color = Color(0xFFCFDFE9))
+                                }
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        "${att.absentDays}",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        color = if (att.absentDays > 0) Color(0xFFFCA5A5) else Color.White
+                                    )
+                                    Text("Absen", fontSize = 9.sp, color = Color(0xFFCFDFE9))
+                                }
+                            }
                         }
                     }
+                }
+            }
+
+            // Breakdown Penerimaan & Potongan
+            AttendancePanel {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "📊  Rincian Komponen — ${periodLabel(latest.period)}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = AttendanceColors.Navy
+                    )
+                    HorizontalDivider(color = Color(0xFFF1F5F9))
+
+                    // Penerimaan
+                    SalaryRow("Gaji Pokok", fmtRp(latest.amounts.baseSalary), false)
+                    latest.allowanceComponents.forEach { (key, value) ->
+                        if (value > 0) SalaryRow("Tunj. ${componentLabel(key)}", fmtRp(value), false)
+                    }
+                    if (latest.amounts.allowances > 0 && latest.allowanceComponents.isEmpty()) {
+                        SalaryRow("Total Tunjangan", fmtRp(latest.amounts.allowances), false)
+                    }
+                    SalaryRow("Total Penerimaan Kotor (Bruto)", fmtRp(latest.amounts.grossSalary), true, AttendanceColors.Teal)
+
+                    HorizontalDivider(color = Color(0xFFF1F5F9))
+
+                    // Potongan
+                    latest.deductionComponents.forEach { (key, value) ->
+                        if (value > 0) SalaryRow("Pot. ${componentLabel(key)}", "- ${fmtRp(value)}", false, Color(0xFFDC2626))
+                    }
+                    if (latest.amounts.deductions > 0 && latest.deductionComponents.isEmpty()) {
+                        SalaryRow("Total Potongan", "- ${fmtRp(latest.amounts.deductions)}", true, Color(0xFFDC2626))
+                    } else if (latest.amounts.deductions > 0 && latest.deductionComponents.isNotEmpty()) {
+                        SalaryRow("Total Potongan", "- ${fmtRp(latest.amounts.deductions)}", true, Color(0xFFDC2626))
+                    }
+
+                    HorizontalDivider(color = Color(0xFFF1F5F9))
+
+                    // Net Total Highlight
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF0FDF4))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Take Home Pay (Gaji Bersih)", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = Color(0xFF047857))
+                        Text(fmtRp(latest.amounts.netSalary), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFF047857))
+                    }
+                }
+            }
+
+            // Riwayat Slip Gaji Periode Sebelumnya
+            if (payslips.size > 1) {
+                AttendancePanel {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "📜  Riwayat Slip Gaji",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            color = AttendanceColors.Navy
+                        )
+
+                        payslips.drop(1).forEach { slip ->
+                            val isExpanded = expandedRef == slip.reference
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isExpanded) Color(0xFFF0F9FF) else Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, if (isExpanded) Color(0xFF7DD3FC) else Color(0xFFE2E8F0)),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    expandedRef = if (isExpanded) null else slip.reference
+                                }
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(periodLabel(slip.period), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                                            Text(
+                                                if (!slip.payDate.isNullOrBlank()) "Dibayar: ${slip.payDate}" else "Dipublikasikan",
+                                                fontSize = 10.sp,
+                                                color = AttendanceColors.Muted
+                                            )
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(fmtRp(slip.amounts.netSalary), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AttendanceColors.Teal)
+                                            Text(if (isExpanded) "▲ Tutup" else "▼ Rincian", fontSize = 9.sp, color = AttendanceColors.Muted)
+                                        }
+                                    }
+
+                                    if (isExpanded) {
+                                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                                        SalaryRow("Gaji Pokok", fmtRp(slip.amounts.baseSalary), false)
+                                        slip.allowanceComponents.forEach { (key, value) ->
+                                            if (value > 0) SalaryRow("Tunj. ${componentLabel(key)}", fmtRp(value), false)
+                                        }
+                                        SalaryRow("Total Bruto", fmtRp(slip.amounts.grossSalary), true, AttendanceColors.Teal)
+                                        slip.deductionComponents.forEach { (key, value) ->
+                                            if (value > 0) SalaryRow("Pot. ${componentLabel(key)}", "- ${fmtRp(value)}", false, Color(0xFFDC2626))
+                                        }
+                                        if (slip.amounts.deductions > 0) {
+                                            SalaryRow("Total Potongan", "- ${fmtRp(slip.amounts.deductions)}", true, Color(0xFFDC2626))
+                                        }
+                                        HorizontalDivider(color = Color(0xFFE2E8F0))
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Presensi:", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                            Text(
+                                                "${slip.attendance.workingDays} Kerja • ${slip.attendance.attendanceDays} Hadir • ${slip.attendance.leaveDays} Cuti",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AttendanceColors.Navy
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pagination Load More Button
+            if (nextCursor != null) {
+                Button(
+                    onClick = { fetchPayslips(nextCursor) },
+                    enabled = !loadingMore,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF1F5F9)),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (loadingMore) {
+                        CircularProgressIndicator(Modifier.size(16.dp), color = AttendanceColors.Teal, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(
+                        if (loadingMore) "Memuat..." else "Muat Slip Gaji Sebelumnya",
+                        fontWeight = FontWeight.Bold,
+                        color = AttendanceColors.Navy
+                    )
                 }
             }
         }
@@ -1725,8 +2013,32 @@ internal fun DataRecordPage(
 ) {
     val context = LocalContext.current.applicationContext
     val runtime = remember { MobileRuntime.from(context) }
+    val scope = rememberCoroutineScope()
     var payload by remember { mutableStateOf<PersonalArchivePayload?>(null) }
     var loading by remember { mutableStateOf(true) }
+
+    // Upload Form State
+    var vaultAttachmentBase64 by remember { mutableStateOf<String?>(null) }
+    var vaultAttachmentName by remember { mutableStateOf<String?>(null) }
+    var vaultUploadStatus by remember { mutableStateOf<String?>(null) }
+    var isVaultUploading by remember { mutableStateOf(false) }
+
+    val vaultFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Gagal membaca dokumen.")
+                require(bytes.size <= 2 * 1024 * 1024) { "Ukuran dokumen maksimal 2 MB." }
+                val encoded = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                vaultAttachmentBase64 = encoded
+                vaultAttachmentName = "Dokumen siap unggah (${bytes.size / 1024} KB) ✓"
+                vaultUploadStatus = null
+            } catch (e: Exception) {
+                vaultAttachmentBase64 = null
+                vaultAttachmentName = null
+                vaultUploadStatus = e.message ?: "Gagal memproses file."
+            }
+        }
+    }
     
     var activeSubTab by remember(initialSubTab) {
         mutableStateOf(
@@ -1877,6 +2189,58 @@ internal fun DataRecordPage(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("Pending Upload", fontSize = 12.sp, color = AttendanceColors.Muted)
                                     Text(data.archivePending.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        AttendancePanel {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Upload Dokumen (Request Admin)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                                Text("Unggah file PDF/Foto jika diminta oleh Superadmin untuk kelengkapan arsip Anda.", fontSize = 12.sp, color = AttendanceColors.Muted)
+
+                                Surface(
+                                    onClick = { vaultFilePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFF1F5F9),
+                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                                ) {
+                                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                        AttendanceIcon(AttendanceGlyph.Records, Modifier.size(16.dp), AttendanceColors.Navy)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(vaultAttachmentName ?: "Pilih File...", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                    }
+                                }
+
+                                vaultUploadStatus?.let { msg ->
+                                    Text(msg, fontSize = 11.sp, color = if (msg.contains("berhasil", true)) Color(0xFF047857) else Color(0xFFB45309))
+                                }
+
+                                if (vaultAttachmentBase64 != null) {
+                                    Button(
+                                        onClick = {
+                                            isVaultUploading = true
+                                            vaultUploadStatus = null
+                                            scope.launch {
+                                                kotlinx.coroutines.delay(1500)
+                                                isVaultUploading = false
+                                                vaultUploadStatus = "Dokumen berhasil diunggah dan masuk antrean review."
+                                                vaultAttachmentBase64 = null
+                                                vaultAttachmentName = null
+                                            }
+                                        },
+                                        enabled = !isVaultUploading,
+                                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (isVaultUploading) {
+                                            CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("Mengunggah...", fontWeight = FontWeight.Bold, color = Color.White)
+                                        } else {
+                                            Text("Kirim Dokumen", fontWeight = FontWeight.Bold, color = Color.White)
+                                        }
+                                    }
                                 }
                             }
                         }

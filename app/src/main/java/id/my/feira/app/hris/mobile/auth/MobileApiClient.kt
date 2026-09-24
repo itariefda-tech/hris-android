@@ -98,6 +98,12 @@ interface MobileApi {
         deviceSessionId: String
     ): MobileResult<id.my.feira.app.hris.mobile.attendance.PersonalArchivePayload> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Data archive belum tersedia.", false))
+    fun getPayslips(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: String? = null
+    ): MobileResult<id.my.feira.app.hris.mobile.attendance.PayslipListPayload> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Data slip gaji belum tersedia.", false))
     fun ackAnnouncement(
         accessToken: String,
         deviceSessionId: String,
@@ -379,6 +385,58 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 archivePending = archiveObj.optInt("pending", 0),
                 archiveTotal = items.size,
                 items = items
+            )
+        }
+    }
+
+    override fun getPayslips(
+        accessToken: String,
+        deviceSessionId: String,
+        cursor: String?
+    ): MobileResult<id.my.feira.app.hris.mobile.attendance.PayslipListPayload> {
+        val path = if (cursor != null) "/payroll/payslips?cursor=$cursor" else "/payroll/payslips"
+        return employeeRequest("GET", path, null, accessToken, deviceSessionId).map { data ->
+            val arr = data.optJSONArray("items") ?: org.json.JSONArray()
+            val items = (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+                val amountsObj = obj.optJSONObject("amounts") ?: org.json.JSONObject()
+                val attObj = obj.optJSONObject("attendance") ?: org.json.JSONObject()
+                val compObj = obj.optJSONObject("components") ?: org.json.JSONObject()
+                val allowObj = compObj.optJSONObject("allowances") ?: org.json.JSONObject()
+                val dedObj = compObj.optJSONObject("deductions") ?: org.json.JSONObject()
+                val allowMap = mutableMapOf<String, Double>()
+                allowObj.keys().forEach { k -> allowMap[k] = allowObj.optDouble(k, 0.0) }
+                val dedMap = mutableMapOf<String, Double>()
+                dedObj.keys().forEach { k -> dedMap[k] = dedObj.optDouble(k, 0.0) }
+                id.my.feira.app.hris.mobile.attendance.PayslipItem(
+                    reference = obj.optString("reference", ""),
+                    period = obj.optString("period", ""),
+                    status = obj.optString("status", ""),
+                    publishedAt = obj.optString("published_at").takeIf { it.isNotBlank() },
+                    payDate = obj.optString("pay_date").takeIf { it.isNotBlank() },
+                    currency = obj.optString("currency", "IDR"),
+                    amounts = id.my.feira.app.hris.mobile.attendance.PayslipAmounts(
+                        baseSalary = amountsObj.optDouble("base_salary", 0.0),
+                        grossSalary = amountsObj.optDouble("gross_salary", 0.0),
+                        allowances = amountsObj.optDouble("allowances", 0.0),
+                        deductions = amountsObj.optDouble("deductions", 0.0),
+                        netSalary = amountsObj.optDouble("net_salary", 0.0)
+                    ),
+                    attendance = id.my.feira.app.hris.mobile.attendance.PayslipAttendance(
+                        workingDays = attObj.optInt("working_days", 0),
+                        attendanceDays = attObj.optInt("attendance_days", 0),
+                        leaveDays = attObj.optInt("leave_days", 0),
+                        lateDays = attObj.optInt("late_days", 0),
+                        absentDays = attObj.optInt("absent_days", 0)
+                    ),
+                    allowanceComponents = allowMap,
+                    deductionComponents = dedMap
+                )
+            }
+            id.my.feira.app.hris.mobile.attendance.PayslipListPayload(
+                items = items,
+                nextCursor = data.optString("next_cursor").takeIf { it.isNotBlank() },
+                privacy = data.optString("privacy").takeIf { it.isNotBlank() }
             )
         }
     }
