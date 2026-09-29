@@ -98,6 +98,18 @@ interface MobileApi {
         deviceSessionId: String
     ): MobileResult<id.my.feira.app.hris.mobile.attendance.PersonalArchivePayload> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Data archive belum tersedia.", false))
+    fun uploadDocument(
+        accessToken: String,
+        deviceSessionId: String,
+        documentType: String,
+        documentName: String,
+        documentNumber: String = "",
+        notes: String = "",
+        fileBytes: ByteArray,
+        fileName: String,
+        mimeType: String = "application/pdf",
+    ): MobileResult<Unit> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Upload dokumen belum tersedia.", false))
     fun getPayslips(
         accessToken: String,
         deviceSessionId: String,
@@ -386,6 +398,47 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 archiveTotal = items.size,
                 items = items
             )
+        }
+    }
+
+    override fun uploadDocument(
+        accessToken: String,
+        deviceSessionId: String,
+        documentType: String,
+        documentName: String,
+        documentNumber: String,
+        notes: String,
+        fileBytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+    ): MobileResult<Unit> {
+        val fields = mutableMapOf(
+            "document_type" to documentType.trim(),
+            "document_name" to documentName.trim(),
+        )
+        if (documentNumber.isNotBlank()) fields["document_number"] = documentNumber.trim()
+        if (notes.isNotBlank()) fields["notes"] = notes.trim()
+
+        return when (val res = requestMultipartWithEnvelope(
+            path = "/documents/upload",
+            fields = fields,
+            fileFieldName = "file",
+            fileName = fileName,
+            fileBytes = fileBytes,
+            mimeType = mimeType,
+            accessToken = accessToken,
+            sessionId = deviceSessionId,
+        )) {
+            is EnvelopeResponse.Success -> MobileResult.Success(Unit)
+            is EnvelopeResponse.Error -> MobileResult.Failure(
+                MobileApiError(
+                    code = res.envelope.optString("code", "UPLOAD_FAILED"),
+                    message = res.envelope.optString("message", "Gagal mengunggah dokumen."),
+                    retryable = res.envelope.optBoolean("retryable", res.status == 429 || res.status >= 500),
+                    extra = res.envelope,
+                )
+            )
+            is EnvelopeResponse.Failure -> MobileResult.Failure(res.error)
         }
     }
 
@@ -734,6 +787,8 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         fileName: String,
         fileBytes: ByteArray,
         mimeType: String = "image/jpeg",
+        accessToken: String? = null,
+        sessionId: String? = null,
     ): EnvelopeResponse = runCatching {
         require(baseUrl.startsWith("http://") || baseUrl.startsWith("https://")) {
             "HRIS URL harus diawali http:// atau https://."
@@ -752,6 +807,8 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             setRequestProperty("X-Mobile-Platform", "android")
             setRequestProperty("X-Mobile-App-Version", BuildConfig.VERSION_NAME)
             setRequestProperty("X-Mobile-Build", BuildConfig.VERSION_CODE.toString())
+            if (accessToken != null) setRequestProperty("Authorization", "Bearer $accessToken")
+            if (sessionId != null) setRequestProperty("X-Mobile-Device-Session-ID", sessionId)
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         }
         connection.outputStream.use { out ->

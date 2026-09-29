@@ -2018,7 +2018,24 @@ internal fun DataRecordPage(
     var loading by remember { mutableStateOf(true) }
 
     // Upload Form State
-    var vaultAttachmentBase64 by remember { mutableStateOf<String?>(null) }
+    val documentTypes = listOf(
+        "ktp" to "KTP (Kartu Tanda Penduduk)",
+        "npwp" to "NPWP (Nomor Pokok Wajib Pajak)",
+        "kk" to "Kartu Keluarga (KK)",
+        "bpjs_health" to "BPJS Kesehatan",
+        "bpjs_employment" to "BPJS Ketenagakerjaan",
+        "sim" to "SIM (A/C)",
+        "diploma" to "Ijazah Terakhir",
+        "certificate" to "Sertifikat Pelatihan",
+        "other" to "Dokumen Lainnya"
+    )
+    var selectedDocType by remember { mutableStateOf("ktp") }
+    var docTypeMenuExpanded by remember { mutableStateOf(false) }
+    var docNumberInput by remember { mutableStateOf("") }
+    var docNotesInput by remember { mutableStateOf("") }
+    var vaultFileBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var vaultFileName by remember { mutableStateOf<String?>(null) }
+    var vaultMimeType by remember { mutableStateOf("application/pdf") }
     var vaultAttachmentName by remember { mutableStateOf<String?>(null) }
     var vaultUploadStatus by remember { mutableStateOf<String?>(null) }
     var isVaultUploading by remember { mutableStateOf(false) }
@@ -2026,16 +2043,29 @@ internal fun DataRecordPage(
     val vaultFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
-                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Gagal membaca dokumen.")
-                require(bytes.size <= 2 * 1024 * 1024) { "Ukuran dokumen maksimal 2 MB." }
-                val encoded = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                vaultAttachmentBase64 = encoded
-                vaultAttachmentName = "Dokumen siap unggah (${bytes.size / 1024} KB) ✓"
+                var fileName: String? = null
+                val cursor = context.contentResolver.query(uri, null, null, null, null)
+                cursor?.use {
+                    if (it.moveToFirst()) {
+                        val nameIndex = it.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (nameIndex >= 0) fileName = it.getString(nameIndex)
+                    }
+                }
+                val mime = context.contentResolver.getType(uri) ?: "application/pdf"
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("Gagal membaca berkas dokumen.")
+                require(bytes.size <= 10 * 1024 * 1024) { "Ukuran dokumen maksimal 10 MB." }
+
+                vaultFileBytes = bytes
+                vaultFileName = fileName ?: "dokumen.pdf"
+                vaultMimeType = mime
+                vaultAttachmentName = "${fileName ?: "Dokumen"} (${bytes.size / 1024} KB) ✓"
                 vaultUploadStatus = null
             } catch (e: Exception) {
-                vaultAttachmentBase64 = null
+                vaultFileBytes = null
+                vaultFileName = null
                 vaultAttachmentName = null
-                vaultUploadStatus = e.message ?: "Gagal memproses file."
+                vaultUploadStatus = e.message ?: "Gagal memproses berkas dokumen."
             }
         }
     }
@@ -2194,20 +2224,87 @@ internal fun DataRecordPage(
                         }
                         AttendancePanel {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Upload Dokumen (Request Admin)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                                Text("Unggah file PDF/Foto jika diminta oleh Superadmin untuk kelengkapan arsip Anda.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                Text("Upload / Perbarui Dokumen", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                                Text("Pilih jenis dokumen (contoh KTP), lalu unggah file berkas. Dokumen lama akan otomatis diarsipkan dan diganti dengan berkas baru ini.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
+                                // Dropdown Jenis Dokumen
+                                Text("Jenis Dokumen *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                val selectedLabel = documentTypes.firstOrNull { it.first == selectedDocType }?.second ?: "Pilih Jenis Dokumen"
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    Surface(
+                                        onClick = { docTypeMenuExpanded = true },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFFF8FAFC),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(selectedLabel, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AttendanceColors.Navy)
+                                            Text("▼", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                        }
+                                    }
+                                    DropdownMenu(
+                                        expanded = docTypeMenuExpanded,
+                                        onDismissRequest = { docTypeMenuExpanded = false }
+                                    ) {
+                                        documentTypes.forEach { (typeCode, typeLabel) ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        typeLabel,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (typeCode == selectedDocType) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (typeCode == selectedDocType) AttendanceColors.Teal else AttendanceColors.Navy
+                                                    )
+                                                },
+                                                onClick = {
+                                                    selectedDocType = typeCode
+                                                    docTypeMenuExpanded = false
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Nomor Dokumen (Opsional)
+                                OutlinedTextField(
+                                    value = docNumberInput,
+                                    onValueChange = { docNumberInput = it },
+                                    label = { Text("Nomor Dokumen (opsional)") },
+                                    placeholder = { Text("Contoh: NIK KTP / Nomor SIM") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+
+                                // Catatan Dokumen (Opsional)
+                                OutlinedTextField(
+                                    value = docNotesInput,
+                                    onValueChange = { docNotesInput = it },
+                                    label = { Text("Catatan Dokumen (opsional)") },
+                                    placeholder = { Text("Contoh: Pembaruan KTP terbaru") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(8.dp)
+                                )
+
+                                // File Picker
+                                Text("Pilih Berkas Dokumen *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
                                 Surface(
                                     onClick = { vaultFilePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
                                     shape = RoundedCornerShape(8.dp),
                                     color = Color(0xFFF1F5F9),
                                     border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                                    modifier = Modifier.fillMaxWidth().height(46.dp)
                                 ) {
-                                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                                    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                                         AttendanceIcon(AttendanceGlyph.Records, Modifier.size(16.dp), AttendanceColors.Navy)
                                         Spacer(Modifier.width(8.dp))
-                                        Text(vaultAttachmentName ?: "Pilih File...", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        Text(vaultAttachmentName ?: "Pilih File Dokumen (PDF / JPG / PNG)...", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
                                     }
                                 }
 
@@ -2215,30 +2312,71 @@ internal fun DataRecordPage(
                                     Text(msg, fontSize = 11.sp, color = if (msg.contains("berhasil", true)) Color(0xFF047857) else Color(0xFFB45309))
                                 }
 
-                                if (vaultAttachmentBase64 != null) {
+                                if (vaultFileBytes != null) {
                                     Button(
                                         onClick = {
+                                            val bytes = vaultFileBytes ?: return@Button
+                                            val fileName = vaultFileName ?: "dokumen.pdf"
+                                            val docType = selectedDocType
+                                            val docNumber = docNumberInput.trim()
+                                            val docNotes = docNotesInput.trim()
+                                            val docName = documentTypes.firstOrNull { it.first == docType }?.second ?: docType.uppercase()
+                                            val mime = vaultMimeType
+
                                             isVaultUploading = true
                                             vaultUploadStatus = null
                                             scope.launch {
-                                                kotlinx.coroutines.delay(1500)
+                                                val result = withContext(Dispatchers.IO) {
+                                                    runtime.auth.authorized(accountReference) { cred ->
+                                                        runtime.api.uploadDocument(
+                                                            accessToken = cred.accessToken,
+                                                            deviceSessionId = cred.deviceSessionId,
+                                                            documentType = docType,
+                                                            documentName = docName,
+                                                            documentNumber = docNumber,
+                                                            notes = docNotes,
+                                                            fileBytes = bytes,
+                                                            fileName = fileName,
+                                                            mimeType = mime,
+                                                        )
+                                                    }
+                                                }
                                                 isVaultUploading = false
-                                                vaultUploadStatus = "Dokumen berhasil diunggah dan masuk antrean review."
-                                                vaultAttachmentBase64 = null
-                                                vaultAttachmentName = null
+                                                when (result) {
+                                                    is MobileResult.Success -> {
+                                                        vaultUploadStatus = "Dokumen $docName berhasil diunggah dan terkirim ke HRIS admin!"
+                                                        vaultFileBytes = null
+                                                        vaultFileName = null
+                                                        vaultAttachmentName = null
+                                                        docNumberInput = ""
+                                                        docNotesInput = ""
+                                                        // Refresh archive data from server
+                                                        withContext(Dispatchers.IO) {
+                                                            val refreshed = runtime.auth.authorized(accountReference) { cred ->
+                                                                runtime.api.getPersonalArchive(cred.accessToken, cred.deviceSessionId)
+                                                            }
+                                                            if (refreshed is MobileResult.Success) {
+                                                                payload = refreshed.value
+                                                            }
+                                                        }
+                                                    }
+                                                    is MobileResult.Failure -> {
+                                                        vaultUploadStatus = result.error.message
+                                                    }
+                                                }
                                             }
                                         },
                                         enabled = !isVaultUploading,
                                         colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
                                         shape = RoundedCornerShape(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier.fillMaxWidth().height(44.dp)
                                     ) {
                                         if (isVaultUploading) {
                                             CircularProgressIndicator(Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                                             Spacer(Modifier.width(8.dp))
-                                            Text("Mengunggah...", fontWeight = FontWeight.Bold, color = Color.White)
+                                            Text("Mengunggah ke HRIS...", fontWeight = FontWeight.Bold, color = Color.White)
                                         } else {
-                                            Text("Kirim Dokumen", fontWeight = FontWeight.Bold, color = Color.White)
+                                            Text("Unggah Dokumen Ini", fontWeight = FontWeight.Bold, color = Color.White)
                                         }
                                     }
                                 }
