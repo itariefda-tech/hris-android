@@ -239,6 +239,8 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                         id = item.optLong("id"),
                         workDate = item.optString("work_date"),
                         correctionType = item.optString("correction_type"),
+                        regularizationType = item.optString("regularization_type").takeIf { it.isNotBlank() && it != "null" },
+                        time = item.optString("time").takeIf { it.isNotBlank() && it != "null" },
                         reason = item.optString("reason").takeIf { it.isNotBlank() },
                         status = item.optString("status", "PENDING"),
                         createdAt = item.optString("created_at").takeIf { it.isNotBlank() },

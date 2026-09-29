@@ -83,6 +83,21 @@ authority: bootstrap roles/capabilities are presentation state only.
 
 ## Verification status
 
+### Dashboard request recovery
+
+The active Izin/Koreksi dashboard supports Cuti, Izin, Sakit, Izin Khusus,
+Error-In/Out and Correct-In/Out. Attempted requests are encrypted per account before
+transport; uncertain results keep the same UUID and body across retries and screen
+recreation. Confirmed rejection allows a new request, while success shows the server
+receipt ID. This does not enable offline Leave/correction acceptance.
+
+History uses canonical Leave `request_kind` and additive Mobile API correction
+`regularization_type`/`time` fields. Older servers retain generic correction labels
+until the companion backend update is installed. Partial history errors remain
+visible; cancelled/draft/unknown states are not displayed as pending. File input is
+bounded to 2 MB before Base64 encoding. Device UAT and deployment remain separate
+from local unit/build/lint verification.
+
 The A2 foundation is locally verified on macOS with Eclipse Temurin JDK 17.0.20.1,
 Android SDK Platform 36, Build Tools 36.0.0, and platform-tools: `clean assembleDebug
 lintDebug` succeeds. CI is supplementary and does not replace clean-shell or

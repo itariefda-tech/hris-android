@@ -103,6 +103,8 @@ data class AttendanceRegularizationItem(
     val reason: String?,
     val status: String,
     val createdAt: String?,
+    val regularizationType: String? = null,
+    val time: String? = null,
 )
 
 data class AttendanceMonthlySummary(

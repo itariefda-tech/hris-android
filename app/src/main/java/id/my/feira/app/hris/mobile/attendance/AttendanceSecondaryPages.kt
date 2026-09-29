@@ -838,6 +838,18 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val runtime = remember { MobileRuntime.from(context) }
+    fun submission(path: String, key: String) = EmployeeRequestSubmission(
+        load = { runtime.features.load(accountReference, key) },
+        save = { runtime.features.save(accountReference, key, it) },
+        send = { body -> runtime.auth.authorized(accountReference) {
+            runtime.api.employeeRequest("POST", path, body, it.accessToken, it.deviceSessionId)
+        } },
+    )
+    val leaveSubmission = remember(accountReference) { submission("/leave/requests", "pending:leave") }
+    val regSubmission = remember(accountReference) { submission("/regularizations", "pending:regularization") }
+    var pendingLeave by remember(accountReference) { mutableStateOf(runCatching { leaveSubmission.pending() }.getOrNull()) }
+    var pendingReg by remember(accountReference) { mutableStateOf(runCatching { regSubmission.pending() }.getOrNull()) }
+    fun restoredDate(body: JSONObject?, key: String) = runCatching { LocalDate.parse(body?.optString(key)) }.getOrNull()
     
     var activeSubTab by remember(initialSubTab) { 
         mutableStateOf(
@@ -852,34 +864,36 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
     val dateFormatter = remember { DateTimeFormatter.ofPattern("dd-MM-yyyy") }
 
     // --- State Form Izin ---
-    var selectedLeaveType by remember { mutableStateOf("annual") }
-    var selectedLeaveDateFrom by remember { mutableStateOf<LocalDate?>(null) }
-    var selectedLeaveDateTo by remember { mutableStateOf<LocalDate?>(null) }
+    var selectedLeaveType by remember(accountReference) { mutableStateOf(pendingLeave?.optString("permission_type") ?: "annual") }
+    var selectedLeaveDateFrom by remember(accountReference) { mutableStateOf(restoredDate(pendingLeave, "date_from")) }
+    var selectedLeaveDateTo by remember(accountReference) { mutableStateOf(restoredDate(pendingLeave, "date_to")) }
     val leaveDateFromDisplay = selectedLeaveDateFrom?.format(dateFormatter).orEmpty()
     val leaveDateToDisplay = selectedLeaveDateTo?.format(dateFormatter).orEmpty()
-    var leaveReason by remember { mutableStateOf("") }
-    var attachmentBase64 by remember { mutableStateOf<String?>(null) }
-    var attachmentName by remember { mutableStateOf<String?>(null) }
+    var leaveReason by remember(accountReference) { mutableStateOf(pendingLeave?.optString("reason").orEmpty()) }
+    var attachmentBase64 by remember(accountReference) { mutableStateOf(pendingLeave?.optString("attachment_base64")?.takeIf { it.isNotBlank() }) }
+    var attachmentName by remember(accountReference) { mutableStateOf(attachmentBase64?.let { "Lampiran pengajuan tersimpan" }) }
     var isSubmittingLeave by remember { mutableStateOf(false) }
     var leaveFeedbackMessage by remember { mutableStateOf<String?>(null) }
     var isLeaveError by remember { mutableStateOf(false) }
 
     // --- State Form Koreksi ---
-    var selectedRegType by remember { mutableStateOf("missing_checkin") }
-    var selectedWorkDate by remember { mutableStateOf<LocalDate?>(null) }
+    var selectedRegType by remember(accountReference) { mutableStateOf(pendingReg?.optString("regularization_type") ?: "missing_checkin") }
+    var selectedWorkDate by remember(accountReference) { mutableStateOf(restoredDate(pendingReg, "date")) }
     val workDateDisplay = selectedWorkDate?.format(dateFormatter).orEmpty()
-    var actualTime by remember { mutableStateOf("") }
-    var regReason by remember { mutableStateOf("") }
-    var regAttachmentBase64 by remember { mutableStateOf<String?>(null) }
-    var regAttachmentName by remember { mutableStateOf<String?>(null) }
+    var actualTime by remember(accountReference) { mutableStateOf(pendingReg?.optString("time").orEmpty()) }
+    var regReason by remember(accountReference) { mutableStateOf(pendingReg?.optString("reason").orEmpty()) }
+    var regAttachmentBase64 by remember(accountReference) { mutableStateOf(pendingReg?.optString("attachment_base64")?.takeIf { it.isNotBlank() }) }
+    var regAttachmentName by remember(accountReference) { mutableStateOf(regAttachmentBase64?.let { "Lampiran pengajuan tersimpan" }) }
     var isSubmittingReg by remember { mutableStateOf(false) }
     var regFeedbackMessage by remember { mutableStateOf<String?>(null) }
     var isRegError by remember { mutableStateOf(false) }
+    val canEditLeave = !isSubmittingLeave && pendingLeave == null
+    val canEditReg = !isSubmittingReg && pendingReg == null
 
     // --- State Riwayat Gabungan ---
     var historyFilter by remember { mutableStateOf("all") } // "all" | "leave" | "reg"
-    var leaveHistory by remember { mutableStateOf<List<AttendanceLeaveItem>?>(null) }
-    var regHistory by remember { mutableStateOf<List<AttendanceRegularizationItem>?>(null) }
+    var leaveHistory by remember(accountReference) { mutableStateOf<List<AttendanceLeaveItem>?>(null) }
+    var regHistory by remember(accountReference) { mutableStateOf<List<AttendanceRegularizationItem>?>(null) }
     var isLoadingHistory by remember { mutableStateOf(false) }
     var historyError by remember { mutableStateOf<String?>(null) }
 
@@ -900,8 +914,9 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
     }
 
     fun loadHistory() {
+        if (isLoadingHistory) return
+        isLoadingHistory = true
         scope.launch {
-            isLoadingHistory = true
             historyError = null
             val leaveResult = withContext(Dispatchers.IO) {
                 runtime.auth.authorized(accountReference) { runtime.api.getLeaveRequests(it.accessToken, it.deviceSessionId) }
@@ -912,9 +927,10 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
             isLoadingHistory = false
             if (leaveResult is MobileResult.Success) leaveHistory = leaveResult.value
             if (regResult is MobileResult.Success) regHistory = regResult.value
-            if (leaveResult is MobileResult.Failure && regResult is MobileResult.Failure) {
-                historyError = leaveResult.error.message
-            }
+            historyError = listOfNotNull(
+                (leaveResult as? MobileResult.Failure)?.let { "Riwayat izin: ${it.error.message}" },
+                (regResult as? MobileResult.Failure)?.let { "Riwayat koreksi: ${it.error.message}" },
+            ).joinToString("\n").takeIf { it.isNotBlank() }
         }
     }
 
@@ -955,11 +971,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                 try {
                     val bytes = withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            val out = ByteArrayOutputStream()
-                            val buf = ByteArray(8192)
-                            var len: Int
-                            while (input.read(buf).also { len = it } > 0) { out.write(buf, 0, len) }
-                            out.toByteArray()
+                            input.readRequestAttachment()
                         }
                     } ?: error("Gagal membaca dokumen.")
                     require(bytes.size <= 2 * 1024 * 1024) { "Ukuran dokumen maksimal 2 MB." }
@@ -1006,11 +1018,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                 try {
                     val bytes = withContext(Dispatchers.IO) {
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            val out = ByteArrayOutputStream()
-                            val buf = ByteArray(8192)
-                            var len: Int
-                            while (input.read(buf).also { len = it } > 0) { out.write(buf, 0, len) }
-                            out.toByteArray()
+                            input.readRequestAttachment()
                         }
                     } ?: error("Gagal membaca dokumen.")
                     require(bytes.size <= 2 * 1024 * 1024) { "Ukuran dokumen maksimal 2 MB." }
@@ -1078,13 +1086,14 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                             "annual" to "Cuti",
                             "sakit" to "Sakit",
                             "izin" to "Izin",
-                            "special" to "Cuti Khusus"
+                            "special" to "Izin Khusus"
                         )
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             leaveTypes.forEach { (id, label) ->
                                 val isSelected = selectedLeaveType == id
                                 Surface(
                                     onClick = { selectedLeaveType = id },
+                                    enabled = canEditLeave,
                                     shape = RoundedCornerShape(10.dp),
                                     color = if (isSelected) AttendanceColors.Navy else Color.White,
                                     border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
@@ -1113,7 +1122,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     shape = RoundedCornerShape(12.dp),
                                     singleLine = true
                                 )
-                                Box(modifier = Modifier.matchParentSize().clickable { pickDate(selectedLeaveDateFrom) { selectedLeaveDateFrom = it } })
+                                Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditLeave) { pickDate(selectedLeaveDateFrom) { selectedLeaveDateFrom = it } })
                             }
                             Box(modifier = Modifier.weight(1f)) {
                                 OutlinedTextField(
@@ -1127,13 +1136,14 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     shape = RoundedCornerShape(12.dp),
                                     singleLine = true
                                 )
-                                Box(modifier = Modifier.matchParentSize().clickable { pickDate(selectedLeaveDateTo ?: selectedLeaveDateFrom) { selectedLeaveDateTo = it } })
+                                Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditLeave) { pickDate(selectedLeaveDateTo ?: selectedLeaveDateFrom) { selectedLeaveDateTo = it } })
                             }
                         }
 
                         OutlinedTextField(
                             value = leaveReason,
-                            onValueChange = { leaveReason = it },
+                            onValueChange = { if (it.length <= 2000) leaveReason = it },
+                            enabled = canEditLeave,
                             label = { Text("Alasan Lengkap Pengajuan", fontSize = 12.sp) },
                             placeholder = { Text("Contoh: Menghadiri urusan keluarga penting di luar kota.", fontSize = 12.sp) },
                             modifier = Modifier.fillMaxWidth().height(90.dp),
@@ -1174,7 +1184,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color(0xFFDC2626),
-                                            modifier = Modifier.clickable {
+                                            modifier = Modifier.clickable(enabled = canEditLeave) {
                                                 attachmentBase64 = null
                                                 attachmentName = null
                                             }
@@ -1191,6 +1201,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                                 leaveCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                             }
                                         },
+                                        enabled = canEditLeave,
                                         shape = RoundedCornerShape(12.dp),
                                         color = Color(0xFFF1F5F9),
                                         border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
@@ -1208,6 +1219,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     }
                                     Surface(
                                         onClick = { filePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                                        enabled = canEditLeave,
                                         shape = RoundedCornerShape(12.dp),
                                         color = Color(0xFFF1F5F9),
                                         border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
@@ -1228,34 +1240,39 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                         }
 
                         leaveFeedbackMessage?.let { Notice(it, isLeaveError) }
+                        if (pendingLeave != null) Notice("Hasil pengiriman belum pasti. Periksa / kirim ulang pengajuan yang sama.", true)
 
                         Button(
                             onClick = {
+                                if (isSubmittingLeave) return@Button
                                 if (selectedLeaveDateFrom == null || leaveReason.isBlank()) {
                                     leaveFeedbackMessage = "Harap tentukan tanggal mulai dan alasan pengajuan."
                                     isLeaveError = true
                                     return@Button
                                 }
+                                if (selectedLeaveDateTo != null && selectedLeaveDateTo!! < selectedLeaveDateFrom!!) {
+                                    leaveFeedbackMessage = "Tanggal selesai harus sama atau setelah tanggal mulai."
+                                    isLeaveError = true
+                                    return@Button
+                                }
+                                val body = JSONObject().apply {
+                                    put("permission_type", selectedLeaveType)
+                                    put("date_from", selectedLeaveDateFrom.toString())
+                                    put("date_to", (selectedLeaveDateTo ?: selectedLeaveDateFrom).toString())
+                                    put("reason", leaveReason.trim())
+                                    attachmentBase64?.let { put("attachment_base64", it) }
+                                }
                                 isSubmittingLeave = true
                                 isLeaveError = false
                                 scope.launch {
-                                    val body = JSONObject().apply {
-                                        put("client_event_id", UUID.randomUUID().toString())
-                                        put("permission_type", selectedLeaveType)
-                                        put("date_from", selectedLeaveDateFrom.toString())
-                                        put("date_to", (selectedLeaveDateTo ?: selectedLeaveDateFrom).toString())
-                                        put("reason", leaveReason)
-                                        attachmentBase64?.let { put("attachment_base64", it) }
-                                    }
                                     val result = withContext(Dispatchers.IO) {
-                                        runtime.auth.authorized(accountReference) {
-                                            runtime.api.employeeRequest("POST", "/leave/requests", body, it.accessToken, it.deviceSessionId)
-                                        }
+                                        leaveSubmission.submit(body)
                                     }
+                                    pendingLeave = runCatching { leaveSubmission.pending() }.getOrElse { body }
                                     isSubmittingLeave = false
                                     when (result) {
                                         is MobileResult.Success -> {
-                                            leaveFeedbackMessage = "Pengajuan izin berhasil dikirim ke HRIS."
+                                            leaveFeedbackMessage = "Pengajuan #${result.value.optLong("id")} diterima HRIS dan menunggu keputusan."
                                             isLeaveError = false
                                             selectedLeaveDateFrom = null
                                             selectedLeaveDateTo = null
@@ -1276,7 +1293,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                             colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Text(if (isSubmittingLeave) "Mengirimkan…" else "Kirim Pengajuan Izin", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(if (isSubmittingLeave) "Mengirimkan…" else if (pendingLeave != null) "Periksa / kirim ulang" else "Kirim Pengajuan Izin", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                     }
                 }
@@ -1286,6 +1303,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Pengajuan Koreksi Presensi", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
                         Text("Gunakan untuk mengajukan koreksi bila terjadi lupa check-in/check-out atau kendala operasional lapangan.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                        Text("Untuk shift malam, pilih tanggal mulai shift meskipun jam pulang sudah melewati tengah malam.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
                         Text("Jenis Koreksi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
                         val regularizationsList = listOf(
@@ -1299,6 +1317,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                 val isSelected = selectedRegType == id
                                 Surface(
                                     onClick = { selectedRegType = id },
+                                    enabled = canEditReg,
                                     shape = RoundedCornerShape(10.dp),
                                     color = if (isSelected) AttendanceColors.Navy else Color.White,
                                     border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
@@ -1327,7 +1346,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     shape = RoundedCornerShape(12.dp),
                                     singleLine = true
                                 )
-                                Box(modifier = Modifier.matchParentSize().clickable { pickDate(selectedWorkDate) { selectedWorkDate = it } })
+                                Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickDate(selectedWorkDate) { selectedWorkDate = it } })
                             }
                             Box(modifier = Modifier.weight(1f)) {
                                 OutlinedTextField(
@@ -1341,13 +1360,14 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     shape = RoundedCornerShape(12.dp),
                                     singleLine = true
                                 )
-                                Box(modifier = Modifier.matchParentSize().clickable { pickTime(actualTime) { actualTime = it } })
+                                Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickTime(actualTime) { actualTime = it } })
                             }
                         }
 
                         OutlinedTextField(
                             value = regReason,
-                            onValueChange = { regReason = it },
+                            onValueChange = { if (it.length <= 2000) regReason = it },
+                            enabled = canEditReg,
                             label = { Text("Alasan Koreksi Jam", fontSize = 12.sp) },
                             placeholder = { Text("Contoh: Bertugas langsung di lapangan mendadak bersama tim.", fontSize = 12.sp) },
                             modifier = Modifier.fillMaxWidth().height(90.dp),
@@ -1389,7 +1409,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color(0xFFDC2626),
-                                            modifier = Modifier.clickable {
+                                            modifier = Modifier.clickable(enabled = canEditReg) {
                                                 regAttachmentBase64 = null
                                                 regAttachmentName = null
                                             }
@@ -1406,6 +1426,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                                 regCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
                                             }
                                         },
+                                        enabled = canEditReg,
                                         shape = RoundedCornerShape(12.dp),
                                         color = Color(0xFFF1F5F9),
                                         border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
@@ -1423,6 +1444,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     }
                                     Surface(
                                         onClick = { regFilePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                                        enabled = canEditReg,
                                         shape = RoundedCornerShape(12.dp),
                                         color = Color(0xFFF1F5F9),
                                         border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
@@ -1443,34 +1465,34 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                         }
 
                         regFeedbackMessage?.let { Notice(it, isRegError) }
+                        if (pendingReg != null) Notice("Hasil pengiriman belum pasti. Periksa / kirim ulang pengajuan yang sama.", true)
 
                         Button(
                             onClick = {
+                                if (isSubmittingReg) return@Button
                                 if (selectedWorkDate == null || actualTime.isBlank() || regReason.isBlank()) {
                                     regFeedbackMessage = "Lengkapi tanggal, jam, dan alasan koreksi."
                                     isRegError = true
                                     return@Button
                                 }
+                                val body = JSONObject().apply {
+                                    put("regularization_type", selectedRegType)
+                                    put("date", selectedWorkDate.toString())
+                                    put("time", actualTime)
+                                    put("reason", regReason.trim())
+                                    regAttachmentBase64?.let { put("attachment_base64", it) }
+                                }
                                 isSubmittingReg = true
                                 isRegError = false
                                 scope.launch {
-                                    val body = JSONObject().apply {
-                                        put("client_event_id", UUID.randomUUID().toString())
-                                        put("regularization_type", selectedRegType)
-                                        put("date", selectedWorkDate.toString())
-                                        put("time", actualTime)
-                                        put("reason", regReason)
-                                        regAttachmentBase64?.let { put("attachment_base64", it) }
-                                    }
                                     val result = withContext(Dispatchers.IO) {
-                                        runtime.auth.authorized(accountReference) {
-                                            runtime.api.employeeRequest("POST", "/regularizations", body, it.accessToken, it.deviceSessionId)
-                                        }
+                                        regSubmission.submit(body)
                                     }
+                                    pendingReg = runCatching { regSubmission.pending() }.getOrElse { body }
                                     isSubmittingReg = false
                                     when (result) {
                                         is MobileResult.Success -> {
-                                            regFeedbackMessage = "Pengajuan koreksi jam berhasil dikirim ke atasan."
+                                            regFeedbackMessage = "Pengajuan #${result.value.optLong("id")} diterima HRIS dan menunggu keputusan."
                                             isRegError = false
                                             selectedWorkDate = null
                                             actualTime = ""
@@ -1491,7 +1513,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                             colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
                             modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) {
-                            Text(if (isSubmittingReg) "Memproses…" else "Kirim Pengajuan Koreksi", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(if (isSubmittingReg) "Memproses…" else if (pendingReg != null) "Periksa / kirim ulang" else "Kirim Pengajuan Koreksi", fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                     }
                 }
@@ -1509,6 +1531,8 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                     }
 
                     // Filter Chips (Semua, Izin, Koreksi)
+                    Text("Menampilkan hingga 30 pengajuan terbaru per kategori.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                    historyError?.let { Notice(it, true) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("all" to "Semua", "leave" to "Izin / Cuti", "reg" to "Koreksi Presensi").forEach { (filterKey, label) ->
                             val isSelected = historyFilter == filterKey
@@ -1535,7 +1559,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                         val leaves = if (historyFilter == "all" || historyFilter == "leave") leaveHistory.orEmpty() else emptyList()
                         val regs = if (historyFilter == "all" || historyFilter == "reg") regHistory.orEmpty() else emptyList()
 
-                        if (leaves.isEmpty() && regs.isEmpty()) {
+                        if (leaves.isEmpty() && regs.isEmpty() && historyError == null) {
                             Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     AttendanceIcon(AttendanceGlyph.Document, Modifier.size(32.dp), AttendanceColors.Muted)
@@ -1549,15 +1573,9 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                 val (statusText, statusBg, statusColor) = when (item.status.uppercase()) {
                                     "APPROVED" -> Triple("Disetujui ✓", Color(0xFFE6F4EA), Color(0xFF137333))
                                     "REJECTED" -> Triple("Ditolak", Color(0xFFFCE8E6), Color(0xFFC5221F))
-                                    else -> Triple("Menunggu Review", Color(0xFFFEF3C7), Color(0xFF92400E))
+                                    else -> Triple(requestStatusLabel(item.status), Color(0xFFFEF3C7), Color(0xFF92400E))
                                 }
-                                val typeLabel = when (item.leaveType.lowercase()) {
-                                    "annual" -> "Cuti"
-                                    "sakit" -> "Sakit"
-                                    "izin" -> "Izin"
-                                    "special" -> "Cuti Khusus"
-                                    else -> item.leaveType.replaceFirstChar { it.uppercase() }
-                                }
+                                val typeLabel = leaveRequestLabel(item.requestKind, item.leaveType)
                                 fun formatIso(isoDate: String): String = runCatching { LocalDate.parse(isoDate).format(dateFormatter) }.getOrDefault(isoDate)
                                 val fromDisp = formatIso(item.dateFrom)
                                 val toDisp = formatIso(item.dateTo)
@@ -1589,15 +1607,9 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                 val (statusText, statusBg, statusColor) = when (item.status.uppercase()) {
                                     "APPROVED" -> Triple("Disetujui ✓", Color(0xFFE6F4EA), Color(0xFF137333))
                                     "REJECTED" -> Triple("Ditolak", Color(0xFFFCE8E6), Color(0xFFC5221F))
-                                    else -> Triple("Menunggu Approval", Color(0xFFFEF3C7), Color(0xFF92400E))
+                                    else -> Triple(requestStatusLabel(item.status), Color(0xFFFEF3C7), Color(0xFF92400E))
                                 }
-                                val typeLabel = when (item.correctionType.lowercase()) {
-                                    "missing_checkin" -> "Error-In"
-                                    "missing_checkout" -> "Error-Out"
-                                    "update_checkin" -> "Correct-In"
-                                    "update_checkout" -> "Correct-Out"
-                                    else -> item.correctionType.replaceFirstChar { it.uppercase() }
-                                }
+                                val typeLabel = regularizationLabel(item.regularizationType ?: item.correctionType)
                                 val workDateFormatted = runCatching { LocalDate.parse(item.workDate).format(dateFormatter) }.getOrDefault(item.workDate)
 
                                 Surface(shape = RoundedCornerShape(16.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE5E7EB)), modifier = Modifier.fillMaxWidth()) {
@@ -1614,6 +1626,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                             }
                                         }
                                         Text("Tanggal Kerja: $workDateFormatted", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                        item.time?.let { Text("Jam diajukan: $it", fontSize = 12.sp, color = AttendanceColors.Muted) }
                                         if (!item.reason.isNullOrBlank()) {
                                             Text("Alasan: ${item.reason}", fontSize = 11.5.sp, color = AttendanceColors.Navy)
                                         }
