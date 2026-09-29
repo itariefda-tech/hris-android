@@ -2029,6 +2029,7 @@ internal fun DataRecordPage(
     val scope = rememberCoroutineScope()
     var payload by remember { mutableStateOf<PersonalArchivePayload?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var isProfileExpanded by remember(accountReference) { mutableStateOf(false) }
 
     // Upload Form State
     val documentTypes = listOf(
@@ -2156,22 +2157,54 @@ internal fun DataRecordPage(
                 "profile" -> {
                     if (payload != null) {
                         val data = payload!!
+                        val profileFields = data.profileArchiveFields()
+                        val collapsedCount = profileArchiveCollapsedCount(profileFields.size)
+                        val visibleProfileFields = if (isProfileExpanded) profileFields else profileFields.take(collapsedCount)
                         AttendancePanel {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Profile Archive", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
                                 Text(data.name, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                 HorizontalDivider(color = Color(0xFFE2E8F0))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("NIK", fontSize = 12.sp, color = AttendanceColors.Muted)
-                                    Text(data.nik, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                visibleProfileFields.forEach { field ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0xFFF8FAFC),
+                                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                                        ) {
+                                            Text(field.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Muted)
+                                            Text(
+                                                field.value,
+                                                modifier = Modifier.fillMaxWidth(),
+                                                fontSize = 12.5.sp,
+                                                lineHeight = 18.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AttendanceColors.Navy,
+                                            )
+                                        }
+                                    }
                                 }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("No HP", fontSize = 12.sp, color = AttendanceColors.Muted)
-                                    Text(data.phone, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Address", fontSize = 12.sp, color = AttendanceColors.Muted)
-                                    Text(data.address, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                if (profileFields.size > collapsedCount) {
+                                    Text(
+                                        "${visibleProfileFields.size} dari ${profileFields.size} informasi ditampilkan",
+                                        fontSize = 11.sp,
+                                        color = AttendanceColors.Muted,
+                                    )
+                                    TextButton(
+                                        onClick = { isProfileExpanded = !isProfileExpanded },
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                                    ) {
+                                        Text(
+                                            if (isProfileExpanded) "Show less" else "Read more...",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AttendanceColors.Teal,
+                                        )
+                                    }
                                 }
                             }
                         }

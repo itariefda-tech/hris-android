@@ -83,6 +83,21 @@ authority: bootstrap roles/capabilities are presentation state only.
 
 ## Verification status
 
+### Profile Archive UAT presentation
+
+Debug/UAT builds allow screenshots for visual acceptance; release builds retain the
+window-level secure-capture flag. Profile Archive consumes the existing private
+personal projection and shows the most operationally useful 60% of its fields first.
+Each label and value uses a bounded stacked row with 5 dp separation so long values
+such as Address wrap without colliding. `Read more...` reveals the remaining fields
+and `Show less` restores the bounded initial view. No synthetic profile data is used
+at runtime; unavailable server fields render as `-`.
+
+Local verification on 2026-09-29: `testDebugUnitTest` passed 54/54 with no skips,
+`assembleDebug` and `lintDebug` passed, and the resulting debug APK SHA-256 is
+`909fdf0d1da35508da10c2d44f20b40fbbe286395ed55901407b5ff828ffe91f`.
+No ADB device was connected, so physical screenshot/layout acceptance remains UAT.
+
 ### Dashboard request recovery
 
 The active Izin/Koreksi dashboard supports Cuti, Izin, Sakit, Izin Khusus,

@@ -34,7 +34,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Visual UAT needs screenshots. Keep capture blocked in release builds where
+        // profile, document and payroll surfaces may contain sensitive information.
+        if (!BuildConfig.DEBUG) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         val runtime = id.my.feira.app.hris.mobile.auth.MobileRuntime.from(applicationContext)
         val api = runtime.api
         val repository = runtime.auth
