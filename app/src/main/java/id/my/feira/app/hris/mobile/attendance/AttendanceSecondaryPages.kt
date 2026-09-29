@@ -1333,6 +1333,31 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                             }
                         }
 
+                        val regTypeHint = when (selectedRegType) {
+                            "missing_checkin" -> "Error-In: Belum check-in karena kendala aplikasi/perangkat atau terlupa. Langsung ajukan tanpa check-in."
+                            "missing_checkout" -> "Error-Out: Belum check-out karena kendala aplikasi/perangkat atau terlupa. Langsung ajukan tanpa check-out."
+                            "update_checkin" -> "Correct-In: Sudah check-in sebelumnya dan ingin mengajukan koreksi jam masuk yang sebenarnya."
+                            "update_checkout" -> "Correct-Out: Sudah check-out sebelumnya dan ingin mengajukan koreksi jam pulang yang sebenarnya."
+                            else -> ""
+                        }
+                        if (regTypeHint.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = AttendanceColors.Teal.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, AttendanceColors.Teal.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(16.dp), AttendanceColors.Teal)
+                                    Text(regTypeHint, fontSize = 11.5.sp, color = AttendanceColors.Navy, lineHeight = 16.sp)
+                                }
+                            }
+                        }
+
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Box(modifier = Modifier.weight(1.3f)) {
                                 OutlinedTextField(
