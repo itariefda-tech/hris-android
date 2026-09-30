@@ -46,6 +46,8 @@ fun AttendanceScreen(
     onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?, method: String, qrData: String?, accuracy: Float?, capturedAt: String?) -> Unit,
     onLogout: () -> Unit,
     availableSections: List<String> = emptyList(),
+    leaveRequestEnabled: Boolean = true,
+    leaveDisabledReason: String? = null,
     onOpenSection: (String) -> Unit = {},
 ) {
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -260,6 +262,7 @@ fun AttendanceScreen(
         internetAvailable = internetAvailable, radiusDistanceMeters = radiusDistanceMeters,
         onCheckin = { submit("checkin") }, onCheckout = { submit("checkout") }, onLogout = onLogout,
         availableSections = availableSections, onOpenSection = onOpenSection,
+        leaveRequestEnabled = leaveRequestEnabled, leaveDisabledReason = leaveDisabledReason,
         selfieContent = {
             Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
                 val photo = capturedBitmap

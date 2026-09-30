@@ -22,14 +22,15 @@ import org.json.JSONObject
 import java.util.UUID
 
 @Composable
-fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable (List<String>, (String) -> Unit) -> Unit) {
-    val context = LocalContext.current.applicationContext
-    val runtime = remember { MobileRuntime.from(context) }
-    val scope = rememberCoroutineScope()
-    val account = snapshot.accountReference
+fun EmployeeWorkspace(
+    snapshot: BootstrapSnapshot,
+    attendance: @Composable (List<String>, Boolean, String?, (String) -> Unit) -> Unit,
+) {
+    val leaveCapability = snapshot.capabilities["leave"]
+    val leaveRequestEnabled = leaveCapability?.enabled == true
     val tabs = buildList {
         add("Presensi"); add("Antrean"); add("Jadwal")
-        if (snapshot.capabilities["leave"]?.enabled == true) add("Izin")
+        if (leaveRequestEnabled) add("Izin")
         if (snapshot.capabilities["regularizations"]?.enabled == true) add("Koreksi")
         if (snapshot.capabilities["notifications"]?.enabled == true) add("Notifikasi")
         if (snapshot.capabilities["payslips"]?.enabled == true) add("Gaji")
@@ -38,7 +39,7 @@ fun EmployeeWorkspace(snapshot: BootstrapSnapshot, attendance: @Composable (List
     }
 
     Box(Modifier.fillMaxSize()) {
-        attendance(tabs) { destination ->
+        attendance(tabs, leaveRequestEnabled, leaveCapability?.reason) { destination ->
             // Navigasi ditangani terpadu di dalam AttendanceDashboard
         }
     }

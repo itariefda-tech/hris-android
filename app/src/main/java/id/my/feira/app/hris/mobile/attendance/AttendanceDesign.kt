@@ -98,6 +98,8 @@ internal fun AttendanceDashboard(
     onCheckout: () -> Unit,
     onLogout: () -> Unit,
     availableSections: List<String>,
+    leaveRequestEnabled: Boolean = true,
+    leaveDisabledReason: String? = null,
     onOpenSection: (String) -> Unit,
     selfieContent: @Composable () -> Unit,
     gpsBusy: Boolean = false,
@@ -203,6 +205,7 @@ internal fun AttendanceDashboard(
                     activeSubTab = "schedule"
                 }
                 "form izin", "form_izin", "izin" -> {
+                    if (!leaveRequestEnabled) return
                     activePage = "Izin"
                     activeSubTab = "form_izin"
                 }
@@ -355,7 +358,11 @@ internal fun AttendanceDashboard(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Shortcut("Masuk / Pulang", AttendanceGlyph.Enter, activePage == "Masuk / Pulang", iconColor = Color(0xFF0D9488), isMock = false) { openSection("Masuk / Pulang") }
                     Shortcut("Jadwal", AttendanceGlyph.Calendar, activePage == "Jadwal", iconColor = Color(0xFF2563EB), isMock = false) { openSection("Jadwal") }
-                    Shortcut("Izin", AttendanceGlyph.Document, activePage == "Izin", iconColor = Color(0xFFD97706), isMock = false) { openSection("Izin") }
+                    Shortcut(
+                        "Izin", AttendanceGlyph.Document, activePage == "Izin",
+                        iconColor = Color(0xFFD97706), isMock = false,
+                        enabled = leaveRequestEnabled,
+                    ) { openSection("Izin") }
                     Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", iconColor = Color(0xFF7C3AED), isMock = false) { openSection("Report") }
                     Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", iconColor = Color(0xFFE11D48), isMock = false) { openSection("Data record") }
                 }
@@ -543,7 +550,12 @@ internal fun AttendanceDashboard(
                     }
                     "Antrean" -> AntreanPage(accountReference = accountReference, onNavigate = { openSection(it) })
                     "Jadwal" -> JadwalNotifPage(today = today, accountReference = accountReference, initialSubTab = activeSubTab.ifBlank { "schedule" })
-                    "Izin" -> IzinPage(accountReference = accountReference, initialSubTab = activeSubTab.ifBlank { "form_izin" })
+                    "Izin" -> IzinPage(
+                        accountReference = accountReference,
+                        initialSubTab = activeSubTab.ifBlank { "form_izin" },
+                        leaveRequestEnabled = leaveRequestEnabled,
+                        leaveDisabledReason = leaveDisabledReason,
+                    )
                     "Koreksi" -> KoreksiPage(accountReference = accountReference)
                     "Gaji" -> GajiPage(accountReference = accountReference)
                     "Data record" -> DataRecordPage(
@@ -582,7 +594,13 @@ internal fun AttendanceDashboard(
             }
 
             // FLOATING BOTTOM NAV BAR
-            val navPages = listOf("Masuk / Pulang", "Jadwal", "Izin", "Report", "Data record")
+            val navPages = buildList {
+                add("Masuk / Pulang")
+                add("Jadwal")
+                if (leaveRequestEnabled) add("Izin")
+                add("Report")
+                add("Data record")
+            }
             val currentNavIndex = navPages.indexOf(activePage)
             if (currentNavIndex >= 0) {
                 Box(
@@ -802,23 +820,29 @@ private fun RowScope.Shortcut(
     selected: Boolean,
     iconColor: Color,
     isMock: Boolean = false,
+    enabled: Boolean = true,
     action: () -> Unit
 ) {
     Surface(
         onClick = action,
+        enabled = enabled,
         modifier = Modifier
             .weight(1f)
             .height(58.dp)
             .semantics {
-                contentDescription = if (isMock) "$label (Mock)" else label
+                contentDescription = when {
+                    !enabled -> "$label tidak tersedia"
+                    isMock -> "$label (Mock)"
+                    else -> label
+                }
             },
         shape = RoundedCornerShape(16.dp),
-        color = Color.White.copy(alpha = 0.95f),
+        color = if (enabled) Color.White.copy(alpha = 0.95f) else Color(0xFFE2E8F0),
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) iconColor else Color(0xFFE2E8F0)
+            color = if (enabled && selected) iconColor else Color(0xFFCBD5E1)
         ),
-        shadowElevation = if (selected) 6.dp else 3.5.dp
+        shadowElevation = if (enabled && selected) 6.dp else 0.dp
     ) {
         Box(
             modifier = Modifier
@@ -833,7 +857,7 @@ private fun RowScope.Shortcut(
                     .align(Alignment.BottomEnd)
                     .offset(x = 10.dp, y = 12.dp)
                     .graphicsLayer(alpha = if (selected) 0.18f else 0.10f),
-                tint = iconColor
+                tint = if (enabled) iconColor else AttendanceColors.Muted
             )
 
             // Icon utama yang diwarnai warna-warni
@@ -842,11 +866,11 @@ private fun RowScope.Shortcut(
                 modifier = Modifier
                     .size(26.dp)
                     .align(Alignment.Center),
-                tint = iconColor
+                tint = if (enabled) iconColor else AttendanceColors.Muted
             )
 
             // Indikator aktif elegan di bagian bawah kartu saat tab dipilih
-            if (selected) {
+            if (selected && enabled) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -2128,6 +2152,4 @@ internal fun FloatingAttendanceSuccessAlert(
         }
     }
 }
-
-
 

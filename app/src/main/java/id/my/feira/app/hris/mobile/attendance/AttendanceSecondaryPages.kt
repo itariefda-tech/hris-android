@@ -834,7 +834,12 @@ internal fun KoreksiPage(accountReference: String) {
 }
 
 @Composable
-internal fun IzinPage(accountReference: String, initialSubTab: String = "form_izin") {
+internal fun IzinPage(
+    accountReference: String,
+    initialSubTab: String = "form_izin",
+    leaveRequestEnabled: Boolean = true,
+    leaveDisabledReason: String? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val runtime = remember { MobileRuntime.from(context) }
@@ -887,7 +892,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
     var isSubmittingReg by remember { mutableStateOf(false) }
     var regFeedbackMessage by remember { mutableStateOf<String?>(null) }
     var isRegError by remember { mutableStateOf(false) }
-    val canEditLeave = !isSubmittingLeave && pendingLeave == null
+    val canEditLeave = leaveRequestEnabled && !isSubmittingLeave && pendingLeave == null
     val canEditReg = !isSubmittingReg && pendingReg == null
 
     // --- State Riwayat Gabungan ---
@@ -1080,6 +1085,22 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Permohonan Izin / Cuti Kerja", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
                         Text("Pilih jenis izin, tentukan periode tanggal, dan sertakan surat pendukung bila diperlukan.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                        if (!leaveRequestEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF1F5F9),
+                                border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    "Pengajuan izin/cuti sedang dinonaktifkan oleh perusahaan" +
+                                        (leaveDisabledReason?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "."),
+                                    color = AttendanceColors.Muted,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(12.dp),
+                                )
+                            }
+                        }
 
                         Text("Jenis Izin / Ketidakhadiran", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
                         val leaveTypes = listOf(
@@ -1095,7 +1116,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     onClick = { selectedLeaveType = id },
                                     enabled = canEditLeave,
                                     shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) AttendanceColors.Navy else Color.White,
+                                    color = if (!canEditLeave) Color(0xFFF1F5F9) else if (isSelected) AttendanceColors.Navy else Color.White,
                                     border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
                                 ) {
                                     Text(
@@ -1103,7 +1124,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                         Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) Color.White else AttendanceColors.Navy
+                                        color = if (!canEditLeave) AttendanceColors.Muted else if (isSelected) Color.White else AttendanceColors.Navy
                                     )
                                 }
                             }
@@ -1118,6 +1139,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     label = { Text("Tgl Mulai", fontSize = 11.sp) },
                                     placeholder = { Text("09-09-2026", fontSize = 12.sp) },
                                     trailingIcon = { AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy) },
+                                    enabled = canEditLeave,
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
                                     singleLine = true
@@ -1132,6 +1154,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     label = { Text("Tgl Selesai", fontSize = 11.sp) },
                                     placeholder = { Text("09-09-2026", fontSize = 12.sp) },
                                     trailingIcon = { AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy) },
+                                    enabled = canEditLeave,
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
                                     singleLine = true
@@ -1288,7 +1311,7 @@ internal fun IzinPage(accountReference: String, initialSubTab: String = "form_iz
                                     }
                                 }
                             },
-                            enabled = !isSubmittingLeave,
+                            enabled = canEditLeave,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
                             modifier = Modifier.fillMaxWidth().height(48.dp)

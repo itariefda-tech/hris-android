@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     if (snapshot.capabilities["supervisor_approvals"]?.enabled == true && snapshot.roles.contains("supervisor")) {
                         id.my.feira.app.hris.mobile.supervisor.SupervisorWorkspace(snapshot, logout)
                     } else {
-                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, openSection -> AttendanceScreen(
+                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, leaveRequestEnabled, leaveDisabledReason, openSection -> AttendanceScreen(
                         displayName = snapshot.displayName,
                         accountReference = snapshot.accountReference,
                         todayContext = today,
@@ -127,6 +127,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onLogout = logout,
                         availableSections = sections,
+                        leaveRequestEnabled = leaveRequestEnabled,
+                        leaveDisabledReason = leaveDisabledReason,
                         onOpenSection = openSection,
                     ) }
                     }
