@@ -26,6 +26,22 @@ class EmployeeRequestsTest {
         assertEquals("Status belum dikenali", requestStatusLabel("new_server_state"))
     }
 
+    @Test fun unifiedRegularizationMappingAndReasonFormatting() {
+        assertEquals("missing_checkin", resolveRegularizationType("in", "error"))
+        assertEquals("missing_checkout", resolveRegularizationType("out", "error"))
+        assertEquals("update_checkin", resolveRegularizationType("in", "correct"))
+        assertEquals("update_checkout", resolveRegularizationType("out", "correct"))
+
+        assertEquals("[Error device]", formatStandardizedReason("error_device"))
+        assertEquals("[Error GPS]", formatStandardizedReason("error_gps"))
+        assertEquals("[Error selfie]", formatStandardizedReason("error_selfie"))
+        assertEquals("[Lupa]", formatStandardizedReason("forgot"))
+        assertEquals("[Tidak ada device]", formatStandardizedReason("no_device"))
+        assertEquals("[Lainnya] Sedang pemadaman listrik", formatStandardizedReason("other", "Sedang pemadaman listrik"))
+        assertEquals("[Lainnya]", formatStandardizedReason("other", ""))
+        assertEquals(6, STANDARDIZED_REGULARIZATION_REASONS.size)
+    }
+
     @Test fun lostResponseAndScreenRecreationRetryExactPersistedBody() {
         var stored: String? = null
         val bodies = mutableListOf<String>()

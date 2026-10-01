@@ -28,6 +28,40 @@ internal fun regularizationLabel(type: String): String = when (type.lowercase())
     else -> "Koreksi Presensi"
 }
 
+internal data class StandardRegularizationReason(
+    val code: String,
+    val label: String,
+    val description: String,
+)
+
+internal val STANDARDIZED_REGULARIZATION_REASONS = listOf(
+    StandardRegularizationReason("error_device", "1. Error device", "Kendala aplikasi / smartphone"),
+    StandardRegularizationReason("error_gps", "2. Error GPS", "Sinyal lokasi / GPS jumping"),
+    StandardRegularizationReason("error_selfie", "3. Error selfie", "Kamera gagal memproses foto wajah"),
+    StandardRegularizationReason("forgot", "4. Lupa", "Terlupa melakukan presensi"),
+    StandardRegularizationReason("no_device", "5. Tidak ada device", "Baterai habis / perangkat rusak / tertinggal"),
+    StandardRegularizationReason("other", "6. Lainnya", "Alasan operasional atau keadaan khusus lainnya"),
+)
+
+internal fun resolveRegularizationType(direction: String, condition: String): String =
+    when (direction.lowercase() to condition.lowercase()) {
+        "in" to "error" -> "missing_checkin"
+        "out" to "error" -> "missing_checkout"
+        "in" to "correct" -> "update_checkin"
+        else -> "update_checkout"
+    }
+
+internal fun formatStandardizedReason(reasonCode: String, customDetail: String = ""): String =
+    when (reasonCode.lowercase()) {
+        "error_device" -> "[Error device]"
+        "error_gps" -> "[Error GPS]"
+        "error_selfie" -> "[Error selfie]"
+        "forgot" -> "[Lupa]"
+        "no_device" -> "[Tidak ada device]"
+        "other" -> if (customDetail.isNotBlank()) "[Lainnya] ${customDetail.trim()}" else "[Lainnya]"
+        else -> if (customDetail.isNotBlank()) customDetail.trim() else "[Error device]"
+    }
+
 internal fun requestStatusLabel(status: String): String = when (status.uppercase()) {
     "APPROVED" -> "Disetujui ✓"
     "REJECTED" -> "Ditolak"
