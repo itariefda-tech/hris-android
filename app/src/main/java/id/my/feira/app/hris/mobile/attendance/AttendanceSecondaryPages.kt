@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.my.feira.app.hris.mobile.auth.MobileResult
@@ -882,18 +883,21 @@ internal fun IzinPage(
     var isLeaveError by remember { mutableStateOf(false) }
 
     // --- State Form Koreksi ---
-    var regFormMode by remember(accountReference) { mutableStateOf("unified") } // "unified" | "classic"
-    var selectedDirection by remember(accountReference) { mutableStateOf("in") } // "in" | "out"
-    var selectedCondition by remember(accountReference) { mutableStateOf("error") } // "error" | "correct"
+    var selectedDirection by remember(accountReference) {
+        val restoredType = pendingReg?.optString("regularization_type") ?: ""
+        mutableStateOf(if (restoredType.endsWith("_out")) "out" else "in")
+    }
+    var selectedCondition by remember(accountReference) {
+        val restoredType = pendingReg?.optString("regularization_type") ?: ""
+        mutableStateOf(if (restoredType.startsWith("update_")) "correct" else "error")
+    }
     var selectedReasonCode by remember(accountReference) { mutableStateOf("error_device") }
     var reasonMenuExpanded by remember { mutableStateOf(false) }
     var otherReasonDetail by remember(accountReference) { mutableStateOf("") }
 
-    var selectedRegType by remember(accountReference) { mutableStateOf(pendingReg?.optString("regularization_type") ?: "missing_checkin") }
     var selectedWorkDate by remember(accountReference) { mutableStateOf(restoredDate(pendingReg, "date")) }
     val workDateDisplay = selectedWorkDate?.format(dateFormatter).orEmpty()
     var actualTime by remember(accountReference) { mutableStateOf(pendingReg?.optString("time").orEmpty()) }
-    var regReason by remember(accountReference) { mutableStateOf(pendingReg?.optString("reason").orEmpty()) }
     var regAttachmentBase64 by remember(accountReference) { mutableStateOf(pendingReg?.optString("attachment_base64")?.takeIf { it.isNotBlank() }) }
     var regAttachmentName by remember(accountReference) { mutableStateOf(regAttachmentBase64?.let { "Lampiran pengajuan tersimpan" }) }
     var isSubmittingReg by remember { mutableStateOf(false) }
@@ -1334,339 +1338,198 @@ internal fun IzinPage(
                         // Header Title & Subtitle
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                if (regFormMode == "unified") "Form Perbaikan Kehadiran" else "Pengajuan Koreksi Presensi",
+                                "Form Perbaikan Kehadiran",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 17.sp,
                                 color = AttendanceColors.Navy
                             )
                             Text(
-                                if (regFormMode == "unified")
-                                    "Form terpadu perbaikan presensi masuk/pulang dengan kendala terverifikasi."
-                                else
-                                    "Gunakan untuk mengajukan koreksi bila terjadi lupa check-in/check-out atau kendala operasional lapangan.",
+                                "Gunakan untuk perbaikan presensi masuk atau pulang dengan kendala operasional lapangan.",
                                 fontSize = 12.sp,
                                 color = AttendanceColors.Muted
                             )
                             Text("Untuk shift malam, pilih tanggal mulai shift meskipun jam pulang sudah melewati tengah malam.", fontSize = 12.sp, color = AttendanceColors.Muted)
                         }
 
-                        // Mode Selector (Migrasi Halus: Form Terpadu vs Mode Klasik)
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = Color(0xFFF1F5F9),
-                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Surface(
-                                    onClick = { regFormMode = "unified" },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (regFormMode == "unified") AttendanceColors.Navy else Color.Transparent,
-                                    modifier = Modifier.weight(1f).height(34.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            "Form Terpadu (Baru)",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (regFormMode == "unified") FontWeight.Bold else FontWeight.Medium,
-                                            color = if (regFormMode == "unified") Color.White else AttendanceColors.Navy
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    onClick = { regFormMode = "classic" },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (regFormMode == "classic") AttendanceColors.Navy else Color.Transparent,
-                                    modifier = Modifier.weight(1f).height(34.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            "Mode Klasik (4 Tombol)",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (regFormMode == "classic") FontWeight.Bold else FontWeight.Medium,
-                                            color = if (regFormMode == "classic") Color.White else AttendanceColors.Navy
-                                        )
+                        // Arah Presensi Toggle (In vs Out)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Arah Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("in" to "Masuk (In)", "out" to "Pulang (Out)").forEach { (dir, label) ->
+                                    val isSelected = selectedDirection == dir
+                                    Surface(
+                                        onClick = { selectedDirection = dir },
+                                        enabled = canEditReg,
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) AttendanceColors.Navy else Color.White,
+                                        border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                                        modifier = Modifier.weight(1f).height(42.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                label,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) Color.White else AttendanceColors.Navy
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        if (regFormMode == "unified") {
-                            // --- FORM TERPADU BARU ---
-                            // 1. Arah Presensi Toggle (In vs Out)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("1. Arah Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf("in" to "Masuk (In)", "out" to "Pulang (Out)").forEach { (dir, label) ->
-                                        val isSelected = selectedDirection == dir
-                                        Surface(
-                                            onClick = { selectedDirection = dir },
-                                            enabled = canEditReg,
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (isSelected) AttendanceColors.Navy else Color.White,
-                                            border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1)),
-                                            modifier = Modifier.weight(1f).height(42.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Text(
-                                                    label,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) Color.White else AttendanceColors.Navy
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 2. Kondisi Presensi Toggle (Error vs Koreksi)
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("2. Kondisi Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(
-                                        "error" to "Error (Tidak bisa submit)",
-                                        "correct" to "Koreksi (Sudah submit)"
-                                    ).forEach { (cond, label) ->
-                                        val isSelected = selectedCondition == cond
-                                        Surface(
-                                            onClick = { selectedCondition = cond },
-                                            enabled = canEditReg,
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (isSelected) AttendanceColors.Teal else Color.White,
-                                            border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Teal else Color(0xFFCBD5E1)),
-                                            modifier = Modifier.weight(1f).height(42.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-                                                Text(
-                                                    label,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (isSelected) Color.White else AttendanceColors.Navy,
-                                                    textAlign = TextAlign.Center
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Dynamic Guidance Hint
-                            val currentComputedType = resolveRegularizationType(selectedDirection, selectedCondition)
-                            val dynamicHint = when (currentComputedType) {
-                                "missing_checkin" -> "Error-In: Belum/gagal check-in masuk hari ini karena kendala aplikasi/perangkat atau terlupa. Jam yang diajukan akan menjadi jam masuk Anda."
-                                "missing_checkout" -> "Error-Out: Belum/gagal check-out pulang hari ini karena kendala aplikasi/perangkat atau terlupa. Jam yang diajukan akan menjadi jam pulang Anda."
-                                "update_checkin" -> "Correct-In: Sudah pernah check-in sebelumnya, namun jam masuk tercatat keliru. Jam yang diajukan akan mengoreksi jam masuk tersebut."
-                                else -> "Correct-Out: Sudah pernah check-out sebelumnya, namun jam pulang tercatat keliru. Jam yang diajukan akan mengoreksi jam pulang tersebut."
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = AttendanceColors.Teal.copy(alpha = 0.08f),
-                                border = BorderStroke(1.dp, AttendanceColors.Teal.copy(alpha = 0.25f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(16.dp), AttendanceColors.Teal)
-                                    Text(dynamicHint, fontSize = 11.5.sp, color = AttendanceColors.Navy, lineHeight = 16.sp)
-                                }
-                            }
-
-                            Text("3. Waktu Penugasan", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(modifier = Modifier.weight(1.3f)) {
-                                    OutlinedTextField(
-                                        value = workDateDisplay,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text("Tanggal", fontSize = 11.sp) },
-                                        placeholder = { Text("01-10-2026", fontSize = 12.sp) },
-                                        trailingIcon = { AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        singleLine = true
-                                    )
-                                    Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickDate(selectedWorkDate) { selectedWorkDate = it } })
-                                }
-                                Box(modifier = Modifier.weight(1f)) {
-                                    OutlinedTextField(
-                                        value = actualTime,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text("Jam", fontSize = 11.sp) },
-                                        placeholder = { Text("08:00", fontSize = 12.sp) },
-                                        trailingIcon = { AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(16.dp), AttendanceColors.Navy) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        singleLine = true
-                                    )
-                                    Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickTime(actualTime) { actualTime = it } })
-                                }
-                            }
-
-                            // 4. Dropdown Menu Alasan
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("4. Alasan Perbaikan Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                                val currentReasonObj = STANDARDIZED_REGULARIZATION_REASONS.find { it.code == selectedReasonCode }
-                                    ?: STANDARDIZED_REGULARIZATION_REASONS.first()
-                                Box(modifier = Modifier.fillMaxWidth()) {
+                        // Kondisi Presensi Toggle (Error vs Koreksi)
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Kondisi Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "error" to "Error (Tidak bisa submit)",
+                                    "correct" to "Koreksi (Sudah submit)"
+                                ).forEach { (cond, label) ->
+                                    val isSelected = selectedCondition == cond
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color.White,
-                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                                        onClick = { if (canEditReg) reasonMenuExpanded = true },
-                                        enabled = canEditReg
+                                        onClick = { selectedCondition = cond },
+                                        enabled = canEditReg,
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) AttendanceColors.Teal else Color.White,
+                                        border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Teal else Color(0xFFCBD5E1)),
+                                        modifier = Modifier.weight(1f).height(42.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(verticalArrangement = Arrangement.Center) {
-                                                Text(currentReasonObj.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
-                                                Text(currentReasonObj.description, fontSize = 10.5.sp, color = AttendanceColors.Muted)
-                                            }
-                                            Text("▼", fontSize = 11.sp, color = AttendanceColors.Muted)
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = reasonMenuExpanded,
-                                        onDismissRequest = { reasonMenuExpanded = false }
-                                    ) {
-                                        STANDARDIZED_REGULARIZATION_REASONS.forEach { reasonItem ->
-                                            val isItemActive = reasonItem.code == selectedReasonCode
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Column {
-                                                        Text(
-                                                            reasonItem.label,
-                                                            fontSize = 13.sp,
-                                                            fontWeight = if (isItemActive) FontWeight.Bold else FontWeight.Normal,
-                                                            color = if (isItemActive) AttendanceColors.Teal else AttendanceColors.Navy
-                                                        )
-                                                        Text(reasonItem.description, fontSize = 11.sp, color = AttendanceColors.Muted)
-                                                    }
-                                                },
-                                                onClick = {
-                                                    selectedReasonCode = reasonItem.code
-                                                    reasonMenuExpanded = false
-                                                }
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                            Text(
+                                                label,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isSelected) Color.White else AttendanceColors.Navy,
+                                                textAlign = TextAlign.Center
                                             )
                                         }
                                     }
                                 }
-
-                                if (selectedReasonCode == "other") {
-                                    OutlinedTextField(
-                                        value = otherReasonDetail,
-                                        onValueChange = { if (it.length <= 2000) otherReasonDetail = it },
-                                        enabled = canEditReg,
-                                        label = { Text("Keterangan Alasan Lainnya (Wajib Diisi)", fontSize = 11.5.sp) },
-                                        placeholder = { Text("Tuliskan secara jelas kendala yang dialami...", fontSize = 12.sp) },
-                                        modifier = Modifier.fillMaxWidth().height(90.dp),
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                }
                             }
-                        } else {
-                            // --- MODE KLASIK (4 TOMBOL) ---
-                            Text("Jenis Koreksi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                            val regularizationsList = listOf(
-                                "missing_checkin" to "Error-In",
-                                "missing_checkout" to "Error-Out",
-                                "update_checkin" to "Correct-In",
-                                "update_checkout" to "Correct-Out"
-                            )
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                regularizationsList.forEach { (id, label) ->
-                                    val isSelected = selectedRegType == id
-                                    Surface(
-                                        onClick = { selectedRegType = id },
-                                        enabled = canEditReg,
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (isSelected) AttendanceColors.Navy else Color.White,
-                                        border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Navy else Color(0xFFCBD5E1))
+                        }
+
+                        // Dynamic Guidance Hint
+                        val currentComputedType = resolveRegularizationType(selectedDirection, selectedCondition)
+                        val dynamicHint = when (currentComputedType) {
+                            "missing_checkin" -> "Error-In: Belum/gagal check-in masuk hari ini karena kendala aplikasi/perangkat atau terlupa. Jam yang diajukan akan menjadi jam masuk Anda."
+                            "missing_checkout" -> "Error-Out: Belum/gagal check-out pulang hari ini karena kendala aplikasi/perangkat atau terlupa. Jam yang diajukan akan menjadi jam pulang Anda."
+                            "update_checkin" -> "Correct-In: Sudah pernah check-in sebelumnya, namun jam masuk tercatat keliru. Jam yang diajukan akan mengoreksi jam masuk tersebut."
+                            else -> "Correct-Out: Sudah pernah check-out sebelumnya, namun jam pulang tercatat keliru. Jam yang diajukan akan mengoreksi jam pulang tersebut."
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = AttendanceColors.Teal.copy(alpha = 0.08f),
+                            border = BorderStroke(1.dp, AttendanceColors.Teal.copy(alpha = 0.25f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(16.dp), AttendanceColors.Teal)
+                                Text(dynamicHint, fontSize = 11.5.sp, color = AttendanceColors.Navy, lineHeight = 16.sp)
+                            }
+                        }
+
+                        // Tanggal & Jam Presensi
+                        Text("Tanggal & Jam Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.weight(1.3f)) {
+                                OutlinedTextField(
+                                    value = workDateDisplay,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Tanggal", fontSize = 11.sp) },
+                                    placeholder = { Text("01-10-2026", fontSize = 12.sp) },
+                                    trailingIcon = { AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    singleLine = true
+                                )
+                                Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickDate(selectedWorkDate) { selectedWorkDate = it } })
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                OutlinedTextField(
+                                    value = actualTime,
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Jam", fontSize = 11.sp) },
+                                    placeholder = { Text("08:00", fontSize = 12.sp) },
+                                    trailingIcon = { AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(16.dp), AttendanceColors.Navy) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    singleLine = true
+                                )
+                                Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickTime(actualTime) { actualTime = it } })
+                            }
+                        }
+
+                        // Dropdown Menu Alasan Perbaikan Presensi
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Alasan Perbaikan Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                            val currentReasonObj = STANDARDIZED_REGULARIZATION_REASONS.find { it.code == selectedReasonCode }
+                                ?: STANDARDIZED_REGULARIZATION_REASONS.first()
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                                    onClick = { if (canEditReg) reasonMenuExpanded = true },
+                                    enabled = canEditReg
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(
-                                            label,
-                                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) Color.White else AttendanceColors.Navy
+                                        Column(verticalArrangement = Arrangement.Center) {
+                                            Text(currentReasonObj.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                            Text(currentReasonObj.description, fontSize = 10.5.sp, color = AttendanceColors.Muted)
+                                        }
+                                        Text("▼", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = reasonMenuExpanded,
+                                    onDismissRequest = { reasonMenuExpanded = false }
+                                ) {
+                                    STANDARDIZED_REGULARIZATION_REASONS.forEach { reasonItem ->
+                                        val isItemActive = reasonItem.code == selectedReasonCode
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(
+                                                        reasonItem.label,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = if (isItemActive) FontWeight.Bold else FontWeight.Normal,
+                                                        color = if (isItemActive) AttendanceColors.Teal else AttendanceColors.Navy
+                                                    )
+                                                    Text(reasonItem.description, fontSize = 11.sp, color = AttendanceColors.Muted)
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedReasonCode = reasonItem.code
+                                                reasonMenuExpanded = false
+                                            }
                                         )
                                     }
                                 }
                             }
 
-                            val regTypeHint = when (selectedRegType) {
-                                "missing_checkin" -> "Error-In: Belum check-in karena kendala aplikasi/perangkat atau terlupa. Langsung ajukan tanpa check-in."
-                                "missing_checkout" -> "Error-Out: Belum check-out karena kendala aplikasi/perangkat atau terlupa. Langsung ajukan tanpa check-out."
-                                "update_checkin" -> "Correct-In: Sudah check-in sebelumnya dan ingin mengajukan koreksi jam masuk yang sebenarnya."
-                                "update_checkout" -> "Correct-Out: Sudah check-out sebelumnya dan ingin mengajukan koreksi jam pulang yang sebenarnya."
-                                else -> ""
+                            if (selectedReasonCode == "other") {
+                                OutlinedTextField(
+                                    value = otherReasonDetail,
+                                    onValueChange = { if (it.length <= 2000) otherReasonDetail = it },
+                                    enabled = canEditReg,
+                                    label = { Text("Keterangan Alasan Lainnya (Wajib Diisi)", fontSize = 11.5.sp) },
+                                    placeholder = { Text("Tuliskan secara jelas kendala yang dialami...", fontSize = 12.sp) },
+                                    modifier = Modifier.fillMaxWidth().height(90.dp),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
                             }
-                            if (regTypeHint.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = AttendanceColors.Teal.copy(alpha = 0.08f),
-                                    border = BorderStroke(1.dp, AttendanceColors.Teal.copy(alpha = 0.25f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(16.dp), AttendanceColors.Teal)
-                                        Text(regTypeHint, fontSize = 11.5.sp, color = AttendanceColors.Navy, lineHeight = 16.sp)
-                                    }
-                                }
-                            }
-
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(modifier = Modifier.weight(1.3f)) {
-                                    OutlinedTextField(
-                                        value = workDateDisplay,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text("Tanggal", fontSize = 11.sp) },
-                                        placeholder = { Text("09-09-2026", fontSize = 12.sp) },
-                                        trailingIcon = { AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        singleLine = true
-                                    )
-                                    Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickDate(selectedWorkDate) { selectedWorkDate = it } })
-                                }
-                                Box(modifier = Modifier.weight(1f)) {
-                                    OutlinedTextField(
-                                        value = actualTime,
-                                        onValueChange = {},
-                                        readOnly = true,
-                                        label = { Text("Jam", fontSize = 11.sp) },
-                                        placeholder = { Text("08:30", fontSize = 12.sp) },
-                                        trailingIcon = { AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(16.dp), AttendanceColors.Navy) },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(12.dp),
-                                        singleLine = true
-                                    )
-                                    Box(modifier = Modifier.matchParentSize().clickable(enabled = canEditReg) { pickTime(actualTime) { actualTime = it } })
-                                }
-                            }
-
-                            OutlinedTextField(
-                                value = regReason,
-                                onValueChange = { if (it.length <= 2000) regReason = it },
-                                enabled = canEditReg,
-                                label = { Text("Alasan Koreksi Jam", fontSize = 12.sp) },
-                                placeholder = { Text("Contoh: Bertugas langsung di lapangan mendadak bersama tim.", fontSize = 12.sp) },
-                                modifier = Modifier.fillMaxWidth().height(90.dp),
-                                shape = RoundedCornerShape(12.dp)
-                            )
                         }
 
                         // Bukti Pendukung Koreksi (Opsional / Penguat)
@@ -1765,29 +1628,16 @@ internal fun IzinPage(
                         Button(
                             onClick = {
                                 if (isSubmittingReg) return@Button
-                                val targetType = if (regFormMode == "unified") {
-                                    resolveRegularizationType(selectedDirection, selectedCondition)
-                                } else {
-                                    selectedRegType
-                                }
-                                val targetReason = if (regFormMode == "unified") {
-                                    formatStandardizedReason(selectedReasonCode, otherReasonDetail)
-                                } else {
-                                    regReason.trim()
-                                }
+                                val targetType = resolveRegularizationType(selectedDirection, selectedCondition)
+                                val targetReason = formatStandardizedReason(selectedReasonCode, otherReasonDetail)
 
                                 if (selectedWorkDate == null || actualTime.isBlank()) {
                                     regFeedbackMessage = "Lengkapi tanggal dan jam kehadiran."
                                     isRegError = true
                                     return@Button
                                 }
-                                if (regFormMode == "unified" && selectedReasonCode == "other" && otherReasonDetail.trim().isBlank()) {
+                                if (selectedReasonCode == "other" && otherReasonDetail.trim().isBlank()) {
                                     regFeedbackMessage = "Keterangan alasan lainnya wajib diisi."
-                                    isRegError = true
-                                    return@Button
-                                }
-                                if (regFormMode == "classic" && targetReason.isBlank()) {
-                                    regFeedbackMessage = "Alasan koreksi jam wajib diisi."
                                     isRegError = true
                                     return@Button
                                 }
@@ -1813,7 +1663,6 @@ internal fun IzinPage(
                                             isRegError = false
                                             selectedWorkDate = null
                                             actualTime = ""
-                                            regReason = ""
                                             otherReasonDetail = ""
                                             selectedReasonCode = "error_device"
                                             regAttachmentBase64 = null
@@ -1835,8 +1684,7 @@ internal fun IzinPage(
                             Text(
                                 if (isSubmittingReg) "Memproses…"
                                 else if (pendingReg != null) "Periksa / kirim ulang"
-                                else if (regFormMode == "unified") "Kirim Perbaikan Kehadiran"
-                                else "Kirim Pengajuan Koreksi",
+                                else "Kirim Perbaikan Kehadiran",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
@@ -2484,39 +2332,108 @@ internal fun DataRecordPage(
                     if (payload != null) {
                         val data = payload!!
                         val profileFields = data.profileArchiveFields()
-                        val collapsedCount = profileArchiveCollapsedCount(profileFields.size)
-                        val visibleProfileFields = if (isProfileExpanded) profileFields else profileFields.take(collapsedCount)
+                        val rows = buildProfileArchiveRows(profileFields)
+                        val collapsedRowCount = profileArchiveCollapsedCount(rows.size)
+                        val visibleRows = if (isProfileExpanded) rows else rows.take(collapsedRowCount)
+                        val visibleFieldsCount = visibleRows.sumOf { it.fieldCount }
                         AttendancePanel {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text("Profile Archive", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
                                 Text(data.name, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                                 HorizontalDivider(color = Color(0xFFE2E8F0))
-                                visibleProfileFields.forEach { field ->
-                                    Surface(
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color(0xFFF8FAFC),
-                                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Text(field.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Muted)
-                                            Text(
-                                                field.value,
+                                visibleRows.forEach { row ->
+                                    when (row) {
+                                        is ProfileArchiveRow.Single -> {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = Color(0xFFF8FAFC),
+                                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                                                 modifier = Modifier.fillMaxWidth(),
-                                                fontSize = 12.5.sp,
-                                                lineHeight = 18.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = AttendanceColors.Navy,
-                                            )
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                ) {
+                                                    Text(row.field.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Muted)
+                                                    Text(
+                                                        row.field.value,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        fontSize = 12.5.sp,
+                                                        lineHeight = 17.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AttendanceColors.Navy,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        is ProfileArchiveRow.Pair -> {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = Color(0xFFF8FAFC),
+                                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Text(
+                                                            row.first.label,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = AttendanceColors.Muted,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            row.first.value,
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            fontSize = 12.5.sp,
+                                                            lineHeight = 17.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = AttendanceColors.Navy,
+                                                        )
+                                                    }
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = Color(0xFFF8FAFC),
+                                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Column(
+                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    ) {
+                                                        Text(
+                                                            row.second.label,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = AttendanceColors.Muted,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            row.second.value,
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            fontSize = 12.5.sp,
+                                                            lineHeight = 17.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = AttendanceColors.Navy,
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                                if (profileFields.size > collapsedCount) {
+                                if (rows.size > collapsedRowCount) {
                                     Text(
-                                        "${visibleProfileFields.size} dari ${profileFields.size} informasi ditampilkan",
+                                        "${visibleFieldsCount} dari ${profileFields.size} informasi ditampilkan",
                                         fontSize = 11.sp,
                                         color = AttendanceColors.Muted,
                                     )

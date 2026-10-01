@@ -35,12 +35,12 @@ internal data class StandardRegularizationReason(
 )
 
 internal val STANDARDIZED_REGULARIZATION_REASONS = listOf(
-    StandardRegularizationReason("error_device", "1. Error device", "Kendala aplikasi / smartphone"),
-    StandardRegularizationReason("error_gps", "2. Error GPS", "Sinyal lokasi / GPS jumping"),
-    StandardRegularizationReason("error_selfie", "3. Error selfie", "Kamera gagal memproses foto wajah"),
-    StandardRegularizationReason("forgot", "4. Lupa", "Terlupa melakukan presensi"),
-    StandardRegularizationReason("no_device", "5. Tidak ada device", "Baterai habis / perangkat rusak / tertinggal"),
-    StandardRegularizationReason("other", "6. Lainnya", "Alasan operasional atau keadaan khusus lainnya"),
+    StandardRegularizationReason("error_device", "Error device", "Kendala aplikasi / smartphone"),
+    StandardRegularizationReason("error_gps", "Error GPS", "Sinyal lokasi / GPS jumping"),
+    StandardRegularizationReason("error_selfie", "Error selfie", "Kamera gagal memproses foto wajah"),
+    StandardRegularizationReason("forgot", "Lupa", "Terlupa melakukan presensi"),
+    StandardRegularizationReason("no_device", "Tidak ada device", "Baterai habis / perangkat rusak / tertinggal"),
+    StandardRegularizationReason("other", "Lainnya", "Alasan operasional atau keadaan khusus lainnya"),
 )
 
 internal fun resolveRegularizationType(direction: String, condition: String): String =

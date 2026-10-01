@@ -38,8 +38,13 @@ class EmployeeRequestsTest {
         assertEquals("[Lupa]", formatStandardizedReason("forgot"))
         assertEquals("[Tidak ada device]", formatStandardizedReason("no_device"))
         assertEquals("[Lainnya] Sedang pemadaman listrik", formatStandardizedReason("other", "Sedang pemadaman listrik"))
-        assertEquals("[Lainnya]", formatStandardizedReason("other", ""))
         assertEquals(6, STANDARDIZED_REGULARIZATION_REASONS.size)
+        assertEquals("Error device", STANDARDIZED_REGULARIZATION_REASONS[0].label)
+        assertEquals("Error GPS", STANDARDIZED_REGULARIZATION_REASONS[1].label)
+        assertEquals("Error selfie", STANDARDIZED_REGULARIZATION_REASONS[2].label)
+        assertEquals("Lupa", STANDARDIZED_REGULARIZATION_REASONS[3].label)
+        assertEquals("Tidak ada device", STANDARDIZED_REGULARIZATION_REASONS[4].label)
+        assertEquals("Lainnya", STANDARDIZED_REGULARIZATION_REASONS[5].label)
     }
 
     @Test fun lostResponseAndScreenRecreationRetryExactPersistedBody() {

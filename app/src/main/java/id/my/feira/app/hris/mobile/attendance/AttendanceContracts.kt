@@ -177,7 +177,23 @@ data class PersonalArchivePayload(
     val archiveVerified: Int,
     val archivePending: Int,
     val archiveTotal: Int,
-    val items: List<PersonalArchiveItem>
+    val items: List<PersonalArchiveItem>,
+    val employeeNumber: String = "-",
+    val birthPlace: String = "-",
+    val birthDate: String = "-",
+    val religion: String = "-",
+    val bloodType: String = "-",
+    val nationality: String = "-",
+    val ktpNumber: String = "-",
+    val npwpNumber: String = "-",
+    val firstJoinDate: String = "-",
+    val province: String = "-",
+    val city: String = "-",
+    val district: String = "-",
+    val village: String = "-",
+    val postalCode: String = "-",
+    val numberOfDependents: String = "-",
+    val emergencyContact: String = "-",
 )
 
 /* ---------- Payslip / Slip Gaji ----------------------------------------- */

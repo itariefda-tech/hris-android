@@ -387,6 +387,16 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                     status = obj.optString("status")
                 )
             }
+            val emergName = employee.optString("emergency_contact_name", "").trim()
+            val emergPhone = employee.optString("emergency_contact_phone", "").trim()
+            val emergRel = employee.optString("emergency_contact_relation", "").trim()
+            val emergParts = listOfNotNull(
+                emergName.takeIf { it.isNotBlank() && it != "-" },
+                emergRel.takeIf { it.isNotBlank() && it != "-" }?.let { "($it)" },
+                emergPhone.takeIf { it.isNotBlank() && it != "-" }
+            )
+            val formattedEmergency = if (emergParts.isNotEmpty()) emergParts.joinToString(" ") else "-"
+
             id.my.feira.app.hris.mobile.attendance.PersonalArchivePayload(
                 name = profile.optString("name", "-"),
                 email = profile.optString("email", "-"),
@@ -405,7 +415,23 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 archiveVerified = archiveObj.optInt("verified", 0),
                 archivePending = archiveObj.optInt("pending", 0),
                 archiveTotal = items.size,
-                items = items
+                items = items,
+                employeeNumber = employee.optString("employee_number", "-"),
+                birthPlace = employee.optString("place_of_birth", "-"),
+                birthDate = employee.optString("date_of_birth", "-"),
+                religion = employee.optString("religion", "-"),
+                bloodType = employee.optString("blood_type", "-"),
+                nationality = employee.optString("nationality", "-"),
+                ktpNumber = employee.optString("ktp_number", "-"),
+                npwpNumber = employee.optString("npwp_number", "-"),
+                firstJoinDate = employee.optString("first_join_date", "-"),
+                province = employee.optString("province", "-"),
+                city = employee.optString("city", "-"),
+                district = employee.optString("district", "-"),
+                village = employee.optString("village", "-"),
+                postalCode = employee.optString("postal_code", "-"),
+                numberOfDependents = employee.optString("number_of_dependents", "-"),
+                emergencyContact = formattedEmergency,
             )
         }
     }
