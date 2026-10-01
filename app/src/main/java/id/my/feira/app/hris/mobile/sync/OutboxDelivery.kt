@@ -67,7 +67,7 @@ class OutboxDelivery(
         // event as CAPTURE_EXPIRED.  The idempotency digest on the server
         // excludes volatile fields, so the refreshed timestamp is safe.
         if (payload.has("delivery_version")) {
-            payload.put("device_timestamp", java.time.Instant.now().toString())
+            payload.put("device_timestamp", java.time.Instant.ofEpochMilli(now()).toString())
         }
         val response = send(account, action, payload)
         return when (response) {

@@ -100,6 +100,7 @@ internal fun AttendanceDashboard(
     availableSections: List<String>,
     leaveRequestEnabled: Boolean = true,
     leaveDisabledReason: String? = null,
+    bulkRegularizationEnabled: Boolean = false,
     onOpenSection: (String) -> Unit,
     selfieContent: @Composable () -> Unit,
     gpsBusy: Boolean = false,
@@ -555,8 +556,12 @@ internal fun AttendanceDashboard(
                         initialSubTab = activeSubTab.ifBlank { "form_izin" },
                         leaveRequestEnabled = leaveRequestEnabled,
                         leaveDisabledReason = leaveDisabledReason,
+                        bulkRegularizationEnabled = bulkRegularizationEnabled,
                     )
-                    "Koreksi" -> KoreksiPage(accountReference = accountReference)
+                    "Koreksi" -> KoreksiPage(
+                        accountReference = accountReference,
+                        bulkRegularizationEnabled = bulkRegularizationEnabled,
+                    )
                     "Gaji" -> GajiPage(accountReference = accountReference)
                     "Data record" -> DataRecordPage(
                         today = today,

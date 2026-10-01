@@ -24,10 +24,12 @@ import java.util.UUID
 @Composable
 fun EmployeeWorkspace(
     snapshot: BootstrapSnapshot,
-    attendance: @Composable (List<String>, Boolean, String?, (String) -> Unit) -> Unit,
+    attendance: @Composable (List<String>, Boolean, String?, Boolean, (String) -> Unit) -> Unit,
 ) {
     val leaveCapability = snapshot.capabilities["leave"]
     val leaveRequestEnabled = leaveCapability?.enabled == true
+    val bulkRegularizationEnabled = snapshot.capabilities["bulk_regularization"]?.enabled == true ||
+        snapshot.capabilities["attendance.bulk_regularization"]?.enabled == true
     val tabs = buildList {
         add("Presensi"); add("Antrean"); add("Jadwal")
         if (leaveRequestEnabled) add("Izin")
@@ -39,7 +41,7 @@ fun EmployeeWorkspace(
     }
 
     Box(Modifier.fillMaxSize()) {
-        attendance(tabs, leaveRequestEnabled, leaveCapability?.reason) { destination ->
+        attendance(tabs, leaveRequestEnabled, leaveCapability?.reason, bulkRegularizationEnabled) { destination ->
             // Navigasi ditangani terpadu di dalam AttendanceDashboard
         }
     }

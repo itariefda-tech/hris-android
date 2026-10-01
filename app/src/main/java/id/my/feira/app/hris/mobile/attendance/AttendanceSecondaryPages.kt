@@ -830,8 +830,12 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
 /* 3. HALAMAN IZIN & KOREKSI (3 Tab: Form Izin, Form Koreksi, Riwayat)        */
 /* -------------------------------------------------------------------------- */
 @Composable
-internal fun KoreksiPage(accountReference: String) {
-    IzinPage(accountReference = accountReference, initialSubTab = "form_koreksi")
+internal fun KoreksiPage(accountReference: String, bulkRegularizationEnabled: Boolean = false) {
+    IzinPage(
+        accountReference = accountReference,
+        initialSubTab = "form_koreksi",
+        bulkRegularizationEnabled = bulkRegularizationEnabled,
+    )
 }
 
 @Composable
@@ -840,6 +844,7 @@ internal fun IzinPage(
     initialSubTab: String = "form_izin",
     leaveRequestEnabled: Boolean = true,
     leaveDisabledReason: String? = null,
+    bulkRegularizationEnabled: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -853,9 +858,20 @@ internal fun IzinPage(
     )
     val leaveSubmission = remember(accountReference) { submission("/leave/requests", "pending:leave") }
     val regSubmission = remember(accountReference) { submission("/regularizations", "pending:regularization") }
+    val bulkRegSubmission = remember(accountReference) { submission("/regularizations/bulk", "pending:bulk_regularization") }
     var pendingLeave by remember(accountReference) { mutableStateOf(runCatching { leaveSubmission.pending() }.getOrNull()) }
     var pendingReg by remember(accountReference) { mutableStateOf(runCatching { regSubmission.pending() }.getOrNull()) }
+    var pendingBulkReg by remember(accountReference) { mutableStateOf(runCatching { bulkRegSubmission.pending() }.getOrNull()) }
     fun restoredDate(body: JSONObject?, key: String) = runCatching { LocalDate.parse(body?.optString(key)) }.getOrNull()
+
+    var activeRegSubTab by remember { mutableStateOf("harian") } // "harian" | "bulk"
+    var bulkDateFrom by remember(accountReference) { mutableStateOf(restoredDate(pendingBulkReg, "date_from") ?: LocalDate.now().minusDays(5)) }
+    var bulkDateTo by remember(accountReference) { mutableStateOf(restoredDate(pendingBulkReg, "date_to") ?: LocalDate.now()) }
+    var bulkReason by remember(accountReference) { mutableStateOf(pendingBulkReg?.optString("reason").orEmpty()) }
+    val bulkRowsTimes = remember(accountReference) { mutableStateMapOf<LocalDate, Pair<String, String>>() }
+    var isSubmittingBulk by remember { mutableStateOf(false) }
+    var bulkFeedbackMessage by remember { mutableStateOf<String?>(null) }
+    var isBulkError by remember { mutableStateOf(false) }
     
     var activeSubTab by remember(initialSubTab) { 
         mutableStateOf(
@@ -1335,22 +1351,38 @@ internal fun IzinPage(
             "form_koreksi" -> {
                 AttendancePanel(warm = true) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Header Title & Subtitle
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "Form Perbaikan Kehadiran",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 17.sp,
-                                color = AttendanceColors.Navy
-                            )
-                            Text(
-                                "Gunakan untuk perbaikan presensi masuk atau pulang dengan kendala operasional lapangan.",
-                                fontSize = 12.sp,
-                                color = AttendanceColors.Muted
-                            )
-                            Text("Untuk shift malam, pilih tanggal mulai shift meskipun jam pulang sudah melewati tengah malam.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                        // Sub-tab: Perbaikan Harian | Perbaikan Bulk (Khusus akun dengan capability)
+                        if (bulkRegularizationEnabled) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF1F5F9),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                            ) {
+                                Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf("harian" to "Perbaikan Harian", "bulk" to "Perbaikan Bulk").forEach { (mode, label) ->
+                                        val isSelected = activeRegSubTab == mode
+                                        Surface(
+                                            onClick = { activeRegSubTab = mode },
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = if (isSelected) AttendanceColors.Navy else Color.Transparent,
+                                            modifier = Modifier.weight(1f).height(38.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    label,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                    color = if (isSelected) Color.White else AttendanceColors.Navy
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
+                        if (activeRegSubTab == "harian") {
                         // Arah Presensi Toggle (In vs Out)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Arah Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
@@ -1688,6 +1720,251 @@ internal fun IzinPage(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.sp
                             )
+                        }
+                        } else {
+                            // FORM PERBAIKAN BULK
+                            // Tanggal Mulai dan Sampai Tanggal
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Tanggal Mulai", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedTextField(
+                                            value = bulkDateFrom.format(dateFormatter),
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            enabled = !isSubmittingBulk,
+                                            trailingIcon = {
+                                                AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy)
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            singleLine = true
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .clickable(enabled = !isSubmittingBulk) {
+                                                    pickDate(bulkDateFrom) { picked ->
+                                                        bulkDateFrom = picked
+                                                    }
+                                                }
+                                        )
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Sampai Tanggal", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedTextField(
+                                            value = bulkDateTo.format(dateFormatter),
+                                            onValueChange = {},
+                                            readOnly = true,
+                                            enabled = !isSubmittingBulk,
+                                            trailingIcon = {
+                                                AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy)
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(10.dp),
+                                            singleLine = true
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .matchParentSize()
+                                                .clickable(enabled = !isSubmittingBulk) {
+                                                    pickDate(bulkDateTo) { picked ->
+                                                        bulkDateTo = picked
+                                                    }
+                                                }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Day Count Calculation & Bounds Check (Max 31 days / 1 pay period)
+                            val isDateOrderInvalid = bulkDateFrom.isAfter(bulkDateTo)
+                            val daysCount = if (isDateOrderInvalid) 0 else java.time.temporal.ChronoUnit.DAYS.between(bulkDateFrom, bulkDateTo).toInt() + 1
+                            val isRangeExceeded = daysCount > 31
+
+                            if (isDateOrderInvalid) {
+                                Notice("Tanggal mulai tidak boleh lebih besar dari tanggal selesai.", error = true)
+                            } else if (isRangeExceeded) {
+                                Notice("Rentang pengajuan maksimal 31 hari (1 periode gaji). Saat ini terpilih $daysCount hari.", error = true)
+                            } else {
+                                // Bar Info & Quick Fill Button
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFE0F2FE)) {
+                                        Text(
+                                            "Total: $daysCount Hari Kerja",
+                                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0369A1)
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            for (i in 0 until minOf(daysCount, 31)) {
+                                                val d = bulkDateFrom.plusDays(i.toLong())
+                                                bulkRowsTimes[d] = "08:00" to "17:00"
+                                            }
+                                        },
+                                        enabled = !isSubmittingBulk,
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Set Standar (08:00–17:00)", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+
+                                // Auto-generated Dynamic Daily Rows
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    for (i in 0 until minOf(daysCount, 31)) {
+                                        val rowDate = bulkDateFrom.plusDays(i.toLong())
+                                        val times = bulkRowsTimes[rowDate] ?: ("08:00" to "17:00")
+                                        val dayName = rowDate.format(DateTimeFormatter.ofPattern("EEEE, dd MMM yyyy", Locale.forLanguageTag("id-ID")))
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFFF8FAFC),
+                                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(dayName, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    // In Time Picker
+                                                    Surface(
+                                                        onClick = {
+                                                            if (!isSubmittingBulk) {
+                                                                pickTime(times.first) { newTime ->
+                                                                    bulkRowsTimes[rowDate] = newTime to times.second
+                                                                }
+                                                            }
+                                                        },
+                                                        enabled = !isSubmittingBulk,
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = Color.White,
+                                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                                        modifier = Modifier.weight(1f).height(38.dp)
+                                                    ) {
+                                                        Row(
+                                                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text("Masuk:", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                                            Text(times.first, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
+                                                        }
+                                                    }
+                                                    // Out Time Picker
+                                                    Surface(
+                                                        onClick = {
+                                                            if (!isSubmittingBulk) {
+                                                                pickTime(times.second) { newTime ->
+                                                                    bulkRowsTimes[rowDate] = times.first to newTime
+                                                                }
+                                                            }
+                                                        },
+                                                        enabled = !isSubmittingBulk,
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = Color.White,
+                                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                                        modifier = Modifier.weight(1f).height(38.dp)
+                                                    ) {
+                                                        Row(
+                                                            Modifier.fillMaxSize().padding(horizontal = 8.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                        ) {
+                                                            Text("Pulang:", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                                            Text(times.second, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Field Catatan
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Catatan / Alasan Pengajuan", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                                    OutlinedTextField(
+                                        value = bulkReason,
+                                        onValueChange = { if (it.length <= 2000) bulkReason = it },
+                                        enabled = !isSubmittingBulk,
+                                        placeholder = { Text("Tuliskan catatan pengajuan kehadiran berhari-hari...", fontSize = 12.sp) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().height(90.dp)
+                                    )
+                                }
+
+                                bulkFeedbackMessage?.let { Notice(it, isBulkError) }
+                                if (pendingBulkReg != null) Notice("Hasil pengiriman sebelumnya belum pasti. Periksa / kirim ulang pengajuan yang sama.", true)
+
+                                // Button Pengajuan Bulk
+                                Button(
+                                    onClick = {
+                                        if (isSubmittingBulk) return@Button
+                                        if (bulkReason.trim().isBlank()) {
+                                            bulkFeedbackMessage = "Catatan / alasan pengajuan wajib diisi."
+                                            isBulkError = true
+                                            return@Button
+                                        }
+                                        val jsonRows = JSONArray().apply {
+                                            for (i in 0 until daysCount) {
+                                                val d = bulkDateFrom.plusDays(i.toLong())
+                                                val times = bulkRowsTimes[d] ?: ("08:00" to "17:00")
+                                                put(JSONObject().apply {
+                                                    put("date", d.toString())
+                                                    put("checkin", times.first)
+                                                    put("checkout", times.second)
+                                                })
+                                            }
+                                        }
+                                        val body = JSONObject().apply {
+                                            put("date_from", bulkDateFrom.toString())
+                                            put("date_to", bulkDateTo.toString())
+                                            put("reason", bulkReason.trim())
+                                            put("rows", jsonRows)
+                                        }
+                                        isSubmittingBulk = true
+                                        isBulkError = false
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                bulkRegSubmission.submit(body)
+                                            }
+                                            pendingBulkReg = runCatching { bulkRegSubmission.pending() }.getOrElse { body }
+                                            isSubmittingBulk = false
+                                            when (result) {
+                                                is MobileResult.Success -> {
+                                                    bulkFeedbackMessage = "Pengajuan kehadiran bulk (${result.value.optInt("days_count", daysCount)} hari) berhasil dikirim untuk persetujuan."
+                                                    isBulkError = false
+                                                    bulkReason = ""
+                                                    loadHistory()
+                                                }
+                                                is MobileResult.Failure -> {
+                                                    bulkFeedbackMessage = result.error.message
+                                                    isBulkError = true
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSubmittingBulk && daysCount in 1..31,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Text(
+                                        if (isSubmittingBulk) "Memproses…"
+                                        else if (pendingBulkReg != null) "Periksa / kirim ulang pengajuan"
+                                        else "Kirim Pengajuan Bulk ($daysCount Hari)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2763,6 +3040,7 @@ internal fun ReportPage(
     val dayNameFormatter = remember { DateTimeFormatter.ofPattern("EEEE, dd-MM-yyyy", Locale.forLanguageTag("id-ID")) }
     var dailyRecord by remember { mutableStateOf<AttendanceDailyRecord?>(null) }
     var isLoadingDaily by remember { mutableStateOf(false) }
+    var reportRecapTab by remember { mutableStateOf("harian") } // "harian" | "bulanan"
 
     fun loadDaily(date: LocalDate) {
         scope.launch {
@@ -2855,204 +3133,301 @@ internal fun ReportPage(
                 AntreanPage(accountReference = accountReference, onNavigate = {})
             }
             else -> {
-                // Attendance Hari Ini Recap
+                // Rekapitulasi Kehadiran (1 Panel dengan sub-tab: Harian | Bulanan)
                 AttendancePanel(warm = true) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("REKAP HARIAN", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                            OutlinedButton(onClick = {
-                                onRefresh()
-                                loadSummary()
-                                loadDaily(selectedDate)
-                            }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                        // Header Bar Panel dengan Tombol Refresh
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "REKAPITULASI KEHADIRAN",
+                                color = AttendanceColors.Gold,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                                fontSize = 11.sp
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    onRefresh()
+                                    loadSummary()
+                                    loadDaily(selectedDate)
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                            ) {
                                 AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(14.dp), AttendanceColors.Navy)
                                 Spacer(Modifier.width(4.dp))
                                 Text("Refresh", fontSize = 11.sp)
                             }
                         }
-                        Text("Rekapitulasi Kehadiran Hari Ini", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
 
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.weight(1f)) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text("Jam Masuk", fontSize = 11.sp, color = AttendanceColors.Muted)
-                                    Text(today?.checkinTime ?: "—", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
-                                }
-                            }
-                            Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.weight(1f)) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text("Jam Pulang", fontSize = 11.sp, color = AttendanceColors.Muted)
-                                    Text(today?.checkoutTime ?: "—", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
-                                }
-                            }
-                        }
-
-                        receipt?.let {
-                            Notice("Bukti Tanda Terima Server:\n${it.message}\nStatus: ${it.status}\nID: ${it.receiptId}", false)
-                        }
-
-                        TextButton(onClick = { activeSubTab = "antrean" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                            Text("Periksa status sinkronisasi antrean >", fontSize = 12.sp, color = AttendanceColors.Teal)
-                        }
-                    }
-                }
-
-                // Riwayat Kehadiran Harian per Tanggal
-                AttendancePanel {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("INFORMASI KEHADIRAN HARIAN", color = AttendanceColors.Gold, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                            if (selectedDate != LocalDate.now()) {
-                                TextButton(
-                                    onClick = { selectedDate = LocalDate.now() },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text("Hari Ini", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Teal)
-                                }
-                            }
-                        }
-                        Text("Pencarian Riwayat Kehadiran per Tanggal", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-
-                        // 1 Baris Input Filter Tanggal (DD-MM-YYYY dengan Pick Date)
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = selectedDate.format(dateFormatter),
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("Filter Tanggal", fontSize = 11.sp) },
-                                placeholder = { Text("09-09-2026", fontSize = 12.sp) },
-                                trailingIcon = {
-                                    AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy)
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                singleLine = true
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .clickable {
-                                        pickDate(selectedDate) { picked ->
-                                            selectedDate = picked
-                                        }
-                                    }
-                            )
-                        }
-
-                        // Baris Navigasi: Previous & Next (Tanggal Mundur / Tanggal Maju)
-                        val canAdvance = selectedDate.isBefore(LocalDate.now())
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(
-                                onClick = { selectedDate = selectedDate.minusDays(1) },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).height(40.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Text("< H-1 (${selectedDate.minusDays(1).format(dateFormatter)})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            OutlinedButton(
-                                onClick = { if (canAdvance) selectedDate = selectedDate.plusDays(1) },
-                                enabled = canAdvance,
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).height(40.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Text("H+1 (${selectedDate.plusDays(1).format(dateFormatter)}) >", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-
-                        // Detailed Log Card for selectedDate
-                        val rec = dailyRecord
-                        val isTodaySelected = selectedDate == LocalDate.now()
-                        val selectedDateFormattedStr = selectedDate.format(dayNameFormatter)
-
+                        // Sub-Tab Switcher: Harian | Bulanan
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFFF8FAFC),
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFF1F5F9),
                             border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp)
                         ) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(selectedDateFormattedStr, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
-                                    val (statusText, statusBg, statusFg) = when {
-                                        rec?.leaveType != null -> Triple("Izin / Cuti", Color(0xFFFEF3C7), Color(0xFF92400E))
-                                        rec?.checkinTime != null -> Triple("Hadir", Color(0xFFD1FAE5), Color(0xFF065F46))
-                                        isTodaySelected && today?.checkinTime != null -> Triple("Hadir", Color(0xFFD1FAE5), Color(0xFF065F46))
-                                        else -> Triple("Belum Presensi / Libur", Color(0xFFF1F5F9), Color(0xFF64748B))
-                                    }
-                                    Surface(shape = RoundedCornerShape(6.dp), color = statusBg) {
-                                        Text(statusText, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = statusFg)
-                                    }
-                                }
-                                HorizontalDivider(color = Color(0xFFE2E8F0))
-
-                                if (isLoadingDaily) {
-                                    Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(20.dp))
-                                    }
-                                } else {
-                                    val checkinStr = rec?.checkinTime ?: (if (isTodaySelected) today?.checkinTime else null) ?: "—"
-                                    val checkoutStr = rec?.checkoutTime ?: (if (isTodaySelected) today?.checkoutTime else null) ?: "—"
-                                    val siteStr = rec?.siteName ?: (if (isTodaySelected) today?.site?.name else null) ?: "—"
-
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Column {
-                                            Text("Jam Masuk", fontSize = 11.sp, color = AttendanceColors.Muted)
-                                            Text(checkinStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text("Jam Pulang", fontSize = 11.sp, color = AttendanceColors.Muted)
-                                            Text(checkoutStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
-                                        }
-                                    }
-
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("Lokasi Unit / Site:", fontSize = 11.sp, color = AttendanceColors.Muted)
-                                        Text(siteStr, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
-                                    }
-
-                                    if (rec?.leaveType != null || rec?.leaveReason != null) {
-                                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF3E8FF), modifier = Modifier.fillMaxWidth()) {
+                            Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                listOf("harian" to "Harian", "bulanan" to "Bulanan").forEach { (tabKey, tabLabel) ->
+                                    val isSelected = reportRecapTab == tabKey
+                                    Surface(
+                                        onClick = { reportRecapTab = tabKey },
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = if (isSelected) AttendanceColors.Navy else Color.Transparent,
+                                        modifier = Modifier.weight(1f).height(38.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
                                             Text(
-                                                "Ket Izin: ${rec.leaveReason ?: rec.leaveType.orEmpty()}",
-                                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                fontSize = 11.sp,
-                                                color = Color(0xFF6B21A8)
+                                                tabLabel,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = if (isSelected) Color.White else AttendanceColors.Navy
                                             )
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                }
 
-                // Statistik Bulanan
-                AttendancePanel {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Statistik Kehadiran Bulan Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                            if (summary?.period != null) {
-                                Text(summary?.period.orEmpty(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Teal)
+                        if (reportRecapTab == "harian") {
+                            // TAB 1: REKAP HARIAN
+                            Text("Rekapitulasi Kehadiran Hari Ini", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.weight(1f)) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text("Jam Masuk", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                        Text(today?.checkinTime ?: "—", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
+                                    }
+                                }
+                                Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.weight(1f)) {
+                                    Column(Modifier.padding(12.dp)) {
+                                        Text("Jam Pulang", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                        Text(today?.checkoutTime ?: "—", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                    }
+                                }
                             }
-                        }
 
-                        if (isLoadingSummary && summary == null) {
-                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(24.dp))
+                            receipt?.let {
+                                Notice("Bukti Tanda Terima Server:\n${it.message}\nStatus: ${it.status}\nID: ${it.receiptId}", false)
+                            }
+
+                            TextButton(onClick = { activeSubTab = "antrean" }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                Text("Periksa status sinkronisasi antrean >", fontSize = 12.sp, color = AttendanceColors.Teal)
+                            }
+
+                            HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                            // Bagian Pencarian Riwayat Kehadiran per Tanggal
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Pencarian Riwayat per Tanggal", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AttendanceColors.Navy)
+                                if (selectedDate != LocalDate.now()) {
+                                    TextButton(
+                                        onClick = { selectedDate = LocalDate.now() },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Hari Ini", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Teal)
+                                    }
+                                }
+                            }
+
+                            // 1 Baris Input Filter Tanggal
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = selectedDate.format(dateFormatter),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("Filter Tanggal", fontSize = 11.sp) },
+                                    placeholder = { Text("09-09-2026", fontSize = 12.sp) },
+                                    trailingIcon = {
+                                        AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), AttendanceColors.Navy)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    singleLine = true
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clickable {
+                                            pickDate(selectedDate) { picked ->
+                                                selectedDate = picked
+                                            }
+                                        }
+                                )
+                            }
+
+                            // Baris Navigasi: Previous & Next (< H-1 / H+1 >)
+                            val canAdvance = selectedDate.isBefore(LocalDate.now())
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = { selectedDate = selectedDate.minusDays(1) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("< H-1 (${selectedDate.minusDays(1).format(dateFormatter)})", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                OutlinedButton(
+                                    onClick = { if (canAdvance) selectedDate = selectedDate.plusDays(1) },
+                                    enabled = canAdvance,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp)
+                                ) {
+                                    Text("H+1 (${selectedDate.plusDays(1).format(dateFormatter)}) >", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+
+                            // Detailed Log Card for selectedDate
+                            val rec = dailyRecord
+                            val isTodaySelected = selectedDate == LocalDate.now()
+                            val selectedDateFormattedStr = selectedDate.format(dayNameFormatter)
+
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(selectedDateFormattedStr, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
+                                        val (statusText, statusBg, statusFg) = when {
+                                            rec?.leaveType != null -> Triple("Izin / Cuti", Color(0xFFFEF3C7), Color(0xFF92400E))
+                                            rec?.checkinTime != null -> Triple("Hadir", Color(0xFFD1FAE5), Color(0xFF065F46))
+                                            isTodaySelected && today?.checkinTime != null -> Triple("Hadir", Color(0xFFD1FAE5), Color(0xFF065F46))
+                                            else -> Triple("Belum Presensi / Libur", Color(0xFFF1F5F9), Color(0xFF64748B))
+                                        }
+                                        Surface(shape = RoundedCornerShape(6.dp), color = statusBg) {
+                                            Text(statusText, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = statusFg)
+                                        }
+                                    }
+                                    HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                                    if (isLoadingDaily) {
+                                        Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
+                                            CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(20.dp))
+                                        }
+                                    } else {
+                                        val checkinStr = rec?.checkinTime ?: (if (isTodaySelected) today?.checkinTime else null) ?: "—"
+                                        val checkoutStr = rec?.checkoutTime ?: (if (isTodaySelected) today?.checkoutTime else null) ?: "—"
+                                        val siteStr = rec?.siteName ?: (if (isTodaySelected) today?.site?.name else null) ?: "—"
+
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Column {
+                                                Text("Jam Masuk", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                                Text(checkinStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF047857))
+                                            }
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text("Jam Pulang", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                                Text(checkoutStr, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                            }
+                                        }
+
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Lokasi Unit / Site:", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                            Text(siteStr, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                        }
+
+                                        if (rec?.leaveType != null || rec?.leaveReason != null) {
+                                            Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF3E8FF), modifier = Modifier.fillMaxWidth()) {
+                                                Text(
+                                                    "Ket Izin: ${rec.leaveReason ?: rec.leaveType.orEmpty()}",
+                                                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    fontSize = 11.sp,
+                                                    color = Color(0xFF6B21A8)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         } else {
-                            val presentDays = summary?.present ?: 0
-                            val lateDays = summary?.late ?: 0
-                            val leaveDays = (summary?.izin ?: 0) + (summary?.sakit ?: 0) + (summary?.leave ?: 0)
-                            val absentDays = summary?.absent ?: 0
+                            // TAB 2: REKAP BULANAN
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Statistik Kehadiran Periode Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                                if (summary?.period != null) {
+                                    Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFE0F2FE)) {
+                                        Text(
+                                            summary?.period.orEmpty(),
+                                            Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = AttendanceColors.Teal
+                                        )
+                                    }
+                                }
+                            }
 
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                MetricMiniCard("Hadir", "$presentDays Hari", Color(0xFF047857), Modifier.weight(1f))
-                                MetricMiniCard("Terlambat", "$lateDays Hari", Color(0xFFDC2626), Modifier.weight(1f))
-                                MetricMiniCard("Izin/Cuti", "$leaveDays Hari", Color(0xFFB45309), Modifier.weight(1f))
-                                MetricMiniCard("Alpha", "$absentDays Hari", AttendanceColors.Navy, Modifier.weight(1f))
+                            if (isLoadingSummary && summary == null) {
+                                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(24.dp))
+                                }
+                            } else {
+                                val presentDays = summary?.present ?: 0
+                                val lateDays = summary?.late ?: 0
+                                val leaveDays = (summary?.izin ?: 0) + (summary?.sakit ?: 0) + (summary?.leave ?: 0)
+                                val absentDays = summary?.absent ?: 0
+
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    MetricMiniCard("Hadir", "$presentDays Hari", Color(0xFF047857), Modifier.weight(1f))
+                                    MetricMiniCard("Terlambat", "$lateDays Hari", Color(0xFFDC2626), Modifier.weight(1f))
+                                    MetricMiniCard("Izin/Cuti", "$leaveDays Hari", Color(0xFFB45309), Modifier.weight(1f))
+                                    MetricMiniCard("Alpha", "$absentDays Hari", AttendanceColors.Navy, Modifier.weight(1f))
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Rincian Periode Berjalan", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AttendanceColors.Navy)
+                                        HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Total Hari Kerja", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                            Text("${summary?.workingDays ?: 0} Hari", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Cuti Tahunan", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                            Text("${summary?.leave ?: 0} Hari", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Izin Keperluan", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                            Text("${summary?.izin ?: 0} Hari", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("Sakit", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                            Text("${summary?.sakit ?: 0} Hari", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = AttendanceColors.Teal.copy(alpha = 0.08f),
+                                    border = BorderStroke(1.dp, AttendanceColors.Teal.copy(alpha = 0.25f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(16.dp), AttendanceColors.Teal)
+                                        Text(
+                                            "Data rekapitulasi disinkronkan otomatis dari server payroll & kehadiran.",
+                                            fontSize = 11.5.sp,
+                                            color = AttendanceColors.Navy
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

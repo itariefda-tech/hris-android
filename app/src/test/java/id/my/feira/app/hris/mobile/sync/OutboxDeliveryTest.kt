@@ -40,6 +40,7 @@ class OutboxDeliveryTest {
         assertEquals(OutboxState.RETRYING, delivery.deliver(account, "lost-response").state)
         val stored = store.decoded(store.find(account, "lost-response")!!)
         assertEquals("NETWORK_UNAVAILABLE", stored.getJSONObject("last_error").getString("code"))
+        clock += 1_000L
         assertEquals(OutboxState.SYNCED, delivery.deliver(account, "lost-response", manual = true).state)
         // Business identity fields must be preserved across retries; only the
         // volatile device_timestamp is refreshed to prevent CAPTURE_EXPIRED.
