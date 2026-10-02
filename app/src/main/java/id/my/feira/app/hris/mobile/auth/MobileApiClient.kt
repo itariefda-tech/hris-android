@@ -258,6 +258,23 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
     ): MobileResult<AttendanceMonthlySummary> {
         val path = if (!month.isNullOrBlank()) "/attendance/summary?month=$month" else "/attendance/summary"
         return employeeRequest("GET", path, null, accessToken, deviceSessionId).map { data ->
+            val daysArray = data.optJSONArray("days")
+            val daysList = mutableListOf<id.my.feira.app.hris.mobile.attendance.AttendanceDayItem>()
+            if (daysArray != null) {
+                for (i in 0 until daysArray.length()) {
+                    val d = daysArray.optJSONObject(i) ?: continue
+                    daysList.add(
+                        id.my.feira.app.hris.mobile.attendance.AttendanceDayItem(
+                            date = d.optString("date"),
+                            dayName = d.optString("day_name"),
+                            status = d.optString("status"),
+                            statusLabel = d.optString("status_label", d.optString("status")),
+                            checkin = d.optString("checkin").takeIf { it.isNotBlank() },
+                            checkout = d.optString("checkout").takeIf { it.isNotBlank() },
+                        )
+                    )
+                }
+            }
             AttendanceMonthlySummary(
                 present = data.optInt("present", 0),
                 late = data.optInt("late", 0),
@@ -267,6 +284,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                 absent = data.optInt("absent", 0),
                 workingDays = data.optInt("working_days", 0),
                 period = data.optString("period").takeIf { it.isNotBlank() },
+                days = daysList,
             )
         }
     }

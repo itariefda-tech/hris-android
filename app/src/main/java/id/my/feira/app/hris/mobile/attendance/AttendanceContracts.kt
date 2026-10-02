@@ -107,6 +107,15 @@ data class AttendanceRegularizationItem(
     val time: String? = null,
 )
 
+data class AttendanceDayItem(
+    val date: String,
+    val dayName: String = "",
+    val status: String,
+    val statusLabel: String,
+    val checkin: String? = null,
+    val checkout: String? = null,
+)
+
 data class AttendanceMonthlySummary(
     val present: Int,
     val late: Int,
@@ -116,6 +125,7 @@ data class AttendanceMonthlySummary(
     val absent: Int,
     val workingDays: Int,
     val period: String?,
+    val days: List<AttendanceDayItem> = emptyList(),
 )
 
 data class AttendanceDailyRecord(

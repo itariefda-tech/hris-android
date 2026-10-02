@@ -101,6 +101,7 @@ internal fun AttendanceDashboard(
     leaveRequestEnabled: Boolean = true,
     leaveDisabledReason: String? = null,
     bulkRegularizationEnabled: Boolean = false,
+    allowedLeaveTypes: List<Pair<String, String>> = emptyList(),
     onOpenSection: (String) -> Unit,
     selfieContent: @Composable () -> Unit,
     gpsBusy: Boolean = false,
@@ -557,6 +558,7 @@ internal fun AttendanceDashboard(
                         leaveRequestEnabled = leaveRequestEnabled,
                         leaveDisabledReason = leaveDisabledReason,
                         bulkRegularizationEnabled = bulkRegularizationEnabled,
+                        allowedLeaveTypes = allowedLeaveTypes,
                     )
                     "Koreksi" -> KoreksiPage(
                         accountReference = accountReference,

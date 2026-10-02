@@ -24,15 +24,33 @@ import java.util.UUID
 @Composable
 fun EmployeeWorkspace(
     snapshot: BootstrapSnapshot,
-    attendance: @Composable (List<String>, Boolean, String?, Boolean, (String) -> Unit) -> Unit,
+    attendance: @Composable (List<String>, Boolean, String?, Boolean, List<Pair<String, String>>, (String) -> Unit) -> Unit,
 ) {
     val leaveCapability = snapshot.capabilities["leave"]
     val leaveRequestEnabled = leaveCapability?.enabled == true
     val bulkRegularizationEnabled = snapshot.capabilities["bulk_regularization"]?.enabled == true ||
         snapshot.capabilities["attendance.bulk_regularization"]?.enabled == true
+
+    val leaveDefinitions = listOf(
+        "annual" to ("Cuti" to listOf("leave.annual", "leave_annual")),
+        "sakit" to ("Sakit" to listOf("leave.sick", "leave_sick")),
+        "izin" to ("Izin" to listOf("leave.permission", "leave_permission")),
+        "special" to ("Izin Khusus" to listOf("leave.special", "leave_special")),
+        "unpaid" to ("Cuti Tanpa Upah" to listOf("leave.unpaid", "leave_unpaid")),
+    )
+    val allowedLeaveTypes = buildList {
+        for ((key, pair) in leaveDefinitions) {
+            val (label, capKeys) = pair
+            val isDisabled = capKeys.any { snapshot.capabilities[it]?.enabled == false }
+            if (!isDisabled) {
+                add(key to label)
+            }
+        }
+    }
+
     val tabs = buildList {
         add("Presensi"); add("Antrean"); add("Jadwal")
-        if (leaveRequestEnabled) add("Izin")
+        if (leaveRequestEnabled && allowedLeaveTypes.isNotEmpty()) add("Izin")
         if (snapshot.capabilities["regularizations"]?.enabled == true) add("Koreksi")
         if (snapshot.capabilities["notifications"]?.enabled == true) add("Notifikasi")
         if (snapshot.capabilities["payslips"]?.enabled == true) add("Gaji")
@@ -41,7 +59,7 @@ fun EmployeeWorkspace(
     }
 
     Box(Modifier.fillMaxSize()) {
-        attendance(tabs, leaveRequestEnabled, leaveCapability?.reason, bulkRegularizationEnabled) { destination ->
+        attendance(tabs, leaveRequestEnabled, leaveCapability?.reason, bulkRegularizationEnabled, allowedLeaveTypes) { destination ->
             // Navigasi ditangani terpadu di dalam AttendanceDashboard
         }
     }

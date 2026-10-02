@@ -49,6 +49,7 @@ fun AttendanceScreen(
     leaveRequestEnabled: Boolean = true,
     leaveDisabledReason: String? = null,
     bulkRegularizationEnabled: Boolean = false,
+    allowedLeaveTypes: List<Pair<String, String>> = emptyList(),
     onOpenSection: (String) -> Unit = {},
 ) {
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -265,6 +266,7 @@ fun AttendanceScreen(
         availableSections = availableSections, onOpenSection = onOpenSection,
         leaveRequestEnabled = leaveRequestEnabled, leaveDisabledReason = leaveDisabledReason,
         bulkRegularizationEnabled = bulkRegularizationEnabled,
+        allowedLeaveTypes = allowedLeaveTypes,
         selfieContent = {
             Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
                 val photo = capturedBitmap

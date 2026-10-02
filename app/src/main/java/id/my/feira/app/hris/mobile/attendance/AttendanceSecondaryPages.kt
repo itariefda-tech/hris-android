@@ -504,7 +504,7 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
                 AttendancePanel {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Jadwal shift kerja selama 1 periode", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                            Text("Jadwal shift kerja 1 periode", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
                             OutlinedButton(
                                 onClick = { loadSchedule() },
                                 enabled = !isLoadingSchedule && !isRefreshingSchedule,
@@ -845,6 +845,7 @@ internal fun IzinPage(
     leaveRequestEnabled: Boolean = true,
     leaveDisabledReason: String? = null,
     bulkRegularizationEnabled: Boolean = false,
+    allowedLeaveTypes: List<Pair<String, String>> = emptyList(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -885,8 +886,26 @@ internal fun IzinPage(
 
     val dateFormatter = remember { DateTimeFormatter.ofPattern("dd-MM-yyyy") }
 
+    val defaultLeaveTypes = remember {
+        listOf(
+            "annual" to "Cuti",
+            "sakit" to "Sakit",
+            "izin" to "Izin",
+            "special" to "Izin Khusus",
+        )
+    }
+    val leaveTypes = if (allowedLeaveTypes.isNotEmpty()) allowedLeaveTypes else defaultLeaveTypes
+
     // --- State Form Izin ---
-    var selectedLeaveType by remember(accountReference) { mutableStateOf(pendingLeave?.optString("permission_type") ?: "annual") }
+    var selectedLeaveType by remember(accountReference, leaveTypes) {
+        val pendingType = pendingLeave?.optString("permission_type")
+        val initialType = if (pendingType != null && leaveTypes.any { it.first == pendingType }) {
+            pendingType
+        } else {
+            leaveTypes.firstOrNull()?.first ?: "annual"
+        }
+        mutableStateOf(initialType)
+    }
     var selectedLeaveDateFrom by remember(accountReference) { mutableStateOf(restoredDate(pendingLeave, "date_from")) }
     var selectedLeaveDateTo by remember(accountReference) { mutableStateOf(restoredDate(pendingLeave, "date_to")) }
     val leaveDateFromDisplay = selectedLeaveDateFrom?.format(dateFormatter).orEmpty()
@@ -1130,14 +1149,23 @@ internal fun IzinPage(
                         }
 
                         Text("Jenis Izin / Ketidakhadiran", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                        val leaveTypes = listOf(
-                            "annual" to "Cuti",
-                            "sakit" to "Sakit",
-                            "izin" to "Izin",
-                            "special" to "Izin Khusus"
-                        )
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            leaveTypes.forEach { (id, label) ->
+                        if (leaveTypes.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFEF2F2),
+                                border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    "Tidak ada jenis izin/cuti yang diaktifkan untuk akun Anda oleh perusahaan.",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFFDC2626),
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        } else {
+                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                leaveTypes.forEach { (id, label) ->
                                 val isSelected = selectedLeaveType == id
                                 Surface(
                                     onClick = { selectedLeaveType = id },
@@ -1155,6 +1183,7 @@ internal fun IzinPage(
                                     )
                                 }
                             }
+                        }
                         }
 
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1365,7 +1394,7 @@ internal fun IzinPage(
                                         Surface(
                                             onClick = { activeRegSubTab = mode },
                                             shape = RoundedCornerShape(9.dp),
-                                            color = if (isSelected) AttendanceColors.Navy else Color.Transparent,
+                                            color = if (isSelected) Color(0xFFEA580C) else Color.Transparent,
                                             modifier = Modifier.weight(1f).height(38.dp)
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
@@ -3041,6 +3070,7 @@ internal fun ReportPage(
     var dailyRecord by remember { mutableStateOf<AttendanceDailyRecord?>(null) }
     var isLoadingDaily by remember { mutableStateOf(false) }
     var reportRecapTab by remember { mutableStateOf("harian") } // "harian" | "bulanan"
+    var tablePage by remember(summary?.period) { mutableStateOf(0) }
 
     fun loadDaily(date: LocalDate) {
         scope.launch {
@@ -3405,6 +3435,174 @@ internal fun ReportPage(
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                             Text("Sakit", fontSize = 12.sp, color = AttendanceColors.Muted)
                                             Text("${summary?.sakit ?: 0} Hari", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                        }
+                                    }
+                                }
+
+                                // Panel Tabel Kehadiran 1 Periode (Paginasi 6 Hari)
+                                val daysList = summary?.days.orEmpty()
+                                val pageSize = 6
+                                val totalTablePages = if (daysList.isEmpty()) 1 else (daysList.size + pageSize - 1) / pageSize
+                                val currentTablePage = tablePage.coerceIn(0, totalTablePages - 1)
+                                val pagedDays = daysList.drop(currentTablePage * pageSize).take(pageSize)
+
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color.White,
+                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Tabel Kehadiran 1 Periode",
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = AttendanceColors.Navy
+                                            )
+                                            if (daysList.isNotEmpty()) {
+                                                Text(
+                                                    "${daysList.size} Hari",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AttendanceColors.Muted
+                                                )
+                                            }
+                                        }
+                                        HorizontalDivider(color = Color(0xFFE2E8F0))
+
+                                        if (daysList.isEmpty()) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    "Belum ada data kehadiran untuk periode ini.",
+                                                    fontSize = 12.sp,
+                                                    color = AttendanceColors.Muted
+                                                )
+                                            }
+                                        } else {
+                                            // Header Tabel: No | Tanggal | Status | Jam-In | Jam-Out
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(Color(0xFFF8FAFC), shape = RoundedCornerShape(6.dp))
+                                                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text("No", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy, modifier = Modifier.width(28.dp), textAlign = TextAlign.Center)
+                                                Text("Tanggal", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy, modifier = Modifier.weight(1.2f))
+                                                Text("Status", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy, modifier = Modifier.weight(1.3f))
+                                                Text("Jam-In", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                                                Text("Jam-Out", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy, modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                                            }
+
+                                            // Rows
+                                            pagedDays.forEachIndexed { index, dayItem ->
+                                                val rowNumber = currentTablePage * pageSize + index + 1
+                                                val (statusLabel, badgeBg, badgeFg) = when (dayItem.status) {
+                                                    "hadir" -> Triple(dayItem.statusLabel.ifBlank { "Hadir" }, Color(0xFFD1FAE5), Color(0xFF065F46))
+                                                    "telat" -> Triple(dayItem.statusLabel.ifBlank { "Telat" }, Color(0xFFFEE2E2), Color(0xFFB91C1C))
+                                                    "sakit" -> Triple(dayItem.statusLabel.ifBlank { "Sakit" }, Color(0xFFFEF3C7), Color(0xFF92400E))
+                                                    "cuti" -> Triple(dayItem.statusLabel.ifBlank { "Cuti" }, Color(0xFFE0E7FF), Color(0xFF3730A3))
+                                                    "izin" -> Triple(dayItem.statusLabel.ifBlank { "Izin" }, Color(0xFFFDE68A), Color(0xFFB45309))
+                                                    "izin_khusus" -> Triple(dayItem.statusLabel.ifBlank { "Izin Khusus" }, Color(0xFFEDE9FE), Color(0xFF5B21B6))
+                                                    "libur" -> Triple(dayItem.statusLabel.ifBlank { "Libur" }, Color(0xFFF1F5F9), Color(0xFF64748B))
+                                                    else -> Triple(dayItem.statusLabel.ifBlank { "Tidak Hadir" }, Color(0xFFFFE4E6), Color(0xFFBE123C))
+                                                }
+
+                                                // Format tanggal dd/MM
+                                                val formattedDate = try {
+                                                    val parts = dayItem.date.split("-")
+                                                    if (parts.size == 3) "${parts[2]}/${parts[1]}" else dayItem.date
+                                                } catch (_: Exception) {
+                                                    dayItem.date
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 5.dp, horizontal = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("$rowNumber", fontSize = 11.sp, color = AttendanceColors.Muted, modifier = Modifier.width(28.dp), textAlign = TextAlign.Center)
+                                                    Column(modifier = Modifier.weight(1.2f)) {
+                                                        Text(formattedDate, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                                        if (dayItem.dayName.isNotBlank()) {
+                                                            Text(dayItem.dayName.take(3), fontSize = 9.5.sp, color = AttendanceColors.Muted)
+                                                        }
+                                                    }
+                                                    Box(modifier = Modifier.weight(1.3f)) {
+                                                        Surface(shape = RoundedCornerShape(4.dp), color = badgeBg) {
+                                                            Text(
+                                                                statusLabel,
+                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                                                                fontSize = 9.5.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = badgeFg,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        dayItem.checkin ?: "—",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (dayItem.checkin != null) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (dayItem.status == "telat") Color(0xFFDC2626) else if (dayItem.checkin != null) Color(0xFF047857) else AttendanceColors.Muted,
+                                                        modifier = Modifier.weight(1f),
+                                                        textAlign = TextAlign.Center
+                                                     )
+                                                    Text(
+                                                        dayItem.checkout ?: "—",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = if (dayItem.checkout != null) FontWeight.SemiBold else FontWeight.Normal,
+                                                        color = if (dayItem.checkout != null) AttendanceColors.Navy else AttendanceColors.Muted,
+                                                        modifier = Modifier.weight(1f),
+                                                        textAlign = TextAlign.Center
+                                                    )
+                                                }
+                                                if (index < pagedDays.size - 1) {
+                                                    HorizontalDivider(color = Color(0xFFF1F5F9))
+                                                }
+                                            }
+
+                                            // Paginasi 6 Hari Controls
+                                            HorizontalDivider(color = Color(0xFFE2E8F0))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { if (currentTablePage > 0) tablePage = currentTablePage - 1 },
+                                                    enabled = currentTablePage > 0,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.height(32.dp)
+                                                ) {
+                                                    Text("< Sebelumnya", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                                Text(
+                                                    "Hal ${currentTablePage + 1} / $totalTablePages",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = AttendanceColors.Navy
+                                                )
+                                                OutlinedButton(
+                                                    onClick = { if (currentTablePage < totalTablePages - 1) tablePage = currentTablePage + 1 },
+                                                    enabled = currentTablePage < totalTablePages - 1,
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                    modifier = Modifier.height(32.dp)
+                                                ) {
+                                                    Text("Berikutnya >", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                                }
+                                            }
                                         }
                                     }
                                 }
