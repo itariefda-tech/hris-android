@@ -70,7 +70,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "document", "profile", "laporan", "info update", "pengumuman", "finance" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance" -> false
     else -> true
 }
 
@@ -565,6 +565,7 @@ internal fun AttendanceDashboard(
                         bulkRegularizationEnabled = bulkRegularizationEnabled,
                     )
                     "Gaji" -> GajiPage(accountReference = accountReference)
+                    "Persetujuan Tim" -> TeamApprovalsPage(accountReference = accountReference)
                     "Data record" -> DataRecordPage(
                         today = today,
                         selfieBitmap = selfieBitmap,
@@ -1664,6 +1665,7 @@ private fun IosNavigationModal(
                                     "antrean" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFFCE8E6), Color(0xFFC5221F), "Sinkronisasi bukti presensi tertunda")
                                     "koreksi" -> IosMenuConfig(AttendanceGlyph.Clock, Color(0xFFFFF3E0), Color(0xFFE65100), "Koreksi jam dan lupa presensi masuk/pulang")
                                     "gaji" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFE8F5E9), Color(0xFF2E7D32), "Slip gaji bulanan & rincian take home pay")
+                                    "persetujuan tim" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFE8F0FE), Color(0xFF1A73E8), "Izin tidak hadir dan penggantian anggota regu")
                                     "data record" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFEDE7F6), Color(0xFF512DA8), "Arsip biometrik & riwayat audit presensi")
                                     "notifikasi" -> IosMenuConfig(AttendanceGlyph.Bell, Color(0xFFF3E8FD), Color(0xFF7627BB), "Pengumuman dan pemberitahuan penting")
                                     "report", "laporan" -> IosMenuConfig(AttendanceGlyph.Chart, Color(0xFFE0F2FE), Color(0xFF0284C7), "Rekapitulasi dan riwayat absensi")
