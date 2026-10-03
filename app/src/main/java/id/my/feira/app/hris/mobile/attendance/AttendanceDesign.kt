@@ -565,6 +565,7 @@ internal fun AttendanceDashboard(
                         bulkRegularizationEnabled = bulkRegularizationEnabled,
                     )
                     "Gaji" -> GajiPage(accountReference = accountReference)
+                    "Tukar Tugas" -> ShiftSwapPage(accountReference = accountReference)
                     "Persetujuan Tim" -> TeamApprovalsPage(accountReference = accountReference)
                     "Data record" -> DataRecordPage(
                         today = today,

@@ -54,6 +54,7 @@ fun EmployeeWorkspace(
         if (snapshot.capabilities["regularizations"]?.enabled == true) add("Koreksi")
         if (snapshot.capabilities["notifications"]?.enabled == true) add("Notifikasi")
         if (snapshot.capabilities["payslips"]?.enabled == true) add("Gaji")
+        if (snapshot.capabilities["shift_swaps"]?.enabled == true) add("Tukar Tugas")
         if (snapshot.capabilities["team_approvals"]?.enabled == true) add("Persetujuan Tim")
         add("Data record")
         add("Report")
