@@ -169,10 +169,36 @@ fun AttendanceScreen(
         qrError = null
     }
 
+    var pendingDirectAction by remember { mutableStateOf<String?>(null) }
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val bitmap = result.data?.extras?.get("data") as? Bitmap
-        if (bitmap != null) { capturedBitmap = bitmap; cameraError = null }
-        else cameraError = "Kamera tidak menghasilkan foto. Coba lagi."
+        if (bitmap != null) {
+            capturedBitmap = bitmap
+            cameraError = null
+            val directAction = pendingDirectAction
+            if (directAction != null) {
+                pendingDirectAction = null
+                val fix = gpsFix?.takeIf { it.isFresh() && hasPreciseLocation(context) }
+                isSubmitting = true
+                onSubmitAttendance(
+                    directAction,
+                    fix?.latitude,
+                    fix?.longitude,
+                    bitmap.toBase64(),
+                    selectedMethod,
+                    qrValue,
+                    fix?.accuracyMeters,
+                    if (selectedMethod == "qr") null else fix?.capturedAt
+                )
+                if (directAction == "checkin") {
+                    capturedBitmap = null
+                    qrValue = null
+                }
+            }
+        } else {
+            cameraError = "Kamera tidak menghasilkan foto. Coba lagi."
+            pendingDirectAction = null
+        }
     }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -249,6 +275,15 @@ fun AttendanceScreen(
         }
     }
 
+    fun takeSelfieForDirectAction(action: String) {
+        if (loading || isSubmitting) return
+        if (gpsFix == null || !gpsFix!!.isFresh()) {
+            if (hasPreciseLocation(context)) captureGps()
+        }
+        pendingDirectAction = action
+        takeSelfie()
+    }
+
     AttendanceDashboard(
         displayName = displayName,
         accountReference = accountReference,
@@ -262,7 +297,10 @@ fun AttendanceScreen(
         onSelectGps = { selectedMethod = "gps"; qrError = null }, onScanQr = ::scanQr,
         gpsBusy = gpsBusy, gpsAccuracyMeters = gpsFix?.accuracyMeters, onCaptureGps = ::requestGps,
         internetAvailable = internetAvailable, radiusDistanceMeters = radiusDistanceMeters,
-        onCheckin = { submit("checkin") }, onCheckout = { submit("checkout") }, onLogout = onLogout,
+        onCheckin = { submit("checkin") }, onCheckout = { submit("checkout") },
+        onDirectCheckin = { takeSelfieForDirectAction("checkin") },
+        onDirectCheckout = { takeSelfieForDirectAction("checkout") },
+        onLogout = onLogout,
         availableSections = availableSections, onOpenSection = onOpenSection,
         leaveRequestEnabled = leaveRequestEnabled, leaveDisabledReason = leaveDisabledReason,
         bulkRegularizationEnabled = bulkRegularizationEnabled,

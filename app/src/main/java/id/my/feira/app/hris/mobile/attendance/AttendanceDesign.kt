@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
@@ -96,6 +97,8 @@ internal fun AttendanceDashboard(
     onScanQr: () -> Unit,
     onCheckin: () -> Unit,
     onCheckout: () -> Unit,
+    onDirectCheckin: () -> Unit = {},
+    onDirectCheckout: () -> Unit = {},
     onLogout: () -> Unit,
     availableSections: List<String>,
     leaveRequestEnabled: Boolean = true,
@@ -129,6 +132,24 @@ internal fun AttendanceDashboard(
         var activeSubTab by remember { mutableStateOf("") }
         var hideHeaderBars by remember { mutableStateOf(true) }
         var successAlertData by remember { mutableStateOf<AttendanceSuccessAlertState?>(null) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        var isAwamMode by remember {
+            mutableStateOf(
+                context.getSharedPreferences("hris_mobile_ui_mode", android.content.Context.MODE_PRIVATE)
+                    .getBoolean("awam_mode", false)
+            )
+        }
+        val toggleAwamMode = {
+            val next = !isAwamMode
+            isAwamMode = next
+            context.getSharedPreferences("hris_mobile_ui_mode", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("awam_mode", next).apply()
+            android.widget.Toast.makeText(
+                context,
+                if (next) "Mode Awam Aktif (9 Tombol Besar)" else "Mode Standar Aktif",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+        }
         var lastHandledReceiptId by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(receipt) {
@@ -231,10 +252,20 @@ internal fun AttendanceDashboard(
         }
         val isWorking = today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null)
         Box(Modifier.fillMaxSize()) {
-            AttendanceWaves(Modifier.matchParentSize())
-            Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (isAwamMode && activePage == "Masuk / Pulang") {
+                AwamDashboardPage(
+                    displayName = displayName,
+                    today = today,
+                    onDirectCheckin = onDirectCheckin,
+                    onDirectCheckout = onDirectCheckout,
+                    onOpenSection = { openSection(it) },
+                    onToggleAwamMode = toggleAwamMode,
+                )
+            } else {
+                AttendanceWaves(Modifier.matchParentSize())
+                Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
 
                 // Bar 1 & Bar 2: Logo and Navy Profile Banner with Smooth Slide-Up Animation
                 AnimatedVisibility(
@@ -282,7 +313,11 @@ internal fun AttendanceDashboard(
                                 AttendanceHeaderGrid(
                                     displayName = displayName, today = today, deviceTime = deviceTime,
                                     profilePhotoContent = profilePhotoContent,
-                                    onMenu = { showMenu = true }, onNotifications = { openSection("notifikasi") },
+                                    onMenu = { showMenu = true },
+                                    onMenuDoubleClick = {
+                                        toggleAwamMode()
+                                    },
+                                    onNotifications = { openSection("notifikasi") },
                                 )
                             }
                         }
@@ -635,6 +670,7 @@ internal fun AttendanceDashboard(
                     }
                 }
             }
+        }
 
             // FLOATING ATTENDANCE SUCCESS ALERT (Animasi Cek In / Cek Out Berhasil)
             FloatingAttendanceSuccessAlert(
@@ -651,6 +687,8 @@ internal fun AttendanceDashboard(
             confirmButton = { TextButton(onClick = { mockTitle = null }) { Text("Mengerti") } }) }
         if (showMenu) IosNavigationModal(
             availableSections = availableSections,
+            isAwamMode = isAwamMode,
+            onToggleAwamMode = toggleAwamMode,
             onDismiss = { showMenu = false },
             onSelectSection = { openSection(it) }
         )
@@ -683,6 +721,7 @@ private fun AttendanceHeaderGrid(
     today: AttendanceTodayContext?,
     deviceTime: String,
     onMenu: () -> Unit,
+    onMenuDoubleClick: () -> Unit = {},
     onNotifications: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -732,7 +771,7 @@ private fun AttendanceHeaderGrid(
                     }
                     Box(Modifier.width(actionWidth), contentAlignment = Alignment.Center) {
                         RoundAction(AttendanceGlyph.Apps, "Layanan pegawai", onDark = true,
-                            startPadding = 0.dp, action = onMenu)
+                            startPadding = 0.dp, onDoubleClick = onMenuDoubleClick, action = onMenu)
                     }
                     Box(Modifier.width(actionWidth), contentAlignment = Alignment.Center) {
                         RoundAction(AttendanceGlyph.Bell, "Notifikasi", onDark = true,
@@ -812,10 +851,28 @@ internal fun AttendancePanel(warm: Boolean = false, content: @Composable () -> U
 }
 
 @Composable
-private fun RoundAction(icon: AttendanceGlyph, label: String, onDark: Boolean = false,
-    startPadding: androidx.compose.ui.unit.Dp = 6.dp, action: () -> Unit) {
-    IconButton(onClick = action, modifier = Modifier.padding(start = startPadding).size(48.dp)
-        .background(if (onDark) Color.White.copy(alpha = .12f) else AttendanceColors.Teal.copy(alpha = .08f), CircleShape)) {
+private fun RoundAction(
+    icon: AttendanceGlyph,
+    label: String,
+    onDark: Boolean = false,
+    startPadding: androidx.compose.ui.unit.Dp = 6.dp,
+    onDoubleClick: (() -> Unit)? = null,
+    action: () -> Unit
+) {
+    var lastClickTime by remember { mutableLongStateOf(0L) }
+    IconButton(
+        onClick = {
+            val now = System.currentTimeMillis()
+            if (onDoubleClick != null && now - lastClickTime < 500L) {
+                onDoubleClick()
+            } else {
+                action()
+            }
+            lastClickTime = now
+        },
+        modifier = Modifier.padding(start = startPadding).size(48.dp)
+            .background(if (onDark) Color.White.copy(alpha = .12f) else AttendanceColors.Teal.copy(alpha = .08f), CircleShape)
+    ) {
         Box(Modifier.semantics { contentDescription = label }) {
             AttendanceIcon(icon, Modifier.size(22.dp), if (onDark) Color.White else AttendanceColors.Navy)
         }
@@ -1596,164 +1653,700 @@ private data class IosMenuConfig(
     val desc: String
 )
 
+internal val AWAM_BUTTON_HEIGHT = 72.dp
+internal val AWAM_HEADER_HEIGHT = AWAM_BUTTON_HEIGHT * 2 // 144.dp
+
+internal data class AwamButtonItem(
+    val sectionName: String,
+    val title: String,
+    val subtitle: String,
+    val icon: AttendanceGlyph,
+    val gradientColors: List<Color>,
+    val enabled: Boolean = true,
+    val isExit: Boolean = false,
+)
+
+internal fun buildAwamDashboardItems(
+    isWorking: Boolean,
+    isShiftClosed: Boolean,
+): List<AwamButtonItem> {
+    return listOf(
+        // Row 1: Jadwal & Laporan
+        AwamButtonItem(
+            sectionName = "jadwal",
+            title = "JADWAL",
+            subtitle = "Shift Kerja",
+            icon = AttendanceGlyph.Calendar,
+            gradientColors = listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)),
+            enabled = true,
+        ),
+        AwamButtonItem(
+            sectionName = "laporan",
+            title = "LAPORAN",
+            subtitle = "Rekap Absensi",
+            icon = AttendanceGlyph.Chart,
+            gradientColors = listOf(Color(0xFF0284C7), Color(0xFF0EA5E9)),
+            enabled = true,
+        ),
+        // Row 2: Masuk & Pulang
+        AwamButtonItem(
+            sectionName = "masuk",
+            title = "MASUK",
+            subtitle = if (isWorking) "Sudah Masuk (Lock)" else if (isShiftClosed) "Shift Selesai" else "Sentuh Foto Selfie",
+            icon = AttendanceGlyph.Enter,
+            gradientColors = if (!isWorking && !isShiftClosed) {
+                listOf(Color(0xFF059669), Color(0xFF10B981))
+            } else {
+                listOf(Color(0xFF475569), Color(0xFF64748B))
+            },
+            enabled = !isWorking && !isShiftClosed,
+        ),
+        AwamButtonItem(
+            sectionName = "pulang",
+            title = "PULANG",
+            subtitle = if (isShiftClosed) "Sudah Pulang (Lock)" else if (!isWorking) "Terkunci (Belum Masuk)" else "Sentuh Foto Selfie",
+            icon = AttendanceGlyph.Exit,
+            gradientColors = if (isWorking && !isShiftClosed) {
+                listOf(Color(0xFFDC2626), Color(0xFFEF4444))
+            } else {
+                listOf(Color(0xFF475569), Color(0xFF64748B))
+            },
+            enabled = isWorking && !isShiftClosed,
+        ),
+        // Row 3: Izin & Cuti, Koreksi
+        AwamButtonItem(
+            sectionName = "form izin",
+            title = "IZIN & CUTI",
+            subtitle = "Form Pengajuan",
+            icon = AttendanceGlyph.Document,
+            gradientColors = listOf(Color(0xFFD97706), Color(0xFFF59E0B)),
+            enabled = true,
+        ),
+        AwamButtonItem(
+            sectionName = "koreksi",
+            title = "KOREKSI",
+            subtitle = "Jam Kehadiran",
+            icon = AttendanceGlyph.Clock,
+            gradientColors = listOf(Color(0xFFEA580C), Color(0xFFFB923C)),
+            enabled = true,
+        ),
+        // Row 4: Slip Gaji, Notifikasi
+        AwamButtonItem(
+            sectionName = "gaji",
+            title = "SLIP GAJI",
+            subtitle = "Rincian Gaji",
+            icon = AttendanceGlyph.Records,
+            gradientColors = listOf(Color(0xFF0F766E), Color(0xFF14B8A6)),
+            enabled = true,
+        ),
+        AwamButtonItem(
+            sectionName = "notifikasi",
+            title = "NOTIFIKASI",
+            subtitle = "Pemberitahuan",
+            icon = AttendanceGlyph.Bell,
+            gradientColors = listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)),
+            enabled = true,
+        ),
+        // Row 5: Data Record, Tutup
+        AwamButtonItem(
+            sectionName = "data record",
+            title = "DATA RECORD",
+            subtitle = "Biodata & Arsip",
+            icon = AttendanceGlyph.Records,
+            gradientColors = listOf(Color(0xFF4338CA), Color(0xFF6366F1)),
+            enabled = true,
+        ),
+        AwamButtonItem(
+            sectionName = "tutup",
+            title = "TUTUP",
+            subtitle = "Mode Standar",
+            icon = AttendanceGlyph.Exit,
+            gradientColors = listOf(Color(0xFF334155), Color(0xFF475569)),
+            enabled = true,
+            isExit = true,
+        )
+    )
+}
+
+internal fun buildAwamGridItems(availableSections: List<String>): List<AwamButtonItem> {
+    return buildAwamDashboardItems(isWorking = false, isShiftClosed = false)
+}
+
+internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase().trim()) {
+    "jadwal", "schedule" -> AwamButtonItem("jadwal", "JADWAL", "Shift Kerja", AttendanceGlyph.Calendar, listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)))
+    "laporan", "report" -> AwamButtonItem("laporan", "LAPORAN", "Rekap Absensi", AttendanceGlyph.Chart, listOf(Color(0xFF0284C7), Color(0xFF0EA5E9)))
+    "masuk" -> AwamButtonItem("masuk", "MASUK", "Sentuh Foto Selfie", AttendanceGlyph.Enter, listOf(Color(0xFF059669), Color(0xFF10B981)))
+    "pulang" -> AwamButtonItem("pulang", "PULANG", "Sentuh Foto Selfie", AttendanceGlyph.Exit, listOf(Color(0xFFDC2626), Color(0xFFEF4444)))
+    "izin", "form izin", "form_izin" -> AwamButtonItem("form izin", "IZIN & CUTI", "Form Pengajuan", AttendanceGlyph.Document, listOf(Color(0xFFD97706), Color(0xFFF59E0B)))
+    "koreksi", "form koreksi", "form_koreksi" -> AwamButtonItem("koreksi", "KOREKSI", "Jam Kehadiran", AttendanceGlyph.Clock, listOf(Color(0xFFEA580C), Color(0xFFFB923C)))
+    "gaji", "finance" -> AwamButtonItem("gaji", "SLIP GAJI", "Rincian Gaji", AttendanceGlyph.Records, listOf(Color(0xFF0F766E), Color(0xFF14B8A6)))
+    "notifikasi", "info update", "info_update", "pemberitahuan" -> AwamButtonItem("notifikasi", "NOTIFIKASI", "Pemberitahuan", AttendanceGlyph.Bell, listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)))
+    "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
+    else -> AwamButtonItem(name, name.uppercase(), "Layanan HRIS", AttendanceGlyph.Apps, listOf(Color(0xFF334155), Color(0xFF475569)))
+}
+
+@Composable
+internal fun AwamDashboardHeader(
+    displayName: String,
+    today: AttendanceTodayContext?,
+    isWorking: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val projectName = today?.site?.name?.ifBlank { null } ?: "Kantor Pusat / Proyek"
+    val shiftName = today?.shift?.let {
+        if (!it.startTime.isNullOrBlank() && !it.endTime.isNullOrBlank()) {
+            "${it.name} (${it.startTime} - ${it.endTime})"
+        } else it.name
+    } ?: "Shift Reguler"
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(AWAM_HEADER_HEIGHT),
+        shape = RoundedCornerShape(22.dp),
+        color = AttendanceColors.Navy,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.2f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0xFF0F172A),
+                            Color(0xFF1E293B),
+                            Color(0xFF0F766E)
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                // Top row: Proyek / Site and Jadwal Shift
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "PROYEK / PENEMPATAN",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF93C5FD),
+                            letterSpacing = 0.6.sp
+                        )
+                        Text(
+                            text = projectName,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(Modifier.width(12.dp))
+
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = "JADWAL SHIFT",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF93C5FD),
+                            letterSpacing = 0.6.sp
+                        )
+                        Text(
+                            text = shiftName,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                HorizontalDivider(
+                    thickness = 0.8.dp,
+                    color = Color.White.copy(alpha = 0.15f),
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
+
+                // Bottom row: Nama Karyawan and Badge ON DUTY / OFF DUTY
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "KARYAWAN",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFFCD34D),
+                            letterSpacing = 0.6.sp
+                        )
+                        Text(
+                            text = displayName.ifBlank { "Karyawan" },
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (isWorking) Color(0xFF10B981) else Color(0xFF475569),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isWorking) Color(0xFF34D399) else Color(0xFF64748B)
+                        ),
+                        shadowElevation = if (isWorking) 4.dp else 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isWorking) Color.White else Color(0xFF94A3B8))
+                            )
+                            Text(
+                                text = if (isWorking) "ON DUTY" else "OFF DUTY",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                letterSpacing = 0.5.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AwamButton(
+    item: AwamButtonItem,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val isEnabled = item.enabled
+    Surface(
+        onClick = onClick,
+        enabled = isEnabled,
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Transparent,
+        shadowElevation = if (isEnabled) 5.dp else 1.dp,
+        border = BorderStroke(
+            1.2.dp,
+            if (isEnabled) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f)
+        ),
+        modifier = modifier.height(AWAM_BUTTON_HEIGHT)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        if (isEnabled) item.gradientColors
+                        else listOf(Color(0xFF334155), Color(0xFF475569))
+                    )
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                // Circular translucent badge for icon
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (isEnabled) Color.White.copy(alpha = 0.22f)
+                            else Color.White.copy(alpha = 0.10f)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AttendanceIcon(
+                        item.icon,
+                        Modifier.size(22.dp),
+                        if (isEnabled) Color.White else Color(0xFF94A3B8)
+                    )
+                }
+
+                // Text labels
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = item.title,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.5.sp,
+                        color = if (isEnabled) Color.White else Color(0xFFCBD5E1),
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = item.subtitle,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                        color = if (isEnabled) Color.White.copy(alpha = 0.9f) else Color(0xFF94A3B8),
+                        lineHeight = 13.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AwamDashboardPage(
+    displayName: String,
+    today: AttendanceTodayContext?,
+    onDirectCheckin: () -> Unit,
+    onDirectCheckout: () -> Unit,
+    onOpenSection: (String) -> Unit,
+    onToggleAwamMode: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isWorking = today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null)
+    val isShiftClosed = today?.dutyStatus == DutyStatus.SHIFT_CLOSED || (today?.checkinTime != null && today?.checkoutTime != null)
+
+    val items = remember(isWorking, isShiftClosed) {
+        buildAwamDashboardItems(isWorking = isWorking, isShiftClosed = isShiftClosed)
+    }
+    val rows = remember(items) { items.chunked(2) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color(0xFF0F172A))
+    ) {
+        AttendanceWaves(Modifier.matchParentSize())
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AwamDashboardHeader(
+                displayName = displayName,
+                today = today,
+                isWorking = isWorking,
+            )
+
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        AwamButton(
+                            item = item,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                when (item.sectionName.lowercase().trim()) {
+                                    "masuk" -> onDirectCheckin()
+                                    "pulang" -> onDirectCheckout()
+                                    "tutup" -> onToggleAwamMode()
+                                    else -> onOpenSection(item.sectionName)
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}
+
 @Composable
 private fun IosNavigationModal(
     availableSections: List<String>,
+    isAwamMode: Boolean = false,
+    onToggleAwamMode: () -> Unit = {},
     onDismiss: () -> Unit,
     onSelectSection: (String) -> Unit
 ) {
+    var lastHeaderClickTime by remember { mutableLongStateOf(0L) }
+    val handleHeaderClick = {
+        val now = System.currentTimeMillis()
+        if (now - lastHeaderClickTime < 500L) {
+            onToggleAwamMode()
+            onDismiss()
+        }
+        lastHeaderClickTime = now
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp).fillMaxWidth(),
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 20.dp).fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
-        containerColor = Color(0xFFF8FAFC),
+        containerColor = if (isAwamMode) Color(0xFFF1F5F9) else Color(0xFFF8FAFC),
         tonalElevation = 6.dp,
         title = null,
         confirmButton = {},
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // iOS Grabber Pill
-                Box(
-                    modifier = Modifier
-                        .size(38.dp, 5.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFCBD5E1))
-                )
-
-                // Header
+                // Header Bar with Grabber Pill & Mode Switcher
                 Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = handleHeaderClick),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    // Grabber Pill
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp, 5.dp)
+                            .clip(CircleShape)
+                            .background(if (isAwamMode) Color(0xFF94A3B8) else Color(0xFFCBD5E1))
+                    )
+
+                    Spacer(Modifier.height(2.dp))
+
                     Text(
-                        "Layanan Kepegawaian",
+                        if (isAwamMode) "Mode Orang Awam" else "Layanan Kepegawaian",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFF0F172A),
                         fontSize = 17.sp
                     )
                     Text(
-                        "Pilih modul atau layanan mandiri HRIS",
+                        if (isAwamMode) "Mode Cepat & Sederhana • Klik Cepat 2x untuk Ganti Mode"
+                        else "Pilih modul atau layanan mandiri HRIS",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF64748B),
-                        fontSize = 12.sp
+                        fontSize = 11.5.sp,
+                        textAlign = TextAlign.Center
                     )
-                }
 
-                // Grouped Card
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color.White,
-                    border = BorderStroke(0.5.dp, Color(0xFFE2E8F0)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        if (availableSections.isEmpty()) {
-                            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Text("Layanan belum tersedia untuk akun ini.", color = Color(0xFF64748B), fontSize = 13.sp)
-                            }
-                        } else {
-                            availableSections.forEachIndexed { index, sectionName ->
-                                val config = when (sectionName.lowercase()) {
-                                    "presensi" -> IosMenuConfig(AttendanceGlyph.Enter, Color(0xFFE6F4EA), Color(0xFF137333), "Pencatatan jam masuk dan pulang kerja")
-                                    "izin" -> IosMenuConfig(AttendanceGlyph.Document, Color(0xFFFEF7E0), Color(0xFFB06000), "Permohonan cuti, sakit, dan izin kerja")
-                                    "jadwal" -> IosMenuConfig(AttendanceGlyph.Calendar, Color(0xFFE8F0FE), Color(0xFF1A73E8), "Kalender kerja & jadwal giliran shift")
-                                    "antrean" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFFCE8E6), Color(0xFFC5221F), "Sinkronisasi bukti presensi tertunda")
-                                    "koreksi" -> IosMenuConfig(AttendanceGlyph.Clock, Color(0xFFFFF3E0), Color(0xFFE65100), "Koreksi jam dan lupa presensi masuk/pulang")
-                                    "gaji" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFE8F5E9), Color(0xFF2E7D32), "Slip gaji bulanan & rincian take home pay")
-                                    "persetujuan tim" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFE8F0FE), Color(0xFF1A73E8), "Izin tidak hadir dan penggantian anggota regu")
-                                    "data record" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFEDE7F6), Color(0xFF512DA8), "Arsip biometrik & riwayat audit presensi")
-                                    "notifikasi" -> IosMenuConfig(AttendanceGlyph.Bell, Color(0xFFF3E8FD), Color(0xFF7627BB), "Pengumuman dan pemberitahuan penting")
-                                    "report", "laporan" -> IosMenuConfig(AttendanceGlyph.Chart, Color(0xFFE0F2FE), Color(0xFF0284C7), "Rekapitulasi dan riwayat absensi")
-                                    else -> IosMenuConfig(AttendanceGlyph.Apps, Color(0xFFF1F5F9), Color(0xFF475569), "Layanan dan konfigurasi mandiri")
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onDismiss()
-                                            onSelectSection(sectionName)
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    // iOS Squircle Icon
-                                    Box(
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(config.iconBg),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        AttendanceIcon(config.icon, Modifier.size(20.dp), config.iconTint)
-                                    }
-
-                                    // Texts
-                                    val mock = isMockPage(sectionName)
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text(
-                                                sectionName,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 15.sp,
-                                                color = Color(0xFF0F172A)
-                                            )
-                                            if (mock) {
-                                                Text(
-                                                    "**",
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    fontSize = 14.sp,
-                                                    color = Color(0xFFEF4444)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            if (mock) "${config.desc} • [Fitur Mock / Orphan]" else config.desc,
-                                            fontSize = 11.sp,
-                                            color = if (mock) Color(0xFFDC2626) else Color(0xFF64748B),
-                                            lineHeight = 14.sp
-                                        )
-                                    }
-
-                                    // iOS Chevron
-                                    Text(
-                                        ">",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = Color(0xFFCBD5E1)
-                                    )
-                                }
-
-                                if (index < availableSections.size - 1) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(start = 64.dp),
-                                        thickness = 0.5.dp,
-                                        color = Color(0xFFF1F5F9)
-                                    )
-                                }
-                            }
+                    // Interactive Pill Switch
+                    Surface(
+                        onClick = {
+                            onToggleAwamMode()
+                            onDismiss()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isAwamMode) Color(0xFFFEF3C7) else Color(0xFFE2E8F0),
+                        border = BorderStroke(1.dp, if (isAwamMode) Color(0xFFF59E0B) else Color(0xFFCBD5E1)),
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                Modifier.size(7.dp).clip(CircleShape)
+                                    .background(if (isAwamMode) Color(0xFFD97706) else Color(0xFF475569))
+                            )
+                            Text(
+                                if (isAwamMode) "Mode Awam Aktif (Tombol Besar) • Sentuh untuk Standar"
+                                else "Mode Standar • Sentuh / Klik Cepat 2x untuk Mode Awam",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isAwamMode) Color(0xFF92400E) else Color(0xFF334155)
+                            )
                         }
                     }
                 }
 
-                // iOS Bottom Close Button
-                Button(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFE2E8F0),
-                        contentColor = Color(0xFF1E293B)
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                ) {
-                    Text("Tutup", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                if (isAwamMode) {
+                    // Mode Awam: 9 Tombol Besar dan Sederhana Warna-Warni Grid 2 Kolom x 5 Baris
+                    val gridItems = remember(availableSections) { buildAwamGridItems(availableSections) }
+                    val rows = remember(gridItems) { gridItems.chunked(2) }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        rows.forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                rowItems.forEach { item ->
+                                    AwamButton(
+                                        item = item,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            if (item.isExit) {
+                                                onDismiss()
+                                            } else {
+                                                onDismiss()
+                                                onSelectSection(item.sectionName)
+                                            }
+                                        }
+                                    )
+                                }
+                                if (rowItems.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+
+                        if (gridItems.none { it.isExit }) {
+                            Spacer(Modifier.height(4.dp))
+                            Button(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF334155),
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(44.dp)
+                            ) {
+                                Text("Tutup", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                } else {
+                    // Grouped Card (Mode Standar iOS List)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color.White,
+                        border = BorderStroke(0.5.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            if (availableSections.isEmpty()) {
+                                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                                    Text("Layanan belum tersedia untuk akun ini.", color = Color(0xFF64748B), fontSize = 13.sp)
+                                }
+                            } else {
+                                availableSections.forEachIndexed { index, sectionName ->
+                                    val config = when (sectionName.lowercase()) {
+                                        "presensi" -> IosMenuConfig(AttendanceGlyph.Enter, Color(0xFFE6F4EA), Color(0xFF137333), "Pencatatan jam masuk dan pulang kerja")
+                                        "izin" -> IosMenuConfig(AttendanceGlyph.Document, Color(0xFFFEF7E0), Color(0xFFB06000), "Permohonan cuti, sakit, dan izin kerja")
+                                        "jadwal" -> IosMenuConfig(AttendanceGlyph.Calendar, Color(0xFFE8F0FE), Color(0xFF1A73E8), "Kalender kerja & jadwal giliran shift")
+                                        "antrean" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFFCE8E6), Color(0xFFC5221F), "Sinkronisasi bukti presensi tertunda")
+                                        "koreksi" -> IosMenuConfig(AttendanceGlyph.Clock, Color(0xFFFFF3E0), Color(0xFFE65100), "Koreksi jam dan lupa presensi masuk/pulang")
+                                        "gaji" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFE8F5E9), Color(0xFF2E7D32), "Slip gaji bulanan & rincian take home pay")
+                                        "persetujuan tim" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFE8F0FE), Color(0xFF1A73E8), "Izin tidak hadir dan penggantian anggota regu")
+                                        "data record" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFEDE7F6), Color(0xFF512DA8), "Arsip biometrik & riwayat audit presensi")
+                                        "notifikasi" -> IosMenuConfig(AttendanceGlyph.Bell, Color(0xFFF3E8FD), Color(0xFF7627BB), "Pengumuman dan pemberitahuan penting")
+                                        "report", "laporan" -> IosMenuConfig(AttendanceGlyph.Chart, Color(0xFFE0F2FE), Color(0xFF0284C7), "Rekapitulasi dan riwayat absensi")
+                                        else -> IosMenuConfig(AttendanceGlyph.Apps, Color(0xFFF1F5F9), Color(0xFF475569), "Layanan dan konfigurasi mandiri")
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onDismiss()
+                                                onSelectSection(sectionName)
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        // iOS Squircle Icon
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(config.iconBg),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            AttendanceIcon(config.icon, Modifier.size(20.dp), config.iconTint)
+                                        }
+
+                                        // Texts
+                                        val mock = isMockPage(sectionName)
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(
+                                                    sectionName,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 15.sp,
+                                                    color = Color(0xFF0F172A)
+                                                )
+                                                if (mock) {
+                                                    Text(
+                                                        "**",
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 14.sp,
+                                                        color = Color(0xFFEF4444)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                if (mock) "${config.desc} • [Fitur Mock / Orphan]" else config.desc,
+                                                fontSize = 11.sp,
+                                                color = if (mock) Color(0xFFDC2626) else Color(0xFF64748B),
+                                                lineHeight = 14.sp
+                                            )
+                                        }
+
+                                        // iOS Chevron
+                                        Text(
+                                            ">",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = Color(0xFFCBD5E1)
+                                        )
+                                    }
+
+                                    if (index < availableSections.size - 1) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 64.dp),
+                                            thickness = 0.5.dp,
+                                            color = Color(0xFFF1F5F9)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // iOS Bottom Close Button
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFE2E8F0),
+                            contentColor = Color(0xFF1E293B)
+                        ),
+                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                    ) {
+                        Text("Tutup", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    }
                 }
             }
         }
