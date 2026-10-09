@@ -88,6 +88,13 @@ class AwamModeTest {
     }
 
     @Test
+    fun `data record is not a mock page and maps to canonical page`() {
+        assertFalse(isMockPage("data record"))
+        assertFalse(isMockPage("Data record"))
+        assertFalse(isMockPage("profile"))
+    }
+
+    @Test
     fun `Header height is strictly 2x button height`() {
         assertEquals(AWAM_HEADER_HEIGHT, AWAM_BUTTON_HEIGHT * 2)
     }

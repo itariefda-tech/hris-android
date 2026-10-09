@@ -74,7 +74,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance", "tukar tugas", "tukar jaga" -> false
     else -> true
 }
 
@@ -241,7 +241,7 @@ internal fun AttendanceDashboard(
                     activePage = "Data record"
                     activeSubTab = "document"
                 }
-                "profile", "profile archive" -> {
+                "data record", "data_record", "records", "profile", "profile archive", "biodata" -> {
                     activePage = "Data record"
                     activeSubTab = "profile"
                 }
@@ -254,7 +254,18 @@ internal fun AttendanceDashboard(
                     activeSubTab = ""
                 }
                 else -> {
-                    activePage = if (label.equals("Presensi", true)) "Masuk / Pulang" else label
+                    activePage = when {
+                        label.equals("Presensi", true) -> "Masuk / Pulang"
+                        label.equals("Data record", true) -> "Data record"
+                        label.equals("Report", true) -> "Report"
+                        label.equals("Jadwal", true) -> "Jadwal"
+                        label.equals("Izin", true) -> "Izin"
+                        label.equals("Antrean", true) -> "Antrean"
+                        label.equals("Koreksi", true) -> "Koreksi"
+                        label.equals("Gaji", true) -> "Gaji"
+                        label.equals("Tukar Tugas", true) -> "Tukar Tugas"
+                        else -> label
+                    }
                     activeSubTab = ""
                 }
             }
@@ -614,7 +625,7 @@ internal fun AttendanceDashboard(
                     "Gaji" -> GajiPage(accountReference = accountReference)
                     "Tukar Tugas" -> ShiftSwapPage(accountReference = accountReference)
                     "Persetujuan Tim" -> TeamApprovalsPage(accountReference = accountReference)
-                    "Data record" -> DataRecordPage(
+                    "Data record", "data record" -> DataRecordPage(
                         today = today,
                         selfieBitmap = selfieBitmap,
                         accountReference = accountReference,
