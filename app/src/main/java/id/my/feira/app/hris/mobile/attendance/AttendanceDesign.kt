@@ -6,7 +6,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import android.graphics.Bitmap
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -114,6 +116,7 @@ internal fun AttendanceDashboard(
     onCaptureGps: () -> Unit = {},
     designPreview: Boolean = false,
     accountReference: String = "",
+    awamDutyOverride: Boolean? = null,
 ) {
     val colors = lightColorScheme(
         primary = AttendanceColors.Navy, secondary = AttendanceColors.Teal,
@@ -142,11 +145,12 @@ internal fun AttendanceDashboard(
         val toggleAwamMode = {
             val next = !isAwamMode
             isAwamMode = next
+            showMenu = false
             context.getSharedPreferences("hris_mobile_ui_mode", android.content.Context.MODE_PRIVATE)
                 .edit().putBoolean("awam_mode", next).apply()
             android.widget.Toast.makeText(
                 context,
-                if (next) "Mode Awam Aktif (9 Tombol Besar)" else "Mode Standar Aktif",
+                if (next) "Mode Awam Aktif" else "Mode Standar Aktif",
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         }
@@ -244,18 +248,23 @@ internal fun AttendanceDashboard(
                     activePage = "Report"
                     activeSubTab = "laporan"
                 }
+                "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> {
+                    activePage = "Tukar Tugas"
+                    activeSubTab = ""
+                }
                 else -> {
                     activePage = if (label.equals("Presensi", true)) "Masuk / Pulang" else label
                     activeSubTab = ""
                 }
             }
         }
-        val isWorking = today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null)
+        val isWorking = awamDutyOverride ?: (today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null))
         Box(Modifier.fillMaxSize()) {
             if (isAwamMode && activePage == "Masuk / Pulang") {
                 AwamDashboardPage(
                     displayName = displayName,
                     today = today,
+                    isWorking = isWorking,
                     onDirectCheckin = onDirectCheckin,
                     onDirectCheckout = onDirectCheckout,
                     onOpenSection = { openSection(it) },
@@ -313,8 +322,9 @@ internal fun AttendanceDashboard(
                                 AttendanceHeaderGrid(
                                     displayName = displayName, today = today, deviceTime = deviceTime,
                                     profilePhotoContent = profilePhotoContent,
-                                    onMenu = { showMenu = true },
+                                    onMenu = { if (!isAwamMode) showMenu = true },
                                     onMenuDoubleClick = {
+                                        showMenu = false
                                         toggleAwamMode()
                                     },
                                     onNotifications = { openSection("notifikasi") },
@@ -685,9 +695,9 @@ internal fun AttendanceDashboard(
             title = { Text("$title • Mock") },
             text = { Text("Tampilan contoh. Fitur ini belum tersambung dan tidak menyimpan atau mengirim data.") },
             confirmButton = { TextButton(onClick = { mockTitle = null }) { Text("Mengerti") } }) }
-        if (showMenu) IosNavigationModal(
+        if (showMenu && !isAwamMode) IosNavigationModal(
             availableSections = availableSections,
-            isAwamMode = isAwamMode,
+            isAwamMode = false,
             onToggleAwamMode = toggleAwamMode,
             onDismiss = { showMenu = false },
             onSelectSection = { openSection(it) }
@@ -859,16 +869,28 @@ private fun RoundAction(
     onDoubleClick: (() -> Unit)? = null,
     action: () -> Unit
 ) {
+    val coroutineScope = rememberCoroutineScope()
+    var clickJob by remember { mutableStateOf<Job?>(null) }
     var lastClickTime by remember { mutableLongStateOf(0L) }
     IconButton(
         onClick = {
             val now = System.currentTimeMillis()
-            if (onDoubleClick != null && now - lastClickTime < 500L) {
-                onDoubleClick()
+            if (onDoubleClick != null) {
+                if (now - lastClickTime < 450L) {
+                    clickJob?.cancel()
+                    lastClickTime = 0L
+                    onDoubleClick()
+                } else {
+                    lastClickTime = now
+                    clickJob?.cancel()
+                    clickJob = coroutineScope.launch {
+                        delay(350L)
+                        action()
+                    }
+                }
             } else {
                 action()
             }
-            lastClickTime = now
         },
         modifier = Modifier.padding(start = startPadding).size(48.dp)
             .background(if (onDark) Color.White.copy(alpha = .12f) else AttendanceColors.Teal.copy(alpha = .08f), CircleShape)
@@ -1668,7 +1690,7 @@ internal data class AwamButtonItem(
 
 internal fun buildAwamDashboardItems(
     isWorking: Boolean,
-    isShiftClosed: Boolean,
+    isShiftClosed: Boolean = false,
 ): List<AwamButtonItem> {
     return listOf(
         // Row 1: Jadwal & Laporan
@@ -1692,26 +1714,26 @@ internal fun buildAwamDashboardItems(
         AwamButtonItem(
             sectionName = "masuk",
             title = "MASUK",
-            subtitle = if (isWorking) "Sudah Masuk (Lock)" else if (isShiftClosed) "Shift Selesai" else "Sentuh Foto Selfie",
+            subtitle = if (isWorking) "Sudah Masuk (Lock)" else "Sentuh Foto Selfie",
             icon = AttendanceGlyph.Enter,
-            gradientColors = if (!isWorking && !isShiftClosed) {
+            gradientColors = if (!isWorking) {
                 listOf(Color(0xFF059669), Color(0xFF10B981))
             } else {
                 listOf(Color(0xFF475569), Color(0xFF64748B))
             },
-            enabled = !isWorking && !isShiftClosed,
+            enabled = !isWorking,
         ),
         AwamButtonItem(
             sectionName = "pulang",
             title = "PULANG",
-            subtitle = if (isShiftClosed) "Sudah Pulang (Lock)" else if (!isWorking) "Terkunci (Belum Masuk)" else "Sentuh Foto Selfie",
+            subtitle = if (!isWorking) "Terkunci (Belum Masuk)" else "Sentuh Foto Selfie",
             icon = AttendanceGlyph.Exit,
-            gradientColors = if (isWorking && !isShiftClosed) {
+            gradientColors = if (isWorking) {
                 listOf(Color(0xFFDC2626), Color(0xFFEF4444))
             } else {
                 listOf(Color(0xFF475569), Color(0xFF64748B))
             },
-            enabled = isWorking && !isShiftClosed,
+            enabled = isWorking,
         ),
         // Row 3: Izin & Cuti, Koreksi
         AwamButtonItem(
@@ -1747,7 +1769,7 @@ internal fun buildAwamDashboardItems(
             gradientColors = listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)),
             enabled = true,
         ),
-        // Row 5: Data Record, Tutup
+        // Row 5: Data Record, Tukar Jaga
         AwamButtonItem(
             sectionName = "data record",
             title = "DATA RECORD",
@@ -1756,6 +1778,15 @@ internal fun buildAwamDashboardItems(
             gradientColors = listOf(Color(0xFF4338CA), Color(0xFF6366F1)),
             enabled = true,
         ),
+        AwamButtonItem(
+            sectionName = "tukar jaga",
+            title = "TUKAR JAGA",
+            subtitle = "Tukar Shift / Tugas",
+            icon = AttendanceGlyph.Shield,
+            gradientColors = listOf(Color(0xFF6D28D9), Color(0xFF9333EA)),
+            enabled = true,
+        ),
+        // Button 11: Tutup (mengambil lebar jatah 2 kolom / fit window horizontal)
         AwamButtonItem(
             sectionName = "tutup",
             title = "TUTUP",
@@ -1782,6 +1813,8 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "gaji", "finance" -> AwamButtonItem("gaji", "SLIP GAJI", "Rincian Gaji", AttendanceGlyph.Records, listOf(Color(0xFF0F766E), Color(0xFF14B8A6)))
     "notifikasi", "info update", "info_update", "pemberitahuan" -> AwamButtonItem("notifikasi", "NOTIFIKASI", "Pemberitahuan", AttendanceGlyph.Bell, listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)))
     "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
+    "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR JAGA", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
+    "tutup" -> AwamButtonItem("tutup", "TUTUP", "Mode Standar", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
     else -> AwamButtonItem(name, name.uppercase(), "Layanan HRIS", AttendanceGlyph.Apps, listOf(Color(0xFF334155), Color(0xFF475569)))
 }
 
@@ -2025,19 +2058,19 @@ private fun AwamButton(
 internal fun AwamDashboardPage(
     displayName: String,
     today: AttendanceTodayContext?,
+    isWorking: Boolean,
     onDirectCheckin: () -> Unit,
     onDirectCheckout: () -> Unit,
     onOpenSection: (String) -> Unit,
     onToggleAwamMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isWorking = today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null)
-    val isShiftClosed = today?.dutyStatus == DutyStatus.SHIFT_CLOSED || (today?.checkinTime != null && today?.checkoutTime != null)
-
-    val items = remember(isWorking, isShiftClosed) {
-        buildAwamDashboardItems(isWorking = isWorking, isShiftClosed = isShiftClosed)
+    val items = remember(isWorking) {
+        buildAwamDashboardItems(isWorking = isWorking)
     }
-    val rows = remember(items) { items.chunked(2) }
+    val gridItems = remember(items) { items.take(10) }
+    val exitItem = remember(items) { items.getOrNull(10) }
+    val rows = remember(gridItems) { gridItems.chunked(2) }
 
     Box(
         modifier = modifier
@@ -2060,6 +2093,7 @@ internal fun AwamDashboardPage(
                 isWorking = isWorking,
             )
 
+            // 10 Tombol dalam 5 baris x 2 kolom
             rows.forEach { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2080,6 +2114,15 @@ internal fun AwamDashboardPage(
                         )
                     }
                 }
+            }
+
+            // Button 11: Tutup - Mengambil lebar jatah 2 col fit window horizontal
+            exitItem?.let { item ->
+                AwamButton(
+                    item = item,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onToggleAwamMode
+                )
             }
 
             Spacer(Modifier.height(8.dp))

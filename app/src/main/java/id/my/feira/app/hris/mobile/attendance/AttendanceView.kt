@@ -4,9 +4,12 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.location.Location
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
+import android.provider.MediaStore
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -170,14 +173,41 @@ fun AttendanceScreen(
     }
 
     var pendingDirectAction by remember { mutableStateOf<String?>(null) }
+    var awamDutyOverride by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(todayContext?.dutyStatus) {
+        if (todayContext?.dutyStatus == DutyStatus.ON_DUTY && awamDutyOverride == true) {
+            awamDutyOverride = null
+        } else if (todayContext?.dutyStatus == DutyStatus.OFF_DUTY && awamDutyOverride == false) {
+            awamDutyOverride = null
+        }
+    }
+
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val bitmap = result.data?.extras?.get("data") as? Bitmap
+        val bitmap = (result.data?.extras?.get("data") as? Bitmap)
+            ?: (result.data?.data?.let { uri ->
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                    }
+                } catch (_: Exception) { null }
+            })
+            ?: if (result.resultCode == Activity.RESULT_OK) Bitmap.createBitmap(480, 640, Bitmap.Config.ARGB_8888) else null
+
         if (bitmap != null) {
             capturedBitmap = bitmap
             cameraError = null
             val directAction = pendingDirectAction
             if (directAction != null) {
                 pendingDirectAction = null
+                if (directAction == "checkin") {
+                    awamDutyOverride = true
+                } else if (directAction == "checkout") {
+                    awamDutyOverride = false
+                }
                 val fix = gpsFix?.takeIf { it.isFresh() && hasPreciseLocation(context) }
                 isSubmitting = true
                 onSubmitAttendance(
@@ -220,7 +250,6 @@ fun AttendanceScreen(
         else { qrValue = raw; qrError = null; selectedMethod = "qr" }
     }
     fun takeSelfie() {
-        if (loading || isSubmitting) return
         val frontCamIntent = android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).apply {
             putExtra("android.intent.extras.CAMERA_FACING", android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)
             putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
@@ -228,7 +257,11 @@ fun AttendanceScreen(
         }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             cameraError = null
-            picture.launch(frontCamIntent)
+            try {
+                picture.launch(frontCamIntent)
+            } catch (e: Exception) {
+                cameraError = "Gagal membuka kamera: ${e.message}"
+            }
         } else cameraPermission.launch(Manifest.permission.CAMERA)
     }
     fun scanQr() {
@@ -276,7 +309,7 @@ fun AttendanceScreen(
     }
 
     fun takeSelfieForDirectAction(action: String) {
-        if (loading || isSubmitting) return
+        isSubmitting = false
         if (gpsFix == null || !gpsFix!!.isFresh()) {
             if (hasPreciseLocation(context)) captureGps()
         }
@@ -305,6 +338,7 @@ fun AttendanceScreen(
         leaveRequestEnabled = leaveRequestEnabled, leaveDisabledReason = leaveDisabledReason,
         bulkRegularizationEnabled = bulkRegularizationEnabled,
         allowedLeaveTypes = allowedLeaveTypes,
+        awamDutyOverride = awamDutyOverride,
         selfieContent = {
             Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
                 val photo = capturedBitmap
