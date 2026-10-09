@@ -1868,13 +1868,13 @@ internal fun AwamDashboardHeader(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top row: Tenant (Gold) + Project (White) on left; Shift Name + Shift Hours on right (2 rows, no label)
+                // Top row: Tenant (Gold) + Project (White) on left; Shift Name + Shift Hours on right
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Column(modifier = Modifier.weight(1.1f)) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = tenantName,
                             fontSize = 11.5.sp,
@@ -1894,11 +1894,11 @@ internal fun AwamDashboardHeader(
                         )
                     }
 
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(80.dp))
 
                     Column(
                         horizontalAlignment = Alignment.End,
-                        modifier = Modifier.weight(0.9f)
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text(
                             text = shiftTitle,
@@ -1921,17 +1921,11 @@ internal fun AwamDashboardHeader(
                     }
                 }
 
-                HorizontalDivider(
-                    thickness = 0.8.dp,
-                    color = Color.White.copy(alpha = 0.15f),
-                    modifier = Modifier.padding(vertical = 1.dp)
-                )
-
-                // Bottom row: Nama Karyawan and [Badge ON DUTY / OFF DUTY + Profile Photo]
+                // Bottom row: Nama Karyawan on left and Badge ON DUTY / OFF DUTY on right
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Bottom
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -1951,60 +1945,62 @@ internal fun AwamDashboardHeader(
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Badge ON DUTY / OFF DUTY
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isWorking) Color(0xFF10B981) else Color(0xFF475569),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isWorking) Color(0xFF34D399) else Color(0xFF64748B)
-                            ),
-                            shadowElevation = if (isWorking) 4.dp else 1.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.5.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isWorking) Color.White else Color(0xFF94A3B8))
-                                    )
-                                Text(
-                                    text = if (isWorking) "ON DUTY" else "OFF DUTY",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White,
-                                    letterSpacing = 0.4.sp
-                                )
-                            }
-                        }
+                    Spacer(Modifier.width(80.dp))
 
-                        // Profile Photo positioned beside the ON DUTY / OFF DUTY badge
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .border(
-                                    width = 1.5.dp,
-                                    color = if (isWorking) Color(0xFF34D399) else Color.White.copy(alpha = 0.35f),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (isWorking) Color(0xFF10B981) else Color(0xFF475569),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isWorking) Color(0xFF34D399) else Color(0xFF64748B)
+                        ),
+                        shadowElevation = if (isWorking) 4.dp else 1.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Box(modifier = Modifier.graphicsLayer {
-                                scaleX = 36f / 76f
-                                scaleY = 36f / 76f
-                            }) {
-                                profilePhotoContent()
-                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(7.5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isWorking) Color.White else Color(0xFF94A3B8))
+                            )
+                            Text(
+                                text = if (isWorking) "ON DUTY" else "OFF DUTY",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                letterSpacing = 0.4.sp
+                            )
                         }
+                    }
+                }
+            }
+
+            // Profile Photo centered horizontally and vertically, circular, 2x size (72dp)
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(72.dp),
+                shape = CircleShape,
+                color = Color(0xFF1E293B),
+                shadowElevation = 8.dp,
+                border = BorderStroke(
+                    2.5.dp,
+                    if (isWorking) Color(0xFF34D399) else Color.White.copy(alpha = 0.45f)
+                )
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(modifier = Modifier.graphicsLayer {
+                        scaleX = 72f / 76f
+                        scaleY = 72f / 76f
+                    }) {
+                        profilePhotoContent()
                     }
                 }
             }
@@ -2026,7 +2022,7 @@ private fun AwamButton(
         enabled = isEnabled,
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
-        shadowElevation = if (isEnabled) (if (isPrimary) 7.dp else 5.dp) else 1.dp,
+        shadowElevation = if (isEnabled) (if (isPrimary) 7.dp else 4.dp) else 1.dp,
         border = BorderStroke(
             if (isPrimary) 1.8.dp else 1.2.dp,
             if (isEnabled) (if (isPrimary) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.35f))
@@ -2043,17 +2039,19 @@ private fun AwamButton(
                         else listOf(Color(0xFF334155), Color(0xFF475569))
                     )
                 )
-                .padding(horizontal = 10.dp, vertical = if (isPrimary) 10.dp else 8.dp)
+                .padding(horizontal = 12.dp, vertical = if (isPrimary) 10.dp else 8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (isPrimary) 10.dp else 9.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Circular translucent badge for icon (larger for primary buttons)
+                val badgeSize = if (isPrimary) 48.dp else 40.dp
+                val iconSize = if (isPrimary) 26.dp else 22.dp
                 Box(
                     modifier = Modifier
-                        .size(if (isPrimary) 46.dp else 38.dp)
+                        .size(badgeSize)
                         .clip(CircleShape)
                         .background(
                             if (isEnabled) (if (isPrimary) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.22f))
@@ -2063,7 +2061,7 @@ private fun AwamButton(
                 ) {
                     AttendanceIcon(
                         item.icon,
-                        Modifier.size(if (isPrimary) 25.dp else 21.dp),
+                        Modifier.size(iconSize),
                         if (isEnabled) Color.White else Color(0xFF94A3B8)
                     )
                 }
@@ -2076,18 +2074,19 @@ private fun AwamButton(
                     Text(
                         text = item.title,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = if (isPrimary) 15.sp else 13.sp,
+                        fontSize = if (isPrimary) 15.5.sp else 13.5.sp,
                         color = if (isEnabled) Color.White else Color(0xFFCBD5E1),
-                        lineHeight = if (isPrimary) 18.sp else 16.sp,
+                        lineHeight = if (isPrimary) 19.sp else 16.sp,
                         maxLines = 1,
                         softWrap = false
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = item.subtitle,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = if (isPrimary) 10.5.sp else 9.5.sp,
+                        fontSize = if (isPrimary) 11.sp else 10.sp,
                         color = if (isEnabled) Color.White.copy(alpha = 0.9f) else Color(0xFF94A3B8),
-                        lineHeight = if (isPrimary) 14.sp else 12.sp,
+                        lineHeight = if (isPrimary) 14.sp else 13.sp,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -2119,17 +2118,19 @@ internal fun AwamDashboardPage(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .safeDrawingPadding()
             .background(Color(0xFF0F172A))
     ) {
-        val screenHeight = maxHeight
-        // Responsive auto-fit vertical calculation for general Android screen sizes
-        val dynamicSpacing = (screenHeight * 0.012f).coerceIn(6.dp, 10.dp)
-        val dynamicHeaderHeight = (screenHeight * 0.165f).coerceIn(108.dp, 128.dp)
-        val totalGaps = dynamicSpacing * 7
-        val reserved = dynamicHeaderHeight + totalGaps + 26.dp
-        val availableForButtons = (screenHeight - reserved).coerceAtLeast(280.dp)
-        // 5 normal units (4 standard rows + 1 full-width standard mode button) + 1.5 units (primary row) = 6.5 units
-        val dynamicBaseBtnHeight = (availableForButtons / 6.7f).coerceIn(46.dp, 62.dp)
+        val usableHeight = maxHeight
+        val dynamicHeaderHeight = (usableHeight * 0.172f).coerceIn(136.dp, 155.dp)
+        val dynamicSpacing = (usableHeight * 0.012f).coerceIn(8.dp, 13.dp)
+        val verticalPadding = 10.dp
+        val totalGaps = dynamicSpacing * 6
+        val reserved = dynamicHeaderHeight + totalGaps + (verticalPadding * 2)
+        val availableForButtons = (usableHeight - reserved).coerceAtLeast(320.dp)
+
+        // 6.5 units total: 5 standard rows (1.0 each) + 1 primary row (1.5)
+        val dynamicBaseBtnHeight = (availableForButtons / 6.5f).coerceAtLeast(56.dp)
         val dynamicPrimaryBtnHeight = dynamicBaseBtnHeight * 1.5f // +50% height for Masuk & Pulang
 
         AttendanceWaves(Modifier.matchParentSize())
@@ -2137,9 +2138,8 @@ internal fun AwamDashboardPage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = verticalPadding),
             verticalArrangement = Arrangement.spacedBy(dynamicSpacing)
         ) {
             AwamDashboardHeader(
@@ -2152,7 +2152,7 @@ internal fun AwamDashboardPage(
 
             // 10 Tombol dalam 5 baris x 2 kolom
             rows.forEachIndexed { rowIndex, rowItems ->
-                val isRowPrimary = rowIndex == 1 // Row 2: Masuk & Pulang
+                val isRowPrimary = rowIndex == 1 // Row 2: Masuk & Pulang (+50% height)
                 val rowHeight = if (isRowPrimary) dynamicPrimaryBtnHeight else dynamicBaseBtnHeight
 
                 Row(
@@ -2186,8 +2186,6 @@ internal fun AwamDashboardPage(
                     onClick = onToggleAwamMode
                 )
             }
-
-            Spacer(Modifier.height(4.dp))
         }
     }
 }
