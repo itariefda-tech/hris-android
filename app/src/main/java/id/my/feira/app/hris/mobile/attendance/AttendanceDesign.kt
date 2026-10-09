@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -150,7 +151,7 @@ internal fun AttendanceDashboard(
                 .edit().putBoolean("awam_mode", next).apply()
             android.widget.Toast.makeText(
                 context,
-                if (next) "Mode Awam Aktif" else "Mode Standar Aktif",
+                if (next) "Mode Simple Aktif" else "Mode Standar Aktif",
                 android.widget.Toast.LENGTH_SHORT
             ).show()
         }
@@ -265,6 +266,7 @@ internal fun AttendanceDashboard(
                     displayName = displayName,
                     today = today,
                     isWorking = isWorking,
+                    profilePhotoContent = profilePhotoContent,
                     onDirectCheckin = onDirectCheckin,
                     onDirectCheckout = onDirectCheckout,
                     onOpenSection = { openSection(it) },
@@ -1686,6 +1688,7 @@ internal data class AwamButtonItem(
     val gradientColors: List<Color>,
     val enabled: Boolean = true,
     val isExit: Boolean = false,
+    val isPrimary: Boolean = false,
 )
 
 internal fun buildAwamDashboardItems(
@@ -1710,7 +1713,7 @@ internal fun buildAwamDashboardItems(
             gradientColors = listOf(Color(0xFF0284C7), Color(0xFF0EA5E9)),
             enabled = true,
         ),
-        // Row 2: Masuk & Pulang
+        // Row 2: Masuk & Pulang (Primary actions +50% height)
         AwamButtonItem(
             sectionName = "masuk",
             title = "MASUK",
@@ -1722,6 +1725,7 @@ internal fun buildAwamDashboardItems(
                 listOf(Color(0xFF475569), Color(0xFF64748B))
             },
             enabled = !isWorking,
+            isPrimary = true,
         ),
         AwamButtonItem(
             sectionName = "pulang",
@@ -1734,6 +1738,7 @@ internal fun buildAwamDashboardItems(
                 listOf(Color(0xFF475569), Color(0xFF64748B))
             },
             enabled = isWorking,
+            isPrimary = true,
         ),
         // Row 3: Izin & Cuti, Koreksi
         AwamButtonItem(
@@ -1786,11 +1791,11 @@ internal fun buildAwamDashboardItems(
             gradientColors = listOf(Color(0xFF6D28D9), Color(0xFF9333EA)),
             enabled = true,
         ),
-        // Button 11: Tutup (mengambil lebar jatah 2 kolom / fit window horizontal)
+        // Button 11: Mode Standard (mengambil lebar jatah 2 kolom / fit window horizontal)
         AwamButtonItem(
-            sectionName = "tutup",
-            title = "TUTUP",
-            subtitle = "Mode Standar",
+            sectionName = "mode standard",
+            title = "MODE STANDARD",
+            subtitle = "Kembali ke Tampilan Lengkap",
             icon = AttendanceGlyph.Exit,
             gradientColors = listOf(Color(0xFF334155), Color(0xFF475569)),
             enabled = true,
@@ -1806,15 +1811,15 @@ internal fun buildAwamGridItems(availableSections: List<String>): List<AwamButto
 internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase().trim()) {
     "jadwal", "schedule" -> AwamButtonItem("jadwal", "JADWAL", "Shift Kerja", AttendanceGlyph.Calendar, listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)))
     "laporan", "report" -> AwamButtonItem("laporan", "LAPORAN", "Rekap Absensi", AttendanceGlyph.Chart, listOf(Color(0xFF0284C7), Color(0xFF0EA5E9)))
-    "masuk" -> AwamButtonItem("masuk", "MASUK", "Sentuh Foto Selfie", AttendanceGlyph.Enter, listOf(Color(0xFF059669), Color(0xFF10B981)))
-    "pulang" -> AwamButtonItem("pulang", "PULANG", "Sentuh Foto Selfie", AttendanceGlyph.Exit, listOf(Color(0xFFDC2626), Color(0xFFEF4444)))
+    "masuk" -> AwamButtonItem("masuk", "MASUK", "Sentuh Foto Selfie", AttendanceGlyph.Enter, listOf(Color(0xFF059669), Color(0xFF10B981)), isPrimary = true)
+    "pulang" -> AwamButtonItem("pulang", "PULANG", "Sentuh Foto Selfie", AttendanceGlyph.Exit, listOf(Color(0xFFDC2626), Color(0xFFEF4444)), isPrimary = true)
     "izin", "form izin", "form_izin" -> AwamButtonItem("form izin", "IZIN & CUTI", "Form Pengajuan", AttendanceGlyph.Document, listOf(Color(0xFFD97706), Color(0xFFF59E0B)))
     "koreksi", "form koreksi", "form_koreksi" -> AwamButtonItem("koreksi", "KOREKSI", "Jam Kehadiran", AttendanceGlyph.Clock, listOf(Color(0xFFEA580C), Color(0xFFFB923C)))
     "gaji", "finance" -> AwamButtonItem("gaji", "SLIP GAJI", "Rincian Gaji", AttendanceGlyph.Records, listOf(Color(0xFF0F766E), Color(0xFF14B8A6)))
     "notifikasi", "info update", "info_update", "pemberitahuan" -> AwamButtonItem("notifikasi", "NOTIFIKASI", "Pemberitahuan", AttendanceGlyph.Bell, listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)))
     "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
     "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR JAGA", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
-    "tutup" -> AwamButtonItem("tutup", "TUTUP", "Mode Standar", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
+    "tutup", "mode standard", "mode standar", "standard mode" -> AwamButtonItem("mode standard", "MODE STANDARD", "Kembali ke Tampilan Lengkap", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
     else -> AwamButtonItem(name, name.uppercase(), "Layanan HRIS", AttendanceGlyph.Apps, listOf(Color(0xFF334155), Color(0xFF475569)))
 }
 
@@ -1823,19 +1828,23 @@ internal fun AwamDashboardHeader(
     displayName: String,
     today: AttendanceTodayContext?,
     isWorking: Boolean,
+    profilePhotoContent: @Composable () -> Unit = {},
+    height: Dp = AWAM_HEADER_HEIGHT,
+    tenantName: String = "PT. Group Mitra Indonesia",
     modifier: Modifier = Modifier
 ) {
     val projectName = today?.site?.name?.ifBlank { null } ?: "Kantor Pusat / Proyek"
-    val shiftName = today?.shift?.let {
+    val shiftTitle = today?.shift?.name?.ifBlank { null } ?: "Shift Reguler"
+    val shiftHours = today?.shift?.let {
         if (!it.startTime.isNullOrBlank() && !it.endTime.isNullOrBlank()) {
-            "${it.name} (${it.startTime} - ${it.endTime})"
-        } else it.name
-    } ?: "Shift Reguler"
+            "${it.startTime} - ${it.endTime}"
+        } else null
+    } ?: "09:00 - 17:30"
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(AWAM_HEADER_HEIGHT),
+            .height(height),
         shape = RoundedCornerShape(22.dp),
         color = AttendanceColors.Navy,
         shadowElevation = 8.dp,
@@ -1853,56 +1862,61 @@ internal fun AwamDashboardHeader(
                         )
                     )
                 )
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Top row: Proyek / Site and Jadwal Shift
+                // Top row: Tenant (Gold) + Project (White) on left; Shift Name + Shift Hours on right (2 rows, no label)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1.1f)) {
                         Text(
-                            text = "PROYEK / PENEMPATAN",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF93C5FD),
-                            letterSpacing = 0.6.sp
+                            text = tenantName,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFFBBF24),
+                            letterSpacing = 0.4.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = projectName,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(10.dp))
 
                     Column(
                         horizontalAlignment = Alignment.End,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(0.9f)
                     ) {
                         Text(
-                            text = "JADWAL SHIFT",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF93C5FD),
-                            letterSpacing = 0.6.sp
-                        )
-                        Text(
-                            text = shiftName,
-                            fontSize = 14.sp,
+                            text = shiftTitle,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End
+                        )
+                        Text(
+                            text = shiftHours,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF93C5FD),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End
                         )
                     }
                 }
@@ -1910,10 +1924,10 @@ internal fun AwamDashboardHeader(
                 HorizontalDivider(
                     thickness = 0.8.dp,
                     color = Color.White.copy(alpha = 0.15f),
-                    modifier = Modifier.padding(vertical = 2.dp)
+                    modifier = Modifier.padding(vertical = 1.dp)
                 )
 
-                // Bottom row: Nama Karyawan and Badge ON DUTY / OFF DUTY
+                // Bottom row: Nama Karyawan and [Badge ON DUTY / OFF DUTY + Profile Photo]
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1922,14 +1936,14 @@ internal fun AwamDashboardHeader(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "KARYAWAN",
-                            fontSize = 10.sp,
+                            fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFFCD34D),
-                            letterSpacing = 0.6.sp
+                            letterSpacing = 0.5.sp
                         )
                         Text(
                             text = displayName.ifBlank { "Karyawan" },
-                            fontSize = 16.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = Color.White,
                             maxLines = 1,
@@ -1937,33 +1951,59 @@ internal fun AwamDashboardHeader(
                         )
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (isWorking) Color(0xFF10B981) else Color(0xFF475569),
-                        border = BorderStroke(
-                            1.dp,
-                            if (isWorking) Color(0xFF34D399) else Color(0xFF64748B)
-                        ),
-                        shadowElevation = if (isWorking) 4.dp else 1.dp
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        // Badge ON DUTY / OFF DUTY
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isWorking) Color(0xFF10B981) else Color(0xFF475569),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isWorking) Color(0xFF34D399) else Color(0xFF64748B)
+                            ),
+                            shadowElevation = if (isWorking) 4.dp else 1.dp
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(if (isWorking) Color.White else Color(0xFF94A3B8))
-                            )
-                            Text(
-                                text = if (isWorking) "ON DUTY" else "OFF DUTY",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                letterSpacing = 0.5.sp
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.5.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isWorking) Color.White else Color(0xFF94A3B8))
+                                    )
+                                Text(
+                                    text = if (isWorking) "ON DUTY" else "OFF DUTY",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    letterSpacing = 0.4.sp
+                                )
+                            }
+                        }
+
+                        // Profile Photo positioned beside the ON DUTY / OFF DUTY badge
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .border(
+                                    width = 1.5.dp,
+                                    color = if (isWorking) Color(0xFF34D399) else Color.White.copy(alpha = 0.35f),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(modifier = Modifier.graphicsLayer {
+                                scaleX = 36f / 76f
+                                scaleY = 36f / 76f
+                            }) {
+                                profilePhotoContent()
+                            }
                         }
                     }
                 }
@@ -1976,20 +2016,23 @@ internal fun AwamDashboardHeader(
 private fun AwamButton(
     item: AwamButtonItem,
     modifier: Modifier = Modifier,
+    height: Dp = AWAM_BUTTON_HEIGHT,
     onClick: () -> Unit
 ) {
     val isEnabled = item.enabled
+    val isPrimary = item.isPrimary
     Surface(
         onClick = onClick,
         enabled = isEnabled,
         shape = RoundedCornerShape(18.dp),
         color = Color.Transparent,
-        shadowElevation = if (isEnabled) 5.dp else 1.dp,
+        shadowElevation = if (isEnabled) (if (isPrimary) 7.dp else 5.dp) else 1.dp,
         border = BorderStroke(
-            1.2.dp,
-            if (isEnabled) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.12f)
+            if (isPrimary) 1.8.dp else 1.2.dp,
+            if (isEnabled) (if (isPrimary) Color.White.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.35f))
+            else Color.White.copy(alpha = 0.12f)
         ),
-        modifier = modifier.height(AWAM_BUTTON_HEIGHT)
+        modifier = modifier.height(height)
     ) {
         Box(
             modifier = Modifier
@@ -2000,27 +2043,27 @@ private fun AwamButton(
                         else listOf(Color(0xFF334155), Color(0xFF475569))
                     )
                 )
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = if (isPrimary) 10.dp else 8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isPrimary) 10.dp else 9.dp)
             ) {
-                // Circular translucent badge for icon
+                // Circular translucent badge for icon (larger for primary buttons)
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(if (isPrimary) 46.dp else 38.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isEnabled) Color.White.copy(alpha = 0.22f)
+                            if (isEnabled) (if (isPrimary) Color.White.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.22f))
                             else Color.White.copy(alpha = 0.10f)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     AttendanceIcon(
                         item.icon,
-                        Modifier.size(22.dp),
+                        Modifier.size(if (isPrimary) 25.dp else 21.dp),
                         if (isEnabled) Color.White else Color(0xFF94A3B8)
                     )
                 }
@@ -2033,18 +2076,18 @@ private fun AwamButton(
                     Text(
                         text = item.title,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.5.sp,
+                        fontSize = if (isPrimary) 15.sp else 13.sp,
                         color = if (isEnabled) Color.White else Color(0xFFCBD5E1),
-                        lineHeight = 16.sp,
+                        lineHeight = if (isPrimary) 18.sp else 16.sp,
                         maxLines = 1,
                         softWrap = false
                     )
                     Text(
                         text = item.subtitle,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 10.sp,
+                        fontSize = if (isPrimary) 10.5.sp else 9.5.sp,
                         color = if (isEnabled) Color.White.copy(alpha = 0.9f) else Color(0xFF94A3B8),
-                        lineHeight = 13.sp,
+                        lineHeight = if (isPrimary) 14.sp else 12.sp,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -2059,6 +2102,7 @@ internal fun AwamDashboardPage(
     displayName: String,
     today: AttendanceTodayContext?,
     isWorking: Boolean,
+    profilePhotoContent: @Composable () -> Unit = {},
     onDirectCheckin: () -> Unit,
     onDirectCheckout: () -> Unit,
     onOpenSection: (String) -> Unit,
@@ -2072,11 +2116,22 @@ internal fun AwamDashboardPage(
     val exitItem = remember(items) { items.getOrNull(10) }
     val rows = remember(gridItems) { gridItems.chunked(2) }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Color(0xFF0F172A))
     ) {
+        val screenHeight = maxHeight
+        // Responsive auto-fit vertical calculation for general Android screen sizes
+        val dynamicSpacing = (screenHeight * 0.012f).coerceIn(6.dp, 10.dp)
+        val dynamicHeaderHeight = (screenHeight * 0.165f).coerceIn(108.dp, 128.dp)
+        val totalGaps = dynamicSpacing * 7
+        val reserved = dynamicHeaderHeight + totalGaps + 26.dp
+        val availableForButtons = (screenHeight - reserved).coerceAtLeast(280.dp)
+        // 5 normal units (4 standard rows + 1 full-width standard mode button) + 1.5 units (primary row) = 6.5 units
+        val dynamicBaseBtnHeight = (availableForButtons / 6.7f).coerceIn(46.dp, 62.dp)
+        val dynamicPrimaryBtnHeight = dynamicBaseBtnHeight * 1.5f // +50% height for Masuk & Pulang
+
         AttendanceWaves(Modifier.matchParentSize())
 
         Column(
@@ -2084,17 +2139,22 @@ internal fun AwamDashboardPage(
                 .fillMaxSize()
                 .safeDrawingPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(dynamicSpacing)
         ) {
             AwamDashboardHeader(
                 displayName = displayName,
                 today = today,
                 isWorking = isWorking,
+                profilePhotoContent = profilePhotoContent,
+                height = dynamicHeaderHeight,
             )
 
             // 10 Tombol dalam 5 baris x 2 kolom
-            rows.forEach { rowItems ->
+            rows.forEachIndexed { rowIndex, rowItems ->
+                val isRowPrimary = rowIndex == 1 // Row 2: Masuk & Pulang
+                val rowHeight = if (isRowPrimary) dynamicPrimaryBtnHeight else dynamicBaseBtnHeight
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -2102,12 +2162,13 @@ internal fun AwamDashboardPage(
                     rowItems.forEach { item ->
                         AwamButton(
                             item = item,
+                            height = rowHeight,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 when (item.sectionName.lowercase().trim()) {
                                     "masuk" -> onDirectCheckin()
                                     "pulang" -> onDirectCheckout()
-                                    "tutup" -> onToggleAwamMode()
+                                    "mode standard", "mode standar", "standard mode", "tutup" -> onToggleAwamMode()
                                     else -> onOpenSection(item.sectionName)
                                 }
                             }
@@ -2116,16 +2177,17 @@ internal fun AwamDashboardPage(
                 }
             }
 
-            // Button 11: Tutup - Mengambil lebar jatah 2 col fit window horizontal
+            // Button 11: Mode Standard - Mengambil lebar jatah 2 col fit window horizontal
             exitItem?.let { item ->
                 AwamButton(
                     item = item,
+                    height = dynamicBaseBtnHeight,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onToggleAwamMode
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
         }
     }
 }
@@ -2182,7 +2244,7 @@ private fun IosNavigationModal(
                     Spacer(Modifier.height(2.dp))
 
                     Text(
-                        if (isAwamMode) "Mode Orang Awam" else "Layanan Kepegawaian",
+                        if (isAwamMode) "Mode Simple" else "Layanan Kepegawaian",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFF0F172A),
@@ -2218,8 +2280,8 @@ private fun IosNavigationModal(
                                     .background(if (isAwamMode) Color(0xFFD97706) else Color(0xFF475569))
                             )
                             Text(
-                                if (isAwamMode) "Mode Awam Aktif (Tombol Besar) • Sentuh untuk Standar"
-                                else "Mode Standar • Sentuh / Klik Cepat 2x untuk Mode Awam",
+                                if (isAwamMode) "Mode Simple Aktif (Tombol Besar) • Sentuh untuk Mode Standard"
+                                else "Mode Standard • Sentuh / Klik Cepat 2x untuk Mode Simple",
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isAwamMode) Color(0xFF92400E) else Color(0xFF334155)
@@ -2229,7 +2291,7 @@ private fun IosNavigationModal(
                 }
 
                 if (isAwamMode) {
-                    // Mode Awam: 9 Tombol Besar dan Sederhana Warna-Warni Grid 2 Kolom x 5 Baris
+                    // Mode Simple: Tombol Besar dan Sederhana Warna-Warni Grid 2 Kolom x 5 Baris
                     val gridItems = remember(availableSections) { buildAwamGridItems(availableSections) }
                     val rows = remember(gridItems) { gridItems.chunked(2) }
 

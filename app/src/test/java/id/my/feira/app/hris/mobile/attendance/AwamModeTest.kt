@@ -8,7 +8,7 @@ import org.junit.Test
 class AwamModeTest {
 
     @Test
-    fun `buildAwamDashboardItems produces exactly 11 buttons with 10 in 5 rows x 2 cols and 1 full width tutup button`() {
+    fun `buildAwamDashboardItems produces exactly 11 buttons with 10 in 5 rows x 2 cols and 1 full width mode standard button`() {
         val items = buildAwamDashboardItems(isWorking = false)
 
         // Exactly 11 buttons total
@@ -25,10 +25,14 @@ class AwamModeTest {
         // Row 1: Jadwal and Laporan
         assertEquals("JADWAL", rows[0][0].title)
         assertEquals("LAPORAN", rows[0][1].title)
+        assertFalse(rows[0][0].isPrimary)
+        assertFalse(rows[0][1].isPrimary)
 
-        // Row 2: Masuk and Pulang
+        // Row 2: Masuk and Pulang (Primary actions +50% height)
         assertEquals("MASUK", rows[1][0].title)
         assertEquals("PULANG", rows[1][1].title)
+        assertTrue("Masuk must be primary", rows[1][0].isPrimary)
+        assertTrue("Pulang must be primary", rows[1][1].isPrimary)
 
         // Row 3: Izin & Cuti and Koreksi
         assertEquals("IZIN & CUTI", rows[2][0].title)
@@ -43,12 +47,13 @@ class AwamModeTest {
         assertEquals("TUKAR JAGA", rows[4][1].title)
         assertEquals("tukar jaga", rows[4][1].sectionName)
 
-        // Button 11: Tutup (Full width 2-column fit window horizontal)
+        // Button 11: Mode Standard (Full width 2-column fit window horizontal)
         val exitItem = items[10]
-        assertEquals("TUTUP", exitItem.title)
-        assertEquals("tutup", exitItem.sectionName)
+        assertEquals("MODE STANDARD", exitItem.title)
+        assertEquals("mode standard", exitItem.sectionName)
         assertTrue(exitItem.isExit)
         assertTrue(exitItem.enabled)
+        assertFalse(exitItem.isPrimary)
     }
 
     @Test
@@ -59,6 +64,8 @@ class AwamModeTest {
         val pulangBtnOff = offDutyItems.first { it.sectionName == "pulang" }
         assertTrue("Masuk must be enabled when off duty", masukBtnOff.enabled)
         assertFalse("Pulang must be locked when off duty", pulangBtnOff.enabled)
+        assertTrue("Masuk is primary", masukBtnOff.isPrimary)
+        assertTrue("Pulang is primary", pulangBtnOff.isPrimary)
 
         // State 2: On Duty / Sudah Absen Masuk -> Masuk locked/disabled, Pulang open/enabled
         val onDutyItems = buildAwamDashboardItems(isWorking = true)
@@ -67,6 +74,17 @@ class AwamModeTest {
         assertFalse("Masuk must be locked when on duty", masukBtnOn.enabled)
         assertTrue("Pulang must be enabled when on duty", pulangBtnOn.enabled)
         assertTrue(masukBtnOn.subtitle.contains("Lock") || masukBtnOn.subtitle.contains("Terkunci") || masukBtnOn.subtitle.contains("Sudah"))
+    }
+
+    @Test
+    fun `getAwamConfig supports mode standard and aliases`() {
+        val std = getAwamConfig("mode standard")
+        assertEquals("MODE STANDARD", std.title)
+        assertEquals("mode standard", std.sectionName)
+        assertTrue(std.isExit)
+
+        val tutupAlias = getAwamConfig("tutup")
+        assertEquals("MODE STANDARD", tutupAlias.title)
     }
 
     @Test
