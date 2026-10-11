@@ -27,9 +27,9 @@ fun AuthRoot(
                         onMain(onDone),
                     )
                 },
-                onSubmitPassword = { currentPassword, p1, p2, onDone ->
+                onSubmitPassword = { p1, p2, onDone ->
                     presenter.submitOnboardingPassword(
-                        state.pending.copy(currentPassword = currentPassword),
+                        state.pending,
                         p1,
                         p2,
                         onMain(onDone),

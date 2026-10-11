@@ -717,7 +717,9 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
     ): MobileResult<MobileTokenPair> {
         val payload = JSONObject().apply {
             put("email", email.trim())
-            put("current_password", currentPassword)
+            if (currentPassword.isNotBlank()) {
+                put("current_password", currentPassword)
+            }
             put("new_password", newPassword)
             put("new_password2", newPassword2)
             put("login_attempt_id", UUID.randomUUID().toString())
