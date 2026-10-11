@@ -54,7 +54,7 @@ fun EmployeeWorkspace(
         if (snapshot.capabilities["regularizations"]?.enabled == true) add("Koreksi")
         if (snapshot.capabilities["notifications"]?.enabled == true) add("Notifikasi")
         if (snapshot.capabilities["payslips"]?.enabled == true) add("Gaji")
-        if (snapshot.capabilities["shift_swaps"]?.enabled == true) add("Tukar Tugas")
+        if (snapshot.capabilities["shift_swaps"]?.enabled != false) add("Tukar Tugas")
         if (snapshot.capabilities["team_approvals"]?.enabled == true) add("Persetujuan Tim")
         add("Data record")
         add("Report")
@@ -71,7 +71,7 @@ private fun statusLabel(status: String): String = when (status.uppercase()) {
     "APPROVED" -> "Disetujui"; "REJECTED" -> "Ditolak"; "PENDING" -> "Menunggu persetujuan"; "DRAFT" -> "Draft"; "CANCELLED" -> "Dibatalkan"; else -> status
 }
 
-private fun rupiah(value: Double): String = "Rp " + java.text.NumberFormat.getNumberInstance(java.util.Locale("id", "ID")).format(value)
+private fun rupiah(value: Double): String = "Rp " + java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("id-ID")).format(value)
 
 @Composable
 private fun RequestForm(tab: String, path: String, account: String, runtime: MobileRuntime, onSubmitted: () -> Unit) {

@@ -85,6 +85,14 @@ class AwamModeTest {
 
         val tutupAlias = getAwamConfig("tutup")
         assertEquals("MODE STANDARD", tutupAlias.title)
+
+        val swap = getAwamConfig("tukar jaga")
+        assertEquals("TUKAR JAGA", swap.title)
+        assertEquals("tukar jaga", swap.sectionName)
+
+        val team = getAwamConfig("persetujuan tim")
+        assertEquals("PERSETUJUAN TIM", team.title)
+        assertEquals("persetujuan tim", team.sectionName)
     }
 
     @Test

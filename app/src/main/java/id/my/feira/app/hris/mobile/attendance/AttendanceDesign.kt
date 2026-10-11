@@ -253,6 +253,10 @@ internal fun AttendanceDashboard(
                     activePage = "Tukar Tugas"
                     activeSubTab = ""
                 }
+                "persetujuan tim", "persetujuan_tim", "team approval", "team_approval", "danru" -> {
+                    activePage = "Persetujuan Tim"
+                    activeSubTab = ""
+                }
                 else -> {
                     activePage = when {
                         label.equals("Presensi", true) -> "Masuk / Pulang"
@@ -264,13 +268,14 @@ internal fun AttendanceDashboard(
                         label.equals("Koreksi", true) -> "Koreksi"
                         label.equals("Gaji", true) -> "Gaji"
                         label.equals("Tukar Tugas", true) -> "Tukar Tugas"
+                        label.equals("Persetujuan Tim", true) -> "Persetujuan Tim"
                         else -> label
                     }
                     activeSubTab = ""
                 }
             }
         }
-        val isWorking = awamDutyOverride ?: (today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today?.checkoutTime == null))
+        val isWorking = awamDutyOverride ?: (today?.dutyStatus == DutyStatus.ON_DUTY || (today?.checkinTime != null && today.checkoutTime == null))
         Box(Modifier.fillMaxSize()) {
             if (isAwamMode && activePage == "Masuk / Pulang") {
                 AwamDashboardPage(
@@ -607,6 +612,152 @@ internal fun AttendanceDashboard(
                                 }
                             }
                         }
+
+                        // Modul Otorisasi Komandan Regu (Danru) jika user memiliki mandat
+                        if (availableSections.any { it.equals("Persetujuan Tim", true) }) {
+                            AttendancePanel {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFFE0E7FF)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(18.dp), Color(0xFF3730A3))
+                                            }
+                                            Column {
+                                                Text(
+                                                    "KOMANDAN REGU (DANRU)",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF4338CA),
+                                                    letterSpacing = 0.5.sp
+                                                )
+                                                Text(
+                                                    "Persetujuan Anggota Regu",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AttendanceColors.Navy
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFFEEF2FF),
+                                            border = BorderStroke(1.dp, Color(0xFFC7D2FE))
+                                        ) {
+                                            Text(
+                                                "MANDAT AKTIF",
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF3730A3)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "Tinjau izin tidak hadir, atur pengganti, dan otorisasi permohonan dinas anggota regu pada penempatan ini.",
+                                        fontSize = 12.sp,
+                                        color = AttendanceColors.Muted,
+                                        lineHeight = 16.sp
+                                    )
+                                    Button(
+                                        onClick = { openSection("Persetujuan Tim") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3730A3)),
+                                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                                    ) {
+                                        Text("Buka Persetujuan Tim →", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Modul Tukar Jaga / Shift Swap Operasional
+                        if (availableSections.any { it.equals("Tukar Tugas", true) || it.equals("Tukar Jaga", true) }) {
+                            AttendancePanel {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(32.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFFF3E8FD)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(18.dp), Color(0xFF7C3AED))
+                                            }
+                                            Column {
+                                                Text(
+                                                    "OPERASIONAL SITE",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF7C3AED),
+                                                    letterSpacing = 0.5.sp
+                                                )
+                                                Text(
+                                                    "Tukar Jaga & Shift Dinas",
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AttendanceColors.Navy
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFFFAF5FF),
+                                            border = BorderStroke(1.dp, Color(0xFFE9D5FF))
+                                        ) {
+                                            Text(
+                                                "TUKAR TUGAS",
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                fontSize = 9.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF7C3AED)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        "Pertukaran jadwal dinas antar-rekan satu penempatan site. Memerlukan persetujuan rekan dinas dan otoritas Danru.",
+                                        fontSize = 12.sp,
+                                        color = AttendanceColors.Muted,
+                                        lineHeight = 16.sp
+                                    )
+                                    Button(
+                                        onClick = { openSection("Tukar Tugas") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                                    ) {
+                                        Text("Kelola & Ajukan Tukar Jaga →", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                     "Antrean" -> AntreanPage(accountReference = accountReference, onNavigate = { openSection(it) })
                     "Jadwal" -> JadwalNotifPage(today = today, accountReference = accountReference, initialSubTab = activeSubTab.ifBlank { "schedule" })
@@ -690,6 +841,25 @@ internal fun AttendanceDashboard(
                         if (currentNavIndex < navPages.size - 1) {
                             FloatingNavAction("Next", false) { activePage = navPages[currentNavIndex + 1] }
                         }
+                    }
+                }
+            } else {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 24.dp)
+                        .clip(RoundedCornerShape(40.dp))
+                        .background(AttendanceColors.Navy.copy(alpha = 0.85f))
+                        .border(1.dp, AttendanceColors.Teal.copy(alpha = 0.5f), RoundedCornerShape(40.dp))
+                        .clickable { activePage = "Masuk / Pulang" }
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AttendanceIcon(AttendanceGlyph.Enter, Modifier.size(16.dp), Color.White)
+                        Text("Kembali ke Beranda", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 }
             }
@@ -1037,7 +1207,7 @@ private fun KpiMarqueePanel(
 
     val methodLabel = when {
         today?.policy?.requireSelfie == true -> "GPS + Selfie"
-        today?.policy?.allowQr == true && today?.policy?.allowGps == true -> "GPS / QR"
+        today?.policy?.allowQr == true && today.policy.allowGps -> "GPS / QR"
         today?.policy?.allowQr == true -> "Pindai QR"
         today?.policy?.allowGps == true -> "Lokasi GPS"
         else -> "Sesuai Jadwal"
@@ -1830,6 +2000,7 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "notifikasi", "info update", "info_update", "pemberitahuan" -> AwamButtonItem("notifikasi", "NOTIFIKASI", "Pemberitahuan", AttendanceGlyph.Bell, listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)))
     "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
     "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR JAGA", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
+    "persetujuan tim", "persetujuan_tim", "team approval", "team_approval" -> AwamButtonItem("persetujuan tim", "PERSETUJUAN TIM", "Approval Regu / Tim", AttendanceGlyph.Shield, listOf(Color(0xFF1E40AF), Color(0xFF3B82F6)))
     "tutup", "mode standard", "mode standar", "standard mode" -> AwamButtonItem("mode standard", "MODE STANDARD", "Kembali ke Tampilan Lengkap", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
     else -> AwamButtonItem(name, name.uppercase(), "Layanan HRIS", AttendanceGlyph.Apps, listOf(Color(0xFF334155), Color(0xFF475569)))
 }
@@ -2373,6 +2544,7 @@ private fun IosNavigationModal(
                                         "koreksi" -> IosMenuConfig(AttendanceGlyph.Clock, Color(0xFFFFF3E0), Color(0xFFE65100), "Koreksi jam dan lupa presensi masuk/pulang")
                                         "gaji" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFE8F5E9), Color(0xFF2E7D32), "Slip gaji bulanan & rincian take home pay")
                                         "persetujuan tim" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFE8F0FE), Color(0xFF1A73E8), "Izin tidak hadir dan penggantian anggota regu")
+                                        "tukar tugas", "tukar jaga" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFF3E8FD), Color(0xFF7C3AED), "Pertukaran jadwal dinas antar-rekan satu site")
                                         "data record" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFEDE7F6), Color(0xFF512DA8), "Arsip biometrik & riwayat audit presensi")
                                         "notifikasi" -> IosMenuConfig(AttendanceGlyph.Bell, Color(0xFFF3E8FD), Color(0xFF7627BB), "Pengumuman dan pemberitahuan penting")
                                         "report", "laporan" -> IosMenuConfig(AttendanceGlyph.Chart, Color(0xFFE0F2FE), Color(0xFF0284C7), "Rekapitulasi dan riwayat absensi")
