@@ -125,6 +125,7 @@ fun HrisOnboardingGateScreen(
     }
 
     fun submitPhoto() {
+        if (photoUploading || passwordSubmitting) return
         val bytes = photoBytes ?: return
         photoUploading = true
         errorMessage = null
@@ -141,6 +142,7 @@ fun HrisOnboardingGateScreen(
     }
 
     fun submitPassword() {
+        if (photoUploading || passwordSubmitting) return
         focusManager.clearFocus()
         if (newPassword.length < 8) {
             errorMessage = "Kata sandi baru minimal 8 karakter."
