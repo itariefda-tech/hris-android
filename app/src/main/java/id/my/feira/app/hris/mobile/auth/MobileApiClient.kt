@@ -38,6 +38,12 @@ interface MobileApi {
     fun bootstrap(accessToken: String, deviceSessionId: String): MobileResult<BootstrapSnapshot>
     fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Foto profil belum tersedia.", false))
+    fun updateProfilePhoto(
+        accessToken: String,
+        deviceSessionId: String,
+        photoBytes: ByteArray,
+    ): MobileResult<ByteArray?> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Update foto profil belum tersedia.", false))
     fun getAttendanceToday(accessToken: String, deviceSessionId: String): MobileResult<AttendanceTodayContext> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
     fun getSchedule(
@@ -386,6 +392,36 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
 
     override fun getProfilePhoto(accessToken: String, deviceSessionId: String): MobileResult<ByteArray?> =
         request("GET", "/me/profile-photo", null, accessToken, deviceSessionId).flatMap(ProfilePhotoCodec::decode)
+
+    override fun updateProfilePhoto(
+        accessToken: String,
+        deviceSessionId: String,
+        photoBytes: ByteArray,
+    ): MobileResult<ByteArray?> {
+        val fields = mapOf("capture_source" to "camera")
+        val res = requestMultipartWithEnvelope(
+            path = "/me/profile-photo",
+            fields = fields,
+            fileFieldName = "photo",
+            fileName = "profile.jpg",
+            fileBytes = photoBytes,
+            mimeType = "image/jpeg",
+            accessToken = accessToken,
+            sessionId = deviceSessionId,
+        )
+        return when (res) {
+            is EnvelopeResponse.Success -> ProfilePhotoCodec.decode(res.data)
+            is EnvelopeResponse.Error -> MobileResult.Failure(
+                MobileApiError(
+                    code = res.envelope.optString("code", "REQUEST_FAILED"),
+                    message = res.envelope.optString("message", "Gagal memperbarui foto profil."),
+                    retryable = res.envelope.optBoolean("retryable", res.status == 429 || res.status >= 500),
+                    extra = res.envelope,
+                )
+            )
+            is EnvelopeResponse.Failure -> MobileResult.Failure(res.error)
+        }
+    }
 
     override fun getPersonalArchive(
         accessToken: String,
