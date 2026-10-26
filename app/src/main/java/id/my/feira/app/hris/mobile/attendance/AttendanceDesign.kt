@@ -688,6 +688,7 @@ internal fun AttendanceDashboard(
 
                         // Modul Tukar Jaga / Shift Swap Operasional
                         if (availableSections.any { it.equals("Tukar Tugas", true) || it.equals("Tukar Jaga", true) }) {
+                            val isDanruUser = availableSections.any { it.equals("Persetujuan Tim", true) }
                             AttendancePanel {
                                 Column(
                                     modifier = Modifier.padding(16.dp),
@@ -720,7 +721,7 @@ internal fun AttendanceDashboard(
                                                     letterSpacing = 0.5.sp
                                                 )
                                                 Text(
-                                                    "Tukar Jaga & Shift Dinas",
+                                                    if (isDanruUser) "Persetujuan & Tukar Dinas" else "Tukar Jaga & Shift Dinas",
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = AttendanceColors.Navy
@@ -733,7 +734,7 @@ internal fun AttendanceDashboard(
                                             border = BorderStroke(1.dp, Color(0xFFE9D5FF))
                                         ) {
                                             Text(
-                                                "TUKAR TUGAS",
+                                                if (isDanruUser) "MANDAT DANRU" else "TUKAR TUGAS",
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                                 fontSize = 9.5.sp,
                                                 fontWeight = FontWeight.ExtraBold,
@@ -742,7 +743,7 @@ internal fun AttendanceDashboard(
                                         }
                                     }
                                     Text(
-                                        "Pertukaran jadwal dinas antar-rekan satu penempatan site. Memerlukan persetujuan rekan dinas dan otoritas Danru.",
+                                        if (isDanruUser) "Tinjau permohonan tukar dinas anggota regu dan kelola pertukaran jadwal penempatan site." else "Pertukaran jadwal dinas antar-rekan satu penempatan site. Memerlukan persetujuan rekan dinas dan otoritas Danru.",
                                         fontSize = 12.sp,
                                         color = AttendanceColors.Muted,
                                         lineHeight = 16.sp
@@ -753,7 +754,7 @@ internal fun AttendanceDashboard(
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
                                         modifier = Modifier.fillMaxWidth().height(42.dp)
                                     ) {
-                                        Text("Kelola & Ajukan Tukar Jaga →", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(if (isDanruUser) "Kelola & Keputusan Danru →" else "Kelola & Ajukan Tukar Jaga →", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     }
                                 }
                             }

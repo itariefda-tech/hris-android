@@ -1,9 +1,15 @@
 package id.my.feira.app.hris.mobile.attendance
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -21,9 +27,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import id.my.feira.app.hris.mobile.auth.MobileResult
 import id.my.feira.app.hris.mobile.auth.MobileRuntime
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +52,7 @@ internal fun ShiftSwapPage(accountReference: String) {
     var ownRosters by remember { mutableStateOf(JSONArray()) }
     var partnerRosters by remember { mutableStateOf(JSONArray()) }
     var approvals by remember { mutableStateOf(JSONArray()) }
+    var isDanru by remember { mutableStateOf(false) }
     var selectedOwn by remember { mutableStateOf<JSONObject?>(null) }
     var selectedPartner by remember { mutableStateOf<JSONObject?>(null) }
     var ownMenu by remember { mutableStateOf(false) }
@@ -75,11 +87,13 @@ internal fun ShiftSwapPage(accountReference: String) {
             }
             val options = results[0]
             val history = results[1]
+            val teamSwapRes = results[2]
             if (options is MobileResult.Success && history is MobileResult.Success) {
                 ownRosters = options.value.optJSONArray("own_rosters") ?: JSONArray()
                 partnerRosters = options.value.optJSONArray("partner_rosters") ?: JSONArray()
                 items = history.value.optJSONArray("items") ?: JSONArray()
-                approvals = (results[2] as? MobileResult.Success)?.value?.optJSONArray("items") ?: JSONArray()
+                isDanru = (teamSwapRes is MobileResult.Success)
+                approvals = (teamSwapRes as? MobileResult.Success)?.value?.optJSONArray("items") ?: JSONArray()
                 online = true
                 message = null
             } else {
@@ -142,9 +156,80 @@ internal fun ShiftSwapPage(accountReference: String) {
         OutlinedButton(onClick = { reload() }, enabled = !busy) { Text("Muat ulang") }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
+        if (isDanru) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFFEEF2FF),
+                border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(
+                                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFFE0E7FF)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(18.dp), Color(0xFF3730A3))
+                            }
+                            Column {
+                                Text("KOMANDAN REGU (DANRU)", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF4338CA), letterSpacing = 0.5.sp)
+                                Text("Otoritas Persetujuan Tukar Jaga", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                            }
+                        }
+                        Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFF3730A3)) {
+                            Text("MANDAT AKTIF", modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                        }
+                    }
+                    Text(
+                        "Akun Anda terverifikasi sebagai Danru. Anda berwenang memutuskan permohonan tukar dinas anggota regu pada penempatan ini.",
+                        fontSize = 12.sp, color = AttendanceColors.Muted, lineHeight = 16.sp
+                    )
+                }
+            }
+
+            Text(
+                if (approvals.length() > 0) "Keputusan DANRU (${approvals.length()} Menunggu)" else "Keputusan DANRU",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+            if (approvals.length() > 0) {
+                for (index in 0 until approvals.length()) {
+                    val item = approvals.optJSONObject(index) ?: continue
+                    ElevatedCard(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("${item.optString("first_duty_date")} ↔ ${item.optString("second_duty_date")}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(item.optString("reason_note"))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { danruDecision(item, "APPROVE") }, enabled = online && !busy) { Text("Setujui dan terapkan atomik") }
+                                OutlinedButton(onClick = { danruDecision(item, "REJECT") }, enabled = online && !busy) { Text("Tolak") }
+                            }
+                        }
+                    }
+                }
+            } else {
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Tidak ada permohonan yang menunggu persetujuan", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = AttendanceColors.Navy)
+                        Text("Semua permohonan tukar jaga anggota regu telah diproses. Pengajuan baru dari regu akan langsung tampil di sini.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                    }
+                }
+            }
+        }
+
         ElevatedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Ajukan pertukaran", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    if (isDanru) "Ajukan Pertukaran Pribadi" else "Ajukan pertukaran",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                if (isDanru) {
+                    Text("Formulir ini hanya digunakan jika Anda sendiri ingin bertukar jadwal dengan rekan.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                }
                 OutlinedButton(onClick = { ownMenu = true }, enabled = online && !busy) {
                     Text(selectedOwn?.let { "${it.optString("roster_date")} · ${it.optString("shift_name")}" } ?: "Pilih jadwal saya")
                 }
@@ -172,7 +257,7 @@ internal fun ShiftSwapPage(accountReference: String) {
             }
         }
 
-        if (items.length() == 0 && !busy) Text("Belum ada riwayat pertukaran.")
+        if (items.length() == 0 && !busy) Text(if (isDanru) "Belum ada riwayat pertukaran pribadi Anda." else "Belum ada riwayat pertukaran.")
         for (index in 0 until items.length()) {
             val item = items.optJSONObject(index) ?: continue
             ElevatedCard(Modifier.fillMaxWidth()) {
@@ -192,15 +277,17 @@ internal fun ShiftSwapPage(accountReference: String) {
             }
         }
 
-        if (approvals.length() > 0) Text("Keputusan DANRU", style = MaterialTheme.typography.titleLarge)
-        for (index in 0 until approvals.length()) {
-            val item = approvals.optJSONObject(index) ?: continue
-            ElevatedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${item.optString("first_duty_date")} ↔ ${item.optString("second_duty_date")}", style = MaterialTheme.typography.titleMedium)
-                    Text(item.optString("reason_note"))
-                    Button(onClick = { danruDecision(item, "APPROVE") }, enabled = online && !busy) { Text("Setujui dan terapkan atomik") }
-                    OutlinedButton(onClick = { danruDecision(item, "REJECT") }, enabled = online && !busy) { Text("Tolak") }
+        if (!isDanru && approvals.length() > 0) {
+            Text("Keputusan DANRU", style = MaterialTheme.typography.titleLarge)
+            for (index in 0 until approvals.length()) {
+                val item = approvals.optJSONObject(index) ?: continue
+                ElevatedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${item.optString("first_duty_date")} ↔ ${item.optString("second_duty_date")}", style = MaterialTheme.typography.titleMedium)
+                        Text(item.optString("reason_note"))
+                        Button(onClick = { danruDecision(item, "APPROVE") }, enabled = online && !busy) { Text("Setujui dan terapkan atomik") }
+                        OutlinedButton(onClick = { danruDecision(item, "REJECT") }, enabled = online && !busy) { Text("Tolak") }
+                    }
                 }
             }
         }
