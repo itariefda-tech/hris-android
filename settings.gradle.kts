@@ -17,3 +17,8 @@ dependencyResolutionManagement {
 rootProject.name = "hris-android"
 include(":app")
 
+buildCache {
+    local {
+        directory = File("D:/.gradle-build-cache")
+    }
+}
