@@ -122,8 +122,8 @@ class MainActivity : ComponentActivity() {
                         errorMessage = error,
                         latestReceipt = receipt,
                         onRefresh = attendancePresenter::loadToday,
-                        onSubmitAttendance = { action, lat, lon, selfie, method, qrData, accuracy, capturedAt ->
-                            attendancePresenter.submit(action, lat, lon, selfie, method, qrData, accuracy, capturedAt)
+                        onSubmitAttendance = { action, lat, lon, selfie, method, qrData, accuracy, capturedAt, visitCtx ->
+                            attendancePresenter.submit(action, lat, lon, selfie, method, qrData, accuracy, capturedAt, visitCtx)
                         },
                         onLogout = logout,
                         availableSections = sections,

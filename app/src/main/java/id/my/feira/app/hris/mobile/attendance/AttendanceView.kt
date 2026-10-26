@@ -46,7 +46,7 @@ fun AttendanceScreen(
     errorMessage: String?,
     latestReceipt: AttendanceReceipt?,
     onRefresh: () -> Unit,
-    onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?, method: String, qrData: String?, accuracy: Float?, capturedAt: String?) -> Unit,
+    onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?, method: String, qrData: String?, accuracy: Float?, capturedAt: String?, clientVisitContext: String?) -> Unit,
     onLogout: () -> Unit,
     availableSections: List<String> = emptyList(),
     leaveRequestEnabled: Boolean = true,
@@ -62,6 +62,8 @@ fun AttendanceScreen(
     var cameraError by remember { mutableStateOf<String?>(null) }
     var qrError by remember { mutableStateOf<String?>(null) }
     var deviceTime by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))) }
+    var visitLocationShared by remember { mutableStateOf(false) }
+    var visitNotes by remember { mutableStateOf("") }
     val context = LocalContext.current
     var internetAvailable by remember { mutableStateOf(hasValidatedInternet(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -209,6 +211,10 @@ fun AttendanceScreen(
                     awamDutyOverride = false
                 }
                 val fix = gpsFix?.takeIf { it.isFresh() && hasPreciseLocation(context) }
+                val visitCtx = if (todayContext?.isVisitMode == true) {
+                    val noteStr = if (visitNotes.isNotBlank()) " - $visitNotes" else ""
+                    "Kunjungan Klien (Lat: ${fix?.latitude ?: "-"}, Lng: ${fix?.longitude ?: "-"}, Akurasi: ±${fix?.accuracyMeters?.toInt() ?: "-"}m)$noteStr"
+                } else null
                 isSubmitting = true
                 onSubmitAttendance(
                     directAction,
@@ -218,7 +224,8 @@ fun AttendanceScreen(
                     selectedMethod,
                     qrValue,
                     fix?.accuracyMeters,
-                    if (selectedMethod == "qr") null else fix?.capturedAt
+                    if (selectedMethod == "qr") null else fix?.capturedAt,
+                    visitCtx
                 )
                 if (directAction == "checkin") {
                     capturedBitmap = null
@@ -299,9 +306,13 @@ fun AttendanceScreen(
             requestGps()
             return
         }
+        val visitCtx = if (todayContext?.isVisitMode == true) {
+            val noteStr = if (visitNotes.isNotBlank()) " - $visitNotes" else ""
+            "Kunjungan Klien (Lat: ${fix?.latitude ?: "-"}, Lng: ${fix?.longitude ?: "-"}, Akurasi: ±${fix?.accuracyMeters?.toInt() ?: "-"}m)$noteStr"
+        } else null
         isSubmitting = true
         onSubmitAttendance(action, fix?.latitude, fix?.longitude, capturedBitmap?.toBase64(), selectedMethod, qrValue,
-            fix?.accuracyMeters, if (selectedMethod == "qr") null else fix?.capturedAt)
+            fix?.accuracyMeters, if (selectedMethod == "qr") null else fix?.capturedAt, visitCtx)
         if (action == "checkin") {
             capturedBitmap = null
             qrValue = null
@@ -329,6 +340,10 @@ fun AttendanceScreen(
         deviceTime = deviceTime, onRefresh = onRefresh, onSelfie = ::takeSelfie,
         onSelectGps = { selectedMethod = "gps"; qrError = null }, onScanQr = ::scanQr,
         gpsBusy = gpsBusy, gpsAccuracyMeters = gpsFix?.accuracyMeters, onCaptureGps = ::requestGps,
+        gpsLatitude = gpsFix?.latitude, gpsLongitude = gpsFix?.longitude,
+        isVisitLocationShared = visitLocationShared, visitNoteText = visitNotes,
+        onToggleVisitShare = { visitLocationShared = !visitLocationShared },
+        onVisitNoteChanged = { visitNotes = it },
         internetAvailable = internetAvailable, radiusDistanceMeters = radiusDistanceMeters,
         onCheckin = { submit("checkin") }, onCheckout = { submit("checkout") },
         onDirectCheckin = { takeSelfieForDirectAction("checkin") },

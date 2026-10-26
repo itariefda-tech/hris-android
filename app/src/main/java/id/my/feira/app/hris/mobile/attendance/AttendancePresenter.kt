@@ -69,6 +69,7 @@ class AttendancePresenter(
         qrData: String? = null,
         accuracy: Float? = null,
         capturedAt: String? = null,
+        clientVisitContext: String? = null,
     ) {
         if (submitting || action !in setOf("checkin", "checkout")) return
         submitting = true
@@ -90,6 +91,7 @@ class AttendancePresenter(
                     clientEventId = eventId, method = resolvedMethod,
                     lat = lat, lon = lon, accuracy = accuracy, selfieBase64 = selfieBase64, qrData = qrData,
                     deviceTimestamp = deviceTimestamp,
+                    clientVisitContext = clientVisitContext,
                 ).asPayloadMap()).put("delivery_version", 1)
                     .put("site_id", today.site?.id)
                     .put("business_date", today.date)

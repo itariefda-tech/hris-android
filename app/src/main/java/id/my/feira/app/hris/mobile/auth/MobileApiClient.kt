@@ -46,6 +46,8 @@ interface MobileApi {
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Update foto profil belum tersedia.", false))
     fun getAttendanceToday(accessToken: String, deviceSessionId: String): MobileResult<AttendanceTodayContext> =
         MobileResult.Failure(MobileApiError("UNSUPPORTED", "Not implemented", false))
+    fun getLogisticsReport(accessToken: String, deviceSessionId: String): MobileResult<id.my.feira.app.hris.mobile.attendance.LogisticsReport?> =
+        MobileResult.Failure(MobileApiError("UNSUPPORTED", "Catatan logistik belum tersedia.", false))
     fun getSchedule(
         accessToken: String,
         deviceSessionId: String,
@@ -702,9 +704,106 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                     shift = shift,
                     policy = policy,
                     ready = isReady,
+                    workMode = data.optString("work_mode").takeIf { it.isNotBlank() },
+                    workModeLabel = data.optString("work_mode_label").takeIf { it.isNotBlank() },
+                    requiresSiteGeofence = data.optBoolean("requires_site_geofence", true),
                 )
             )
         }
+
+
+    override fun getLogisticsReport(
+        accessToken: String,
+        deviceSessionId: String
+    ): MobileResult<id.my.feira.app.hris.mobile.attendance.LogisticsReport?> {
+        return employeeRequest("GET", "/me/logistics", null, accessToken, deviceSessionId).map { data ->
+            if (!data.optBoolean("found", false)) {
+                null
+            } else {
+                val c = data.optJSONObject("checklist") ?: return@map null
+                val feeObj = c.optJSONObject("registration_fee")
+                val feeInfo = if (feeObj != null) {
+                    id.my.feira.app.hris.mobile.attendance.RegistrationFeeInfo(
+                        totalFee = feeObj.optDouble("total_fee", 0.0),
+                        downPayment = feeObj.optDouble("down_payment", 0.0),
+                        remainingBalance = feeObj.optDouble("remaining_balance", 0.0),
+                        monthlyInstallment = feeObj.optDouble("monthly_installment", 0.0),
+                        installmentCount = feeObj.optInt("installment_count", 0),
+                        deductionStartPeriod = feeObj.optString("deduction_start_period", ""),
+                        paymentDate = feeObj.optString("payment_date", ""),
+                        dutyStartDate = feeObj.optString("duty_start_date", ""),
+                        cashierName = feeObj.optString("cashier_name", ""),
+                        receiverName = feeObj.optString("receiver_name", ""),
+                        hrdOfficerName = feeObj.optString("hrd_officer_name", ""),
+                        status = feeObj.optString("status", "ACTIVE"),
+                        payrollComponentId = feeObj.optLong("payroll_component_id").takeIf { it > 0 },
+                    )
+                } else {
+                    id.my.feira.app.hris.mobile.attendance.RegistrationFeeInfo()
+                }
+
+                val itemsArr = c.optJSONArray("logistics_items")
+                val itemsList = mutableListOf<id.my.feira.app.hris.mobile.attendance.LogisticsItem>()
+                if (itemsArr != null) {
+                    for (i in 0 until itemsArr.length()) {
+                        val itObj = itemsArr.optJSONObject(i) ?: continue
+                        itemsList.add(
+                            id.my.feira.app.hris.mobile.attendance.LogisticsItem(
+                                id = itObj.optLong("id", 0),
+                                category = itObj.optString("category", ""),
+                                itemCode = itObj.optString("item_code", ""),
+                                itemName = itObj.optString("item_name", ""),
+                                size = itObj.optString("size", ""),
+                                quantity = itObj.optInt("quantity", 0),
+                                receivedStatus = itObj.optString("received_status", "SHORTAGE"),
+                                notes = itObj.optString("notes", ""),
+                            )
+                        )
+                    }
+                }
+
+                val docsArr = c.optJSONArray("admin_docs")
+                val docsList = mutableListOf<id.my.feira.app.hris.mobile.attendance.RecruitmentAdminDoc>()
+                if (docsArr != null) {
+                    for (i in 0 until docsArr.length()) {
+                        val dObj = docsArr.optJSONObject(i) ?: continue
+                        docsList.add(
+                            id.my.feira.app.hris.mobile.attendance.RecruitmentAdminDoc(
+                                docCode = dObj.optString("doc_code", ""),
+                                docName = dObj.optString("doc_name", ""),
+                                isChecked = dObj.optInt("is_checked", 0) == 1,
+                                notes = dObj.optString("notes", ""),
+                            )
+                        )
+                    }
+                }
+
+                val shortageArr = c.optJSONArray("shortage_items")
+                val shortageList = mutableListOf<String>()
+                if (shortageArr != null) {
+                    for (i in 0 until shortageArr.length()) {
+                        shortageList.add(shortageArr.optString(i))
+                    }
+                }
+
+                id.my.feira.app.hris.mobile.attendance.LogisticsReport(
+                    id = c.optLong("id", 0),
+                    candidateName = c.optString("candidate_name", ""),
+                    projectName = c.optString("project_name", ""),
+                    positionName = c.optString("position_name", ""),
+                    formDate = c.optString("form_date", ""),
+                    completenessStatus = c.optString("completeness_status", "KURANG"),
+                    operationalInductionPassed = c.optInt("operational_induction_passed", 0) == 1,
+                    inductionDate = c.optString("induction_date", ""),
+                    notes = c.optString("notes", ""),
+                    shortageItems = shortageList,
+                    registrationFee = feeInfo,
+                    items = itemsList,
+                    adminDocs = docsList,
+                )
+            }
+        }
+    }
 
     override fun attendanceCheckin(accessToken: String, deviceSessionId: String, request: AttendanceSubmitRequest): MobileResult<AttendanceReceipt> {
         val payload = JSONObject().apply {

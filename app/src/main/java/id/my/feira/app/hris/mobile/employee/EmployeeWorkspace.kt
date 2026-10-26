@@ -57,6 +57,7 @@ fun EmployeeWorkspace(
         if (snapshot.capabilities["shift_swaps"]?.enabled != false) add("Tukar Tugas")
         if (snapshot.capabilities["team_approvals"]?.enabled == true) add("Persetujuan Tim")
         add("Data record")
+        add("Logistik")
         add("Report")
     }
 

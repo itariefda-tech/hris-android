@@ -118,6 +118,12 @@ internal fun AttendanceDashboard(
     designPreview: Boolean = false,
     accountReference: String = "",
     awamDutyOverride: Boolean? = null,
+    gpsLatitude: Double? = null,
+    gpsLongitude: Double? = null,
+    isVisitLocationShared: Boolean = false,
+    visitNoteText: String = "",
+    onToggleVisitShare: () -> Unit = {},
+    onVisitNoteChanged: (String) -> Unit = {},
 ) {
     val colors = lightColorScheme(
         primary = AttendanceColors.Navy, secondary = AttendanceColors.Teal,
@@ -132,6 +138,7 @@ internal fun AttendanceDashboard(
         var showLogout by remember { mutableStateOf(false) }
         var showWorkingLogoutBlocked by remember { mutableStateOf(false) }
         var showSelfie by remember { mutableStateOf(false) }
+        var showLogisticsModal by remember { mutableStateOf(false) }
         var activePage by remember { mutableStateOf("Masuk / Pulang") }
         var activeSubTab by remember { mutableStateOf("") }
         var hideHeaderBars by remember { mutableStateOf(true) }
@@ -204,6 +211,9 @@ internal fun AttendanceDashboard(
         fun openSection(label: String) {
             val normalized = label.lowercase().trim()
             when (normalized) {
+                "logistik", "catatan logistik", "catatan_logistik", "seragam", "logistics" -> {
+                    showLogisticsModal = true
+                }
                 "presensi", "masuk / pulang" -> {
                     activePage = "Masuk / Pulang"
                     activeSubTab = ""
@@ -431,6 +441,41 @@ internal fun AttendanceDashboard(
                     Shortcut("Report", AttendanceGlyph.Chart, activePage == "Report", iconColor = Color(0xFF7C3AED), isMock = false) { openSection("Report") }
                     Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", iconColor = Color(0xFFE11D48), isMock = false) { openSection("Data record") }
                 }
+
+                // Quick Access Catatan Logistik & Seragam
+                Surface(
+                    onClick = { showLogisticsModal = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFE0F2FE)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AttendanceIcon(AttendanceGlyph.Document, Modifier.size(16.dp), Color(0xFF0284C7))
+                            }
+                            Column {
+                                Text("Catatan Logistik & Registrasi", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF0F172A))
+                                Text("Laporan tanda terima barang & sisa cicilan", fontSize = 10.5.sp, color = Color(0xFF64748B))
+                            }
+                        }
+                        Text("Lihat →", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color(0xFF0284C7))
+                    }
+                }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
                 error?.takeIf(String::isNotBlank)?.let { Notice(it, true) }
                 if (today == null && !loading && activePage == "Masuk / Pulang") Notice("Jadwal dan status belum tersedia. Tekan Refresh untuk memuat ulang.", false)
@@ -438,6 +483,21 @@ internal fun AttendanceDashboard(
                 // Render Halaman Aktif
                 when (activePage) {
                     "Masuk / Pulang" -> {
+                        if (today?.isVisitMode == true) {
+                            AttendancePanel {
+                                VisitModeShareLocationCard(
+                                    gpsLatitude = gpsLatitude,
+                                    gpsLongitude = gpsLongitude,
+                                    gpsAccuracyMeters = gpsAccuracyMeters,
+                                    gpsBusy = gpsBusy,
+                                    onRefreshGps = onCaptureGps,
+                                    isLocationShared = isVisitLocationShared,
+                                    visitNote = visitNoteText,
+                                    onToggleShare = onToggleVisitShare,
+                                    onNoteChanged = onVisitNoteChanged,
+                                )
+                            }
+                        }
                         AttendancePanel {
                             Column(Modifier.padding(vertical = 10.dp)) {
                                 KpiMarqueePanel(
@@ -904,6 +964,10 @@ internal fun AttendanceDashboard(
             loading = loading,
             onDismiss = { showSelfie = false },
             onTakeSelfie = onSelfie,
+        )
+        if (showLogisticsModal) LogisticsReportModal(
+            accountReference = accountReference,
+            onDismiss = { showLogisticsModal = false }
         )
     }
 }
@@ -2002,6 +2066,7 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
     "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR JAGA", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
     "persetujuan tim", "persetujuan_tim", "team approval", "team_approval" -> AwamButtonItem("persetujuan tim", "PERSETUJUAN TIM", "Approval Regu / Tim", AttendanceGlyph.Shield, listOf(Color(0xFF1E40AF), Color(0xFF3B82F6)))
+    "logistik", "catatan logistik", "seragam" -> AwamButtonItem("logistik", "LOGISTIK", "Catatan Seragam & Hutang", AttendanceGlyph.Document, listOf(Color(0xFF0284C7), Color(0xFF38BDF8)))
     "tutup", "mode standard", "mode standar", "standard mode" -> AwamButtonItem("mode standard", "MODE STANDARD", "Kembali ke Tampilan Lengkap", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
     else -> AwamButtonItem(name, name.uppercase(), "Layanan HRIS", AttendanceGlyph.Apps, listOf(Color(0xFF334155), Color(0xFF475569)))
 }
@@ -2548,6 +2613,7 @@ private fun IosNavigationModal(
                                         "tukar tugas", "tukar jaga" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFF3E8FD), Color(0xFF7C3AED), "Pertukaran jadwal dinas antar-rekan satu site")
                                         "data record" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFEDE7F6), Color(0xFF512DA8), "Arsip biometrik & riwayat audit presensi")
                                         "notifikasi" -> IosMenuConfig(AttendanceGlyph.Bell, Color(0xFFF3E8FD), Color(0xFF7627BB), "Pengumuman dan pemberitahuan penting")
+                                        "logistik", "catatan logistik", "seragam" -> IosMenuConfig(AttendanceGlyph.Document, Color(0xFFE0F2FE), Color(0xFF0369A1), "Tanda terima perlengkapan & sisa hutang")
                                         "report", "laporan" -> IosMenuConfig(AttendanceGlyph.Chart, Color(0xFFE0F2FE), Color(0xFF0284C7), "Rekapitulasi dan riwayat absensi")
                                         else -> IosMenuConfig(AttendanceGlyph.Apps, Color(0xFFF1F5F9), Color(0xFF475569), "Layanan dan konfigurasi mandiri")
                                     }
@@ -3043,3 +3109,157 @@ internal fun FloatingAttendanceSuccessAlert(
     }
 }
 
+
+
+@Composable
+internal fun VisitModeShareLocationCard(
+    gpsLatitude: Double?,
+    gpsLongitude: Double?,
+    gpsAccuracyMeters: Float?,
+    gpsBusy: Boolean,
+    onRefreshGps: () -> Unit,
+    isLocationShared: Boolean,
+    visitNote: String,
+    onToggleShare: () -> Unit,
+    onNoteChanged: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Header Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFFFEF3C7)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AttendanceIcon(AttendanceGlyph.Gps, Modifier.size(18.dp), Color(0xFFD97706))
+                }
+                Column {
+                    Text(
+                        "Mode Kunjungan Klien (Visit)",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.5.sp,
+                        color = Color(0xFF0F172A)
+                    )
+                    Text(
+                        "Absensi dinas luar • Validasi audit HRD",
+                        fontSize = 11.sp,
+                        color = Color(0xFF64748B)
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (isLocationShared) Color(0xFFECFDF5) else Color(0xFFEFF6FF),
+                border = BorderStroke(0.5.dp, if (isLocationShared) Color(0xFF10B981) else Color(0xFF3B82F6))
+            ) {
+                Text(
+                    if (isLocationShared) "TERKUNCI ✓" else "AKTIF",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isLocationShared) Color(0xFF059669) else Color(0xFF2563EB),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+
+        // Koordinat Titik GPS
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = if (isLocationShared) Color(0xFFF0FDF4) else Color(0xFFF8FAFC),
+            border = BorderStroke(1.dp, if (isLocationShared) Color(0xFFBBF7D0) else Color(0xFFE2E8F0)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Titik Latitude, Longitude", fontSize = 11.sp, color = Color(0xFF64748B))
+                    Text(
+                        if (gpsBusy) "Mencari sinyal GPS…"
+                        else if (gpsLatitude != null && gpsLongitude != null)
+                            String.format(java.util.Locale.US, "%.6f, %.6f", gpsLatitude, gpsLongitude)
+                        else "Menunggu GPS…",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF0F172A)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Akurasi Sensor", fontSize = 11.sp, color = Color(0xFF64748B))
+                    Text(
+                        if (gpsAccuracyMeters != null) "± ${gpsAccuracyMeters.toInt()} meter" else "-",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (gpsAccuracyMeters != null && gpsAccuracyMeters <= 50f) Color(0xFF059669) else Color(0xFFD97706)
+                    )
+                }
+            }
+        }
+
+        // Keterangan Kunjungan Opsional
+        OutlinedTextField(
+            value = visitNote,
+            onValueChange = onNoteChanged,
+            placeholder = { Text("Contoh: Kunjungan koordinasi ke Site Bitung", fontSize = 11.5.sp) },
+            label = { Text("Keterangan Kunjungan (Audit HRD)", fontSize = 11.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp)
+        )
+
+        // Tombol Interaktif Share Lokasi Kunjungan
+        Button(
+            onClick = onToggleShare,
+            shape = RoundedCornerShape(12.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isLocationShared) Color(0xFF059669) else Color(0xFF2563EB)
+            ),
+            modifier = Modifier.fillMaxWidth().height(42.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AttendanceIcon(
+                    AttendanceGlyph.Gps,
+                    Modifier.size(16.dp),
+                    Color.White
+                )
+                Text(
+                    if (isLocationShared) "✓ Titik Lokasi Kunjungan Terkunci (Sentuh untuk Buka)"
+                    else "📍 Bagikan / Kunci Titik Lokasi Kunjungan",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        Text(
+            "Titik koordinat dan keterangan kunjungan ini akan otomatis disertakan saat Anda menekan tombol MASUK / PULANG di bawah untuk validasi HRD.",
+            fontSize = 10.5.sp,
+            color = Color(0xFF64748B),
+            lineHeight = 14.sp
+        )
+    }
+}

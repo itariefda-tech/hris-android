@@ -37,7 +37,13 @@ data class AttendanceTodayContext(
     val shift: AttendanceShift?,
     val policy: AttendancePolicy,
     val ready: Boolean,
-)
+    val workMode: String? = null,
+    val workModeLabel: String? = null,
+    val requiresSiteGeofence: Boolean = true,
+) {
+    val isVisitMode: Boolean
+        get() = workMode?.uppercase() in setOf("CLIENT_VISIT", "VISIT")
+}
 
 data class AttendanceSubmitRequest(
     val clientEventId: String,
@@ -48,6 +54,7 @@ data class AttendanceSubmitRequest(
     val selfieBase64: String? = null,
     val deviceTimestamp: String? = null,
     val qrData: String? = null,
+    val clientVisitContext: String? = null,
 ) {
     fun asPayloadMap(): Map<String, Any> = buildMap {
         put("client_event_id", clientEventId)
@@ -58,6 +65,10 @@ data class AttendanceSubmitRequest(
         selfieBase64?.let { put("selfie_base64", it) }
         deviceTimestamp?.let { put("device_timestamp", it) }
         qrData?.takeIf { method == "qr" }?.let { put("qr_data", it) }
+        clientVisitContext?.takeIf { it.isNotBlank() }?.let {
+            put("client_visit_context", it)
+            put("notes", it)
+        }
     }
 }
 
@@ -242,3 +253,60 @@ data class PayslipListPayload(
     val nextCursor: String?,
     val privacy: String?
 )
+
+
+/* ---------- Logistics & Registration Fee --------------------------------- */
+
+data class LogisticsItem(
+    val id: Long = 0,
+    val category: String = "",
+    val itemCode: String = "",
+    val itemName: String = "",
+    val size: String = "",
+    val quantity: Int = 0,
+    val receivedStatus: String = "SHORTAGE",
+    val notes: String = "",
+) {
+    val isReceived: Boolean get() = receivedStatus.uppercase() == "RECEIVED"
+}
+
+data class RegistrationFeeInfo(
+    val totalFee: Double = 0.0,
+    val downPayment: Double = 0.0,
+    val remainingBalance: Double = 0.0,
+    val monthlyInstallment: Double = 0.0,
+    val installmentCount: Int = 0,
+    val deductionStartPeriod: String = "",
+    val paymentDate: String = "",
+    val dutyStartDate: String = "",
+    val cashierName: String = "",
+    val receiverName: String = "",
+    val hrdOfficerName: String = "",
+    val status: String = "ACTIVE",
+    val payrollComponentId: Long? = null,
+)
+
+data class RecruitmentAdminDoc(
+    val docCode: String = "",
+    val docName: String = "",
+    val isChecked: Boolean = false,
+    val notes: String = "",
+)
+
+data class LogisticsReport(
+    val id: Long = 0,
+    val candidateName: String = "",
+    val projectName: String = "",
+    val positionName: String = "",
+    val formDate: String = "",
+    val completenessStatus: String = "KURANG",
+    val operationalInductionPassed: Boolean = false,
+    val inductionDate: String = "",
+    val notes: String = "",
+    val shortageItems: List<String> = emptyList(),
+    val registrationFee: RegistrationFeeInfo = RegistrationFeeInfo(),
+    val items: List<LogisticsItem> = emptyList(),
+    val adminDocs: List<RecruitmentAdminDoc> = emptyList(),
+) {
+    val isComplete: Boolean get() = completenessStatus.uppercase() == "LENGKAP"
+}
