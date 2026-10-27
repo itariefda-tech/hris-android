@@ -234,7 +234,7 @@ fun LogisticsReportModal(
                                     }
                                     Text(
                                         if (r.isComplete) "Seluruh barang operasional telah diterima lengkap."
-                                        else "Terdapat ${r.items.count { !it.isReceived }} item yang masih kekurangan / belum diserahkan.",
+                                        else "Terdapat ${r.shortageCount} item jatah yang masih kekurangan / belum diserahkan.",
                                         fontSize = 11.5.sp,
                                         color = if (r.isComplete) Color(0xFF047857) else Color(0xFFB45309)
                                     )
@@ -405,25 +405,27 @@ fun LogisticsReportModal(
                             }
                         }
 
-                        // 4. Daftar Barang Logistik Diterima vs Belum Diterima
-                        Row(
+                        // 4. Daftar Barang Logistik Diterima vs Belum Diterima (2 rows: Row 1 = Title, Row 2 = Filter Buttons)
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 "Daftar Barang Logistik",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
                                 color = Color(0xFF0F172A)
                             )
-                            // Filter Pill (Semua / Diterima / Kekurangan)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // Filter Buttons Row (Semua / Diterima / Kekurangan)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
                                 val filterLabels = listOf("Semua", "Diterima", "Kekurangan")
                                 filterLabels.forEachIndexed { idx, label ->
                                     val count = when (idx) {
-                                        1 -> r.items.count { it.isReceived }
-                                        2 -> r.items.count { !it.isReceived }
+                                        1 -> r.receivedCount
+                                        2 -> r.shortageCount
                                         else -> r.items.size
                                     }
                                     Surface(
@@ -433,10 +435,10 @@ fun LogisticsReportModal(
                                     ) {
                                         Text(
                                             "$label ($count)",
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (selectedTab == idx) Color.White else Color(0xFF475569),
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                         )
                                     }
                                 }
@@ -445,8 +447,8 @@ fun LogisticsReportModal(
 
                         val filteredItems = remember(r.items, selectedTab) {
                             when (selectedTab) {
-                                1 -> r.items.filter { it.isReceived }
-                                2 -> r.items.filter { !it.isReceived }
+                                1 -> r.items.filter { it.hasQuota && it.isReceived }
+                                2 -> r.items.filter { it.isShortage }
                                 else -> r.items
                             }
                         }
@@ -460,7 +462,7 @@ fun LogisticsReportModal(
                             ) {
                                 Box(Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
                                     Text(
-                                        if (selectedTab == 2) "Tidak ada kekurangan barang (lengkap)."
+                                        if (selectedTab == 2) "Seluruh jatah logistik telah lengkap diterima."
                                         else "Tidak ada item pada kategori ini.",
                                         fontSize = 12.sp,
                                         color = Color(0xFF64748B)
@@ -475,7 +477,11 @@ fun LogisticsReportModal(
                                         color = Color.White,
                                         border = BorderStroke(
                                             1.dp,
-                                            if (item.isReceived) Color(0xFFE2E8F0) else Color(0xFFFED7AA)
+                                            when {
+                                                !item.hasQuota -> Color(0xFFE2E8F0)
+                                                item.isReceived -> Color(0xFFE2E8F0)
+                                                else -> Color(0xFFFED7AA)
+                                            }
                                         ),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
@@ -505,9 +511,9 @@ fun LogisticsReportModal(
                                                         )
                                                     }
                                                     Text(
-                                                        "Jumlah: ${item.quantity} unit",
+                                                        if (item.hasQuota) "Jatah: ${item.quantity} unit" else "Tidak dijatah (0 unit)",
                                                         fontSize = 11.sp,
-                                                        color = Color(0xFF64748B)
+                                                        color = if (item.hasQuota) Color(0xFF64748B) else Color(0xFF94A3B8)
                                                     )
                                                     if (item.notes.isNotBlank()) {
                                                         Text(
@@ -522,17 +528,33 @@ fun LogisticsReportModal(
                                             // Badge Status Item
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = if (item.isReceived) Color(0xFFECFDF5) else Color(0xFFFFF7ED),
+                                                color = when {
+                                                    !item.hasQuota -> Color(0xFFF1F5F9)
+                                                    item.isReceived -> Color(0xFFECFDF5)
+                                                    else -> Color(0xFFFFF7ED)
+                                                },
                                                 border = BorderStroke(
                                                     0.5.dp,
-                                                    if (item.isReceived) Color(0xFF10B981) else Color(0xFFF97316)
+                                                    when {
+                                                        !item.hasQuota -> Color(0xFFCBD5E1)
+                                                        item.isReceived -> Color(0xFF10B981)
+                                                        else -> Color(0xFFF97316)
+                                                    }
                                                 )
                                             ) {
                                                 Text(
-                                                    if (item.isReceived) "DITERIMA" else "KEKURANGAN",
+                                                    when {
+                                                        !item.hasQuota -> "TIDAK DIJATAH"
+                                                        item.isReceived -> "DITERIMA"
+                                                        else -> "KEKURANGAN"
+                                                    },
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    color = if (item.isReceived) Color(0xFF059669) else Color(0xFFEA580C),
+                                                    color = when {
+                                                        !item.hasQuota -> Color(0xFF64748B)
+                                                        item.isReceived -> Color(0xFF059669)
+                                                        else -> Color(0xFFEA580C)
+                                                    },
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                                 )
                                             }

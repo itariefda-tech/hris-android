@@ -74,7 +74,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance", "tukar tugas", "tukar jaga" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance", "tukar tugas", "tukar jaga", "logistik", "catatan logistik", "logistik & registrasi", "logistics" -> false
     else -> true
 }
 
@@ -442,40 +442,6 @@ internal fun AttendanceDashboard(
                     Shortcut("Data record", AttendanceGlyph.Records, activePage == "Data record", iconColor = Color(0xFFE11D48), isMock = false) { openSection("Data record") }
                 }
 
-                // Quick Access Catatan Logistik & Seragam
-                Surface(
-                    onClick = { showLogisticsModal = true },
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFE0F2FE)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AttendanceIcon(AttendanceGlyph.Document, Modifier.size(16.dp), Color(0xFF0284C7))
-                            }
-                            Column {
-                                Text("Catatan Logistik & Registrasi", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF0F172A))
-                                Text("Laporan tanda terima barang & sisa cicilan", fontSize = 10.5.sp, color = Color(0xFF64748B))
-                            }
-                        }
-                        Text("Lihat →", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color(0xFF0284C7))
-                    }
-                }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
                 error?.takeIf(String::isNotBlank)?.let { Notice(it, true) }
                 if (today == null && !loading && activePage == "Masuk / Pulang") Notice("Jadwal dan status belum tersedia. Tekan Refresh untuk memuat ulang.", false)

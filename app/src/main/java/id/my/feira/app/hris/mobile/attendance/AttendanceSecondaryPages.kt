@@ -2510,6 +2510,7 @@ internal fun DataRecordPage(
     var payload by remember { mutableStateOf<PersonalArchivePayload?>(null) }
     var loading by remember { mutableStateOf(true) }
     var isProfileExpanded by remember(accountReference) { mutableStateOf(false) }
+    var showLogisticsModal by remember { mutableStateOf(false) }
 
     // Upload Form State
     val documentTypes = listOf(
@@ -2776,6 +2777,41 @@ internal fun DataRecordPage(
                                 }
                             }
                         }
+
+                        // Catatan Logistik & Registrasi (Profile Subtab Shortcut)
+                        Surface(
+                            onClick = { showLogisticsModal = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.White,
+                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFE0F2FE)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Document, Modifier.size(18.dp), Color(0xFF0284C7))
+                                    }
+                                    Column {
+                                        Text("Catatan Logistik & Registrasi", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF0F172A))
+                                        Text("Tanda terima logistik, seragam & administrasi", fontSize = 11.sp, color = Color(0xFF64748B))
+                                    }
+                                }
+                                Text("Buka →", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color(0xFF0284C7))
+                            }
+                        }
                     } else {
                         Text("Gagal memuat data profile.", color = AttendanceColors.Muted)
                     }
@@ -3033,6 +3069,13 @@ internal fun DataRecordPage(
                 }
             }
         }
+    }
+
+    if (showLogisticsModal) {
+        LogisticsReportModal(
+            accountReference = accountReference,
+            onDismiss = { showLogisticsModal = false }
+        )
     }
 }
 

@@ -268,6 +268,8 @@ data class LogisticsItem(
     val notes: String = "",
 ) {
     val isReceived: Boolean get() = receivedStatus.uppercase() == "RECEIVED"
+    val hasQuota: Boolean get() = quantity > 0
+    val isShortage: Boolean get() = quantity > 0 && !isReceived
 }
 
 data class RegistrationFeeInfo(
@@ -309,4 +311,7 @@ data class LogisticsReport(
     val adminDocs: List<RecruitmentAdminDoc> = emptyList(),
 ) {
     val isComplete: Boolean get() = completenessStatus.uppercase() == "LENGKAP"
+    val totalQuotaItems: Int get() = items.count { it.hasQuota }
+    val receivedCount: Int get() = items.count { it.hasQuota && it.isReceived }
+    val shortageCount: Int get() = items.count { it.isShortage }
 }

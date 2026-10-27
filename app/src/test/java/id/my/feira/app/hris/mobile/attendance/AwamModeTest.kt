@@ -100,6 +100,8 @@ class AwamModeTest {
         assertFalse(isMockPage("data record"))
         assertFalse(isMockPage("Data record"))
         assertFalse(isMockPage("profile"))
+        assertFalse(isMockPage("logistik"))
+        assertFalse(isMockPage("logistik & registrasi"))
     }
 
     @Test
