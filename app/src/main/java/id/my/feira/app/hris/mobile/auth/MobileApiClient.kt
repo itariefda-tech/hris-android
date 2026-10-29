@@ -1025,7 +1025,14 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             connection.disconnect()
         }
         val envelope = runCatching { JSONObject(raw) }.getOrElse {
-            return EnvelopeResponse.Failure(MobileApiError("INVALID_RESPONSE", "Respons HRIS tidak dapat diproses.", status >= 500))
+            val msg = if (status >= 500) {
+                "Terjadi kesalahan server HRIS (HTTP $status). Hubungi admin."
+            } else if (raw.isNotBlank()) {
+                "Respons server tidak valid (HTTP $status)."
+            } else {
+                "Respons server kosong (HTTP $status)."
+            }
+            return EnvelopeResponse.Failure(MobileApiError("INVALID_RESPONSE", msg, status >= 500))
         }
         if (status in 200..299 && envelope.optBoolean("ok", false)) {
             EnvelopeResponse.Success(envelope.optJSONObject("data") ?: JSONObject(), envelope)
@@ -1086,7 +1093,14 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             connection.disconnect()
         }
         val envelope = runCatching { JSONObject(raw) }.getOrElse {
-            return EnvelopeResponse.Failure(MobileApiError("INVALID_RESPONSE", "Respons HRIS tidak dapat diproses.", status >= 500))
+            val msg = if (status >= 500) {
+                "Terjadi kesalahan server HRIS (HTTP $status). Hubungi admin."
+            } else if (raw.isNotBlank()) {
+                "Respons server tidak valid (HTTP $status)."
+            } else {
+                "Respons server kosong (HTTP $status)."
+            }
+            return EnvelopeResponse.Failure(MobileApiError("INVALID_RESPONSE", msg, status >= 500))
         }
         if (status in 200..299 && envelope.optBoolean("ok", false)) {
             EnvelopeResponse.Success(envelope.optJSONObject("data") ?: JSONObject(), envelope)
