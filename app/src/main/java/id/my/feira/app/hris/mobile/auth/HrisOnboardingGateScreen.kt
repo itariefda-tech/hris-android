@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,8 +58,8 @@ fun HrisOnboardingGateScreen(
     var photoBytes by remember { mutableStateOf<ByteArray?>(null) }
     var photoComplete by remember(pending.photoComplete) { mutableStateOf(pending.photoComplete) }
 
-    var newPassword by remember { mutableStateOf("") }
-    var newPassword2 by remember { mutableStateOf("") }
+    var newPassword by rememberSaveable { mutableStateOf("") }
+    var newPassword2 by rememberSaveable { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
     var photoUploading by remember { mutableStateOf(false) }
@@ -134,6 +135,7 @@ fun HrisOnboardingGateScreen(
             photoUploading = false
             if (success) {
                 photoComplete = true
+                photoBytes = null
                 successMessage = "Foto referensi tersimpan! Silakan lanjutkan ke Langkah 2 (Ganti Kata Sandi)."
             } else {
                 errorMessage = err ?: "Gagal mengunggah foto."
@@ -153,12 +155,13 @@ fun HrisOnboardingGateScreen(
             return
         }
 
-        if (!photoComplete) {
-            val bytes = photoBytes
-            if (bytes == null) {
-                errorMessage = "Harap ambil foto selfie referensi pada Langkah 1 terlebih dahulu."
-                return
-            }
+        val bytes = photoBytes
+        if (!photoComplete && bytes == null) {
+            errorMessage = "Harap ambil foto selfie referensi pada Langkah 1 terlebih dahulu."
+            return
+        }
+
+        if (bytes != null) {
             photoUploading = true
             errorMessage = null
             successMessage = "Mengunggah foto selfie referensi…"
@@ -166,6 +169,7 @@ fun HrisOnboardingGateScreen(
                 photoUploading = false
                 if (success) {
                     photoComplete = true
+                    photoBytes = null
                     successMessage = "Foto tersimpan. Mengaktifkan akun…"
                     passwordSubmitting = true
                     onSubmitPassword(newPassword, newPassword2) { passSuccess, passErr ->
@@ -392,7 +396,7 @@ fun HrisOnboardingGateScreen(
                                     }
                                 }
 
-                                if (photoBytes != null && !photoComplete) {
+                                if (photoBytes != null) {
                                     GradientLoginButton(
                                         busy = photoUploading,
                                         enabled = !photoUploading,
@@ -468,7 +472,7 @@ fun HrisOnboardingGateScreen(
                                 // Submit Password Button
                                 GradientLoginButton(
                                     busy = passwordSubmitting || photoUploading,
-                                    enabled = !passwordSubmitting && !photoUploading && newPassword.isNotBlank(),
+                                    enabled = !passwordSubmitting && !photoUploading && newPassword.isNotBlank() && newPassword2.isNotBlank(),
                                     dark = dark,
                                     label = when {
                                         photoUploading -> "Mengunggah foto selfie…"
