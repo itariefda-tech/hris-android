@@ -2032,7 +2032,7 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
     "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR JAGA", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
     "persetujuan tim", "persetujuan_tim", "team approval", "team_approval" -> AwamButtonItem("persetujuan tim", "PERSETUJUAN TIM", "Approval Regu / Tim", AttendanceGlyph.Shield, listOf(Color(0xFF1E40AF), Color(0xFF3B82F6)))
-    "logistik", "catatan logistik", "seragam" -> AwamButtonItem("logistik", "LOGISTIK", "Catatan Seragam & Hutang", AttendanceGlyph.Document, listOf(Color(0xFF0284C7), Color(0xFF38BDF8)))
+    "logistik", "catatan logistik", "seragam" -> AwamButtonItem("logistik", "LOGISTIK", "Catatan Seragam & Logistik", AttendanceGlyph.Document, listOf(Color(0xFF0284C7), Color(0xFF38BDF8)))
     "tutup", "mode standard", "mode standar", "standard mode" -> AwamButtonItem("mode standard", "MODE STANDARD", "Kembali ke Tampilan Lengkap", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
     else -> AwamButtonItem(name, name.uppercase(), "Layanan HRIS", AttendanceGlyph.Apps, listOf(Color(0xFF334155), Color(0xFF475569)))
 }
@@ -2579,7 +2579,7 @@ private fun IosNavigationModal(
                                         "tukar tugas", "tukar jaga" -> IosMenuConfig(AttendanceGlyph.Shield, Color(0xFFF3E8FD), Color(0xFF7C3AED), "Pertukaran jadwal dinas antar-rekan satu site")
                                         "data record" -> IosMenuConfig(AttendanceGlyph.Records, Color(0xFFEDE7F6), Color(0xFF512DA8), "Arsip biometrik & riwayat audit presensi")
                                         "notifikasi" -> IosMenuConfig(AttendanceGlyph.Bell, Color(0xFFF3E8FD), Color(0xFF7627BB), "Pengumuman dan pemberitahuan penting")
-                                        "logistik", "catatan logistik", "seragam" -> IosMenuConfig(AttendanceGlyph.Document, Color(0xFFE0F2FE), Color(0xFF0369A1), "Tanda terima perlengkapan & sisa hutang")
+                                        "logistik", "catatan logistik", "seragam" -> IosMenuConfig(AttendanceGlyph.Document, Color(0xFFE0F2FE), Color(0xFF0369A1), "Tanda terima perlengkapan & seragam")
                                         "report", "laporan" -> IosMenuConfig(AttendanceGlyph.Chart, Color(0xFFE0F2FE), Color(0xFF0284C7), "Rekapitulasi dan riwayat absensi")
                                         else -> IosMenuConfig(AttendanceGlyph.Apps, Color(0xFFF1F5F9), Color(0xFF475569), "Layanan dan konfigurasi mandiri")
                                     }

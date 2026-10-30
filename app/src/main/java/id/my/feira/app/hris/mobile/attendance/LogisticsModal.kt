@@ -124,7 +124,7 @@ fun LogisticsReportModal(
                     fontSize = 18.sp
                 )
                 Text(
-                    "Laporan tanda terima perlengkapan kerja & rincian pembayaran",
+                    "Laporan tanda terima perlengkapan kerja operasional",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF64748B),
                     fontSize = 12.sp
@@ -270,131 +270,8 @@ fun LogisticsReportModal(
                             }
                         }
 
-                        // 3. Ringkasan Pembayaran & Hutang Registrasi
-                        val fee = r.registrationFee
-                        Text(
-                            "Informasi Pembayaran & Hutang Registrasi",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = Color(0xFF0F172A)
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color.White,
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                // 2x2 Grid Ringkasan Finansial
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    // Total Biaya
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFFF1F5F9),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(Modifier.padding(10.dp)) {
-                                            Text("BIAYA REGISTRASI", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF64748B))
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(formatRupiah(fee.totalFee), fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF0F172A))
-                                        }
-                                    }
-                                    // Sudah Dibayar (DP)
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFFECFDF5),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(Modifier.padding(10.dp)) {
-                                            Text("SUDAH DIBAYAR (DP)", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF059669))
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(formatRupiah(fee.downPayment), fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF047857))
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    // Sisa Hutang Registrasi (Highlight Merah/Amber)
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (fee.remainingBalance > 0) Color(0xFFFEF2F2) else Color(0xFFF0FDF4),
-                                        border = BorderStroke(1.dp, if (fee.remainingBalance > 0) Color(0xFFFECACA) else Color(0xFFBBF7D0)),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(Modifier.padding(10.dp)) {
-                                            Text(
-                                                "SISA HUTANG REGISTRASI",
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (fee.remainingBalance > 0) Color(0xFFDC2626) else Color(0xFF16A34A)
-                                            )
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                formatRupiah(fee.remainingBalance),
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Black,
-                                                color = if (fee.remainingBalance > 0) Color(0xFFB91C1C) else Color(0xFF15803D)
-                                            )
-                                        }
-                                    }
-                                    // Skema Potongan
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = Color(0xFFEFF6FF),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Column(Modifier.padding(10.dp)) {
-                                            Text("POTONGAN PER BULAN", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
-                                            Spacer(Modifier.height(2.dp))
-                                            Text(
-                                                "${formatRupiah(fee.monthlyInstallment)} (${fee.installmentCount}x)",
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = Color(0xFF1D4ED8)
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Detail Tambahan Pembayaran
-                                HorizontalDivider(color = Color(0xFFF1F5F9))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Mulai Potong Gaji", fontSize = 11.sp, color = Color(0xFF64748B))
-                                    Text(fee.deductionStartPeriod.ifBlank { "-" }, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFF334155))
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("Mulai Tugas", fontSize = 11.sp, color = Color(0xFF64748B))
-                                    Text(fee.dutyStartDate.ifBlank { "-" }, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF334155))
-                                }
-                                if (fee.cashierName.isNotBlank() || fee.receiverName.isNotBlank()) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text("Penerima / Kasir", fontSize = 11.sp, color = Color(0xFF64748B))
-                                        Text("${fee.receiverName} / ${fee.cashierName}".trim(' ', '/'), fontSize = 11.sp, color = Color(0xFF334155))
-                                    }
-                                }
-                            }
-                        }
-
-                        // 4. Daftar Barang Logistik Diterima vs Belum Diterima (2 rows: Row 1 = Title, Row 2 = Filter Buttons)
+                        // 3. Daftar Barang Logistik
+                        
                         Column(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(8.dp)

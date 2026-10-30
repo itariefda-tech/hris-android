@@ -1,8 +1,13 @@
 package id.my.feira.app.hris.mobile.auth
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -70,19 +75,44 @@ fun HrisOnboardingGateScreen(
     val newPasswordFocus = remember { FocusRequester() }
     val newPassword2Focus = remember { FocusRequester() }
 
-    // Camera launcher
+    fun createFrontCameraIntent(): Intent {
+        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
+            putExtra("android.intent.extras.CAMERA_FACING", android.hardware.Camera.CameraInfo.CAMERA_FACING_FRONT)
+            putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
+            putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
+            putExtra("camerafacing", "front")
+            putExtra("previous_mode", "front")
+        }
+    }
+
+    // Camera launcher (forces front/selfie camera)
     val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
-        if (bitmap != null) {
-            photoBitmap = bitmap
-            val stream = ByteArrayOutputStream()
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
-            photoBytes = stream.toByteArray()
-            errorMessage = null
-            successMessage = "Foto berhasil diambil. Ketuk 'Simpan Foto' untuk mengunggah."
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val bitmap = (result.data?.extras?.get("data") as? Bitmap)
+                ?: (result.data?.data?.let { uri ->
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                            ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
+                        } else {
+                            @Suppress("DEPRECATION")
+                            MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+                        }
+                    } catch (_: Exception) { null }
+                })
+            if (bitmap != null) {
+                photoBitmap = bitmap
+                val stream = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, stream)
+                photoBytes = stream.toByteArray()
+                errorMessage = null
+                successMessage = "Foto selfie berhasil diambil. Ketuk 'Simpan Foto' untuk mengunggah."
+            } else if (photoBytes == null) {
+                errorMessage = "Kamera tidak menghasilkan foto. Coba lagi."
+            }
         } else if (photoBytes == null) {
-            errorMessage = "Kamera tidak menghasilkan foto atau dibatalkan. Coba lagi."
+            errorMessage = "Pengambilan foto selfie dibatalkan. Coba lagi."
         }
     }
 
@@ -91,7 +121,11 @@ fun HrisOnboardingGateScreen(
     ) { granted ->
         if (granted) {
             errorMessage = null
-            cameraLauncher.launch(null)
+            try {
+                cameraLauncher.launch(createFrontCameraIntent())
+            } catch (e: Exception) {
+                errorMessage = "Gagal membuka kamera selfie: ${e.message}"
+            }
         } else {
             errorMessage = "Izin kamera diperlukan untuk mengambil foto selfie."
         }
@@ -100,7 +134,11 @@ fun HrisOnboardingGateScreen(
     fun takeSelfie() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             errorMessage = null
-            cameraLauncher.launch(null)
+            try {
+                cameraLauncher.launch(createFrontCameraIntent())
+            } catch (e: Exception) {
+                errorMessage = "Gagal membuka kamera selfie: ${e.message}"
+            }
         } else {
             cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
