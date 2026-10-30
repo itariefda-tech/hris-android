@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, leaveRequestEnabled, leaveDisabledReason, bulkRegularizationEnabled, allowedLeaveTypes, openSection -> AttendanceScreen(
                         displayName = snapshot.displayName,
                         accountReference = snapshot.accountReference,
+                        jobTitle = snapshot.jobTitle,
                         todayContext = today,
                         loading = loading,
                         errorMessage = error,

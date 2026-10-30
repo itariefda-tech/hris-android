@@ -196,6 +196,7 @@ object BootstrapSnapshotParser {
             compatibilityMessage = json.optJSONObject("compatibility")?.optString("message", "") ?: "",
             capabilities = capabilities,
             rawJson = rawJson,
+            jobTitle = identity.optString("job_title", "").ifBlank { json.optJSONObject("assignment")?.optString("job_title", "") ?: "" },
         )
     } catch (_: JSONException) {
         null

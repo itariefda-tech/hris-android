@@ -1439,30 +1439,52 @@ internal fun IzinPage(
                             }
                         }
 
-                        // Kondisi Presensi Toggle (Error vs Koreksi)
+                        // Kondisi Presensi Radio Toggle (Error vs Koreksi)
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Kondisi Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 listOf(
-                                    "error" to "Error (Tidak bisa submit)",
+                                    "error" to "Error (Belum submit)",
                                     "correct" to "Koreksi (Sudah submit)"
                                 ).forEach { (cond, label) ->
                                     val isSelected = selectedCondition == cond
                                     Surface(
                                         onClick = { selectedCondition = cond },
                                         enabled = canEditReg,
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = if (isSelected) AttendanceColors.Teal else Color.White,
-                                        border = BorderStroke(1.dp, if (isSelected) AttendanceColors.Teal else Color(0xFFCBD5E1)),
-                                        modifier = Modifier.weight(1f).height(42.dp)
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSelected) Color(0xFFF0FDF4) else Color(0xFFF8FAFC),
+                                        border = BorderStroke(1.2.dp, if (isSelected) AttendanceColors.Teal else Color(0xFFE2E8F0)),
+                                        modifier = Modifier.weight(1f).height(44.dp)
                                     ) {
-                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp)
+                                        ) {
+                                            // Radio Circle Indicator
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(18.dp)
+                                                    .clip(CircleShape)
+                                                    .border(1.8.dp, if (isSelected) AttendanceColors.Teal else Color(0xFF94A3B8), CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isSelected) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(9.dp)
+                                                            .clip(CircleShape)
+                                                            .background(AttendanceColors.Teal)
+                                                    )
+                                                }
+                                            }
                                             Text(
                                                 label,
                                                 fontSize = 11.5.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) Color.White else AttendanceColors.Navy,
-                                                textAlign = TextAlign.Center
+                                                color = if (isSelected) AttendanceColors.Navy else Color(0xFF475569),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -2644,10 +2666,140 @@ internal fun DataRecordPage(
                         val visibleRows = if (isProfileExpanded) rows else rows.take(collapsedRowCount)
                         val visibleFieldsCount = visibleRows.sumOf { it.fieldCount }
                         AttendancePanel {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Profile Archive", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                                Text(data.name, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                HorizontalDivider(color = Color(0xFFE2E8F0))
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                // Decorative Executive Profile Banner
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFFF0FDF4),
+                                    border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(Color(0xFFDCFCE7)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    AttendanceIcon(AttendanceGlyph.Records, Modifier.size(20.dp), Color(0xFF15803D))
+                                                }
+                                                Column {
+                                                    Text(
+                                                        "BIODATA & ARSIP RESMI",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = Color(0xFF15803D),
+                                                        letterSpacing = 0.5.sp
+                                                    )
+                                                    Text(
+                                                        "Profil Pegawai",
+                                                        fontSize = 15.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AttendanceColors.Navy
+                                                    )
+                                                }
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = Color(0xFF15803D)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                ) {
+                                                    Text("✓", fontSize = 10.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                                                    Text(
+                                                        "TERVERIFIKASI",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = Color.White
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Name and Quick Highlights Card
+                                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(
+                                                data.name,
+                                                fontSize = 18.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = AttendanceColors.Navy
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                val pillJob = data.jobTitle.takeIf { it.isNotBlank() && it != "-" } ?: "Security Officer"
+                                                val pillSite = data.site.takeIf { it.isNotBlank() && it != "-" } ?: "Penempatan"
+                                                val pillNik = data.nik.takeIf { it.isNotBlank() && it != "-" } ?: "-"
+
+                                                listOf("Jabatan" to pillJob, "Site" to pillSite, "NIK" to pillNik).forEach { (lbl, valStr) ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = Color(0xFFFFFFFF),
+                                                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                        modifier = Modifier.weight(1f)
+                                                    ) {
+                                                        Column(
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                        ) {
+                                                            Text(lbl.uppercase(), fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Muted)
+                                                            Text(
+                                                                valStr,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = AttendanceColors.Navy,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Rincian Data Arsip",
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AttendanceColors.Navy
+                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFFEEF2FF)
+                                    ) {
+                                        Text(
+                                            "${visibleFieldsCount} / ${profileFields.size} data",
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF4338CA)
+                                        )
+                                    }
+                                }
                                 visibleRows.forEach { row ->
                                     when (row) {
                                         is ProfileArchiveRow.Single -> {
@@ -2739,21 +2891,25 @@ internal fun DataRecordPage(
                                     }
                                 }
                                 if (rows.size > collapsedRowCount) {
-                                    Text(
-                                        "${visibleFieldsCount} dari ${profileFields.size} informasi ditampilkan",
-                                        fontSize = 11.sp,
-                                        color = AttendanceColors.Muted,
-                                    )
-                                    TextButton(
+                                    Surface(
                                         onClick = { isProfileExpanded = !isProfileExpanded },
-                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0xFFF8FAFC),
+                                        border = BorderStroke(1.dp, AttendanceColors.Teal.copy(alpha = 0.5f)),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Text(
-                                            if (isProfileExpanded) "Show less" else "Read more...",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = AttendanceColors.Teal,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                if (isProfileExpanded) "Tampilkan Lebih Sedikit ▲" else "Tampilkan Seluruh Arsip (${profileFields.size} Data) ▼",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = AttendanceColors.Teal
+                                            )
+                                        }
                                     }
                                 }
                             }

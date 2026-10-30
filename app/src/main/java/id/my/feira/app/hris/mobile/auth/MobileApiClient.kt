@@ -707,6 +707,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                     workMode = data.optString("work_mode").takeIf { it.isNotBlank() },
                     workModeLabel = data.optString("work_mode_label").takeIf { it.isNotBlank() },
                     requiresSiteGeofence = data.optBoolean("requires_site_geofence", true),
+                    jobTitle = data.optString("job_title", ""),
                 )
             )
         }

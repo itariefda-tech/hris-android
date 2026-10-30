@@ -57,8 +57,6 @@ internal fun ShiftSwapPage(accountReference: String) {
     var items by remember { mutableStateOf(JSONArray()) }
     var ownRosters by remember { mutableStateOf(JSONArray()) }
     var partnerRosters by remember { mutableStateOf(JSONArray()) }
-    var approvals by remember { mutableStateOf(JSONArray()) }
-    var isDanru by remember { mutableStateOf(false) }
     var selectedOwn by remember { mutableStateOf<JSONObject?>(null) }
     var selectedPartner by remember { mutableStateOf<JSONObject?>(null) }
     var ownMenu by remember { mutableStateOf(false) }
@@ -88,18 +86,14 @@ internal fun ShiftSwapPage(accountReference: String) {
                 listOf(
                     runtime.auth.authorized(accountReference) { runtime.api.employeeRequest("GET", "/employee/shift-swaps/options", null, it.accessToken, it.deviceSessionId) },
                     runtime.auth.authorized(accountReference) { runtime.api.employeeRequest("GET", "/employee/shift-swaps", null, it.accessToken, it.deviceSessionId) },
-                    runtime.auth.authorized(accountReference) { runtime.api.employeeRequest("GET", "/employee/team-shift-swaps", null, it.accessToken, it.deviceSessionId) },
                 )
             }
             val options = results[0]
             val history = results[1]
-            val teamSwapRes = results[2]
             if (options is MobileResult.Success && history is MobileResult.Success) {
                 ownRosters = options.value.optJSONArray("own_rosters") ?: JSONArray()
                 partnerRosters = options.value.optJSONArray("partner_rosters") ?: JSONArray()
                 items = history.value.optJSONArray("items") ?: JSONArray()
-                isDanru = (teamSwapRes is MobileResult.Success)
-                approvals = (teamSwapRes as? MobileResult.Success)?.value?.optJSONArray("items") ?: JSONArray()
                 online = true
                 message = null
             } else {
@@ -134,20 +128,7 @@ internal fun ShiftSwapPage(accountReference: String) {
         }
     }
 
-    fun danruDecision(item: JSONObject, decision: String) {
-        val approval = item.optJSONObject("approval")
-        request(
-            "POST", "/employee/team-shift-swaps/${item.optString("swap_key")}/decision",
-            JSONObject().put("decision", decision)
-                .put("expected_domain_revision", item.optInt("revision"))
-                .put("expected_routing_revision", approval?.optInt("revision") ?: 0)
-                .put("request_key", UUID.randomUUID().toString())
-                .apply { if (decision == "REJECT") put("reason_code", "DANRU_REJECTED_SWAP") },
-        ) { result ->
-            message = if (result is MobileResult.Success) "Keputusan DANRU tersimpan." else (result as MobileResult.Failure).error.message
-            if (result is MobileResult.Success) reload()
-        }
-    }
+
 
     LaunchedEffect(accountReference) { reload() }
 
@@ -224,213 +205,6 @@ internal fun ShiftSwapPage(accountReference: String) {
 
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
 
-        // Danru Mandate Banner (Crisp, dignified, no verbose paragraphs)
-        if (isDanru) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFEEF2FF),
-                border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFE0E7FF)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(17.dp), Color(0xFF3730A3))
-                        }
-                        Column {
-                            Text(
-                                "KOMANDAN REGU (DANRU)",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF4338CA),
-                                letterSpacing = 0.5.sp
-                            )
-                            Text(
-                                "Otoritas Persetujuan Tukar Jaga",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = AttendanceColors.Navy
-                            )
-                        }
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFF3730A3)
-                    ) {
-                        Text(
-                            "DANRU AKTIF",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
-                    }
-                }
-            }
-
-            // Danru Decisions Section Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "Persetujuan Anggota Regu",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = AttendanceColors.Navy
-                )
-                if (approvals.length() > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0xFFFEF3C7),
-                        border = BorderStroke(1.dp, Color(0xFFFDE68A))
-                    ) {
-                        Text(
-                            "${approvals.length()} Menunggu",
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFB45309)
-                        )
-                    }
-                }
-            }
-
-            if (approvals.length() > 0) {
-                for (index in 0 until approvals.length()) {
-                    val item = approvals.optJSONObject(index) ?: continue
-                    OutlinedCard(
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
-                        colors = CardDefaults.outlinedCardColors(containerColor = Color(0xFFFBFBFE)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color(0xFFEEF2FF)
-                                    ) {
-                                        Text(
-                                            item.optString("first_duty_date"),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF3730A3)
-                                        )
-                                    }
-                                    Text("⇄", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF6D28D9))
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = Color(0xFFEDE9FE)
-                                    ) {
-                                        Text(
-                                            item.optString("second_duty_date"),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF5B21B6)
-                                        )
-                                    }
-                                }
-                                Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFFEF3C7)) {
-                                    Text(
-                                        "MENUNGGU DANRU",
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF92400E)
-                                    )
-                                }
-                            }
-                            val reasonNote = item.optString("reason_note").trim()
-                            if (reasonNote.isNotBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFF1F5F9),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        "Alasan: $reasonNote",
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                        fontSize = 11.5.sp,
-                                        color = Color(0xFF334155)
-                                    )
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = { danruDecision(item, "APPROVE") },
-                                    enabled = online && !busy,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669)),
-                                    modifier = Modifier.weight(1f).height(38.dp)
-                                ) {
-                                    Text("Setujui Permohonan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = { danruDecision(item, "REJECT") },
-                                    enabled = online && !busy,
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
-                                    border = BorderStroke(1.dp, Color(0xFFFECACA)),
-                                    modifier = Modifier.height(38.dp)
-                                ) {
-                                    Text("Tolak", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                OutlinedCard(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.outlinedCardColors(containerColor = Color(0xFFF8FAFC)),
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFECFDF5)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("✓", color = Color(0xFF059669), fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                        }
-                        Text("Semua permohonan anggota regu telah diproses.", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = AttendanceColors.Muted)
-                    }
-                }
-            }
-        }
-
         // Ajukan Pertukaran Form (Clean, decorated, no verbose paragraphs)
         OutlinedCard(
             shape = RoundedCornerShape(16.dp),
@@ -453,7 +227,7 @@ internal fun ShiftSwapPage(accountReference: String) {
                         AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(15.dp), Color(0xFF7C3AED))
                     }
                     Text(
-                        if (isDanru) "Ajukan Pertukaran Pribadi" else "Form Pengajuan Tukar Jaga",
+                        "Form Pengajuan Tukar Jaga",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = AttendanceColors.Navy
@@ -574,7 +348,7 @@ internal fun ShiftSwapPage(accountReference: String) {
             ) {
                 Box(Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        if (isDanru) "Belum ada riwayat pertukaran pribadi Anda." else "Belum ada riwayat pertukaran.",
+                        "Belum ada riwayat pertukaran.",
                         fontSize = 12.5.sp,
                         color = AttendanceColors.Muted
                     )
@@ -686,41 +460,5 @@ internal fun ShiftSwapPage(accountReference: String) {
             }
         }
 
-        if (!isDanru && approvals.length() > 0) {
-            Text("Keputusan DANRU", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = AttendanceColors.Navy)
-            for (index in 0 until approvals.length()) {
-                val item = approvals.optJSONObject(index) ?: continue
-                OutlinedCard(
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, Color(0xFFC7D2FE)),
-                    colors = CardDefaults.outlinedCardColors(containerColor = Color(0xFFFBFBFE)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("${item.optString("first_duty_date")} ↔ ${item.optString("second_duty_date")}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text(item.optString("reason_note"))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { danruDecision(item, "APPROVE") },
-                                enabled = online && !busy,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF059669))
-                            ) {
-                                Text("Setujui Permohonan", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                            OutlinedButton(
-                                onClick = { danruDecision(item, "REJECT") },
-                                enabled = online && !busy,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
-                                border = BorderStroke(1.dp, Color(0xFFFECACA))
-                            ) {
-                                Text("Tolak", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }

@@ -25,6 +25,7 @@ data class BootstrapSnapshot(
     val compatibilityMessage: String,
     val capabilities: Map<String, CapabilityState>,
     val rawJson: String,
+    val jobTitle: String = "",
 )
 
 data class MobileApiError(

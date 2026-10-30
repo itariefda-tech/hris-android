@@ -84,6 +84,7 @@ internal fun AttendanceDashboard(
     displayName: String,
     profilePhotoContent: @Composable () -> Unit,
     today: AttendanceTodayContext?,
+    jobTitle: String = "",
     loading: Boolean,
     error: String?,
     receipt: AttendanceReceipt?,
@@ -133,6 +134,7 @@ internal fun AttendanceDashboard(
         outlineVariant = Color(0xFFDFE8EA),
     )
     MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography) {
+        val resolvedJobTitle = jobTitle.ifBlank { today?.jobTitle.orEmpty() }.ifBlank { "Security Officer" }
         var mockTitle by remember { mutableStateOf<String?>(null) }
         var showMenu by remember { mutableStateOf(false) }
         var showLogout by remember { mutableStateOf(false) }
@@ -290,6 +292,7 @@ internal fun AttendanceDashboard(
             if (isAwamMode && activePage == "Masuk / Pulang") {
                 AwamDashboardPage(
                     displayName = displayName,
+                    jobTitle = resolvedJobTitle,
                     today = today,
                     isWorking = isWorking,
                     profilePhotoContent = profilePhotoContent,
@@ -348,7 +351,7 @@ internal fun AttendanceDashboard(
                                 listOf(AttendanceColors.Navy, Color(0xFF124E68), AttendanceColors.Teal)))) {
                                 HeroArchitecture(Modifier.matchParentSize())
                                 AttendanceHeaderGrid(
-                                    displayName = displayName, today = today, deviceTime = deviceTime,
+                                    displayName = displayName, jobTitle = resolvedJobTitle, today = today, deviceTime = deviceTime,
                                     profilePhotoContent = profilePhotoContent,
                                     onMenu = { if (!isAwamMode) showMenu = true },
                                     onMenuDoubleClick = {
@@ -941,6 +944,7 @@ internal fun AttendanceDashboard(
 @Composable
 private fun AttendanceHeaderGrid(
     displayName: String,
+    jobTitle: String = "",
     profilePhotoContent: @Composable () -> Unit,
     today: AttendanceTodayContext?,
     deviceTime: String,
@@ -955,13 +959,17 @@ private fun AttendanceHeaderGrid(
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp).heightIn(min = 76.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
-                    Text("ATTENDANCE: ${today?.site?.name?.takeIf { it.isNotBlank() } ?: "Project belum tersedia"}",
+                    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.CenterVertically)) {
+                    Text("ATTANDANCE : ${today?.site?.name?.takeIf { it.isNotBlank() } ?: "Project belum tersedia"}",
                         color = Color(0xFFE7C575), fontWeight = FontWeight.Bold,
                         fontSize = 11.sp, letterSpacing = 1.sp)
                     Text(displayName.ifBlank { "Pengguna HRIS" }, color = Color.White,
-                        fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.ExtraBold,
+                        fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.semantics { heading() })
+                    Text(jobTitle.takeIf { it.isNotBlank() && it != "-" } ?: "Security Officer",
+                        color = Color(0xFF93C5FD), fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp, lineHeight = 16.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) {
                     profilePhotoContent()
@@ -2040,6 +2048,7 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
 @Composable
 internal fun AwamDashboardHeader(
     displayName: String,
+    jobTitle: String = "",
     today: AttendanceTodayContext?,
     isWorking: Boolean,
     profilePhotoContent: @Composable () -> Unit = {},
@@ -2143,7 +2152,7 @@ internal fun AwamDashboardHeader(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "KARYAWAN",
+                            text = (jobTitle.takeIf { it.isNotBlank() && it != "-" } ?: "Karyawan").uppercase(),
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFFCD34D),
@@ -2313,6 +2322,7 @@ private fun AwamButton(
 @Composable
 internal fun AwamDashboardPage(
     displayName: String,
+    jobTitle: String = "",
     today: AttendanceTodayContext?,
     isWorking: Boolean,
     profilePhotoContent: @Composable () -> Unit = {},
@@ -2358,6 +2368,7 @@ internal fun AwamDashboardPage(
         ) {
             AwamDashboardHeader(
                 displayName = displayName,
+                jobTitle = jobTitle,
                 today = today,
                 isWorking = isWorking,
                 profilePhotoContent = profilePhotoContent,
@@ -2809,6 +2820,7 @@ internal fun AttendanceIcon(icon: AttendanceGlyph, modifier: Modifier, tint: Col
 private fun AttendanceReferencePreview() {
     AttendanceDashboard(
         displayName = "Nama Pegawai",
+        jobTitle = "Security Officer",
         profilePhotoContent = { AttendanceIcon(AttendanceGlyph.Person, Modifier.size(64.dp), Color.White) },
         today = AttendanceTodayContext("2026-09-16", DutyStatus.OFF_DUTY, null, null,
             AttendanceSite(null, "Head Office", null, null, 100.0), AttendanceShift("N", "09:00", "17:30"),

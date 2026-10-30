@@ -40,6 +40,7 @@ data class AttendanceTodayContext(
     val workMode: String? = null,
     val workModeLabel: String? = null,
     val requiresSiteGeofence: Boolean = true,
+    val jobTitle: String = "",
 ) {
     val isVisitMode: Boolean
         get() = workMode?.uppercase() in setOf("CLIENT_VISIT", "VISIT")

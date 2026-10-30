@@ -42,6 +42,7 @@ fun AttendanceScreen(
     displayName: String,
     accountReference: String,
     todayContext: AttendanceTodayContext?,
+    jobTitle: String = "",
     loading: Boolean,
     errorMessage: String?,
     latestReceipt: AttendanceReceipt?,
@@ -331,6 +332,7 @@ fun AttendanceScreen(
     AttendanceDashboard(
         displayName = displayName,
         accountReference = accountReference,
+        jobTitle = jobTitle.ifBlank { todayContext?.jobTitle.orEmpty() },
         profilePhotoContent = { AccountProfilePhoto(accountReference, displayName) },
         today = todayContext, loading = loading || isSubmitting,
         error = listOfNotNull(errorMessage, qrError, gpsError).joinToString("\n").takeIf { it.isNotBlank() },
