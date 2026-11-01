@@ -98,7 +98,7 @@ internal fun ShiftSwapPage(accountReference: String) {
                 message = null
             } else {
                 online = false
-                message = "Tukar Jaga memerlukan koneksi server."
+                message = "Tukar Tugas memerlukan koneksi server."
             }
             busy = false
         }
@@ -161,7 +161,7 @@ internal fun ShiftSwapPage(accountReference: String) {
                         letterSpacing = 0.5.sp
                     )
                     Text(
-                        "Tukar Jaga",
+                        "Tukar Tugas",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = AttendanceColors.Navy
@@ -227,7 +227,7 @@ internal fun ShiftSwapPage(accountReference: String) {
                         AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(15.dp), Color(0xFF7C3AED))
                     }
                     Text(
-                        "Form Pengajuan Tukar Jaga",
+                        "Form Pengajuan Tukar Tugas",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = AttendanceColors.Navy
@@ -309,7 +309,7 @@ internal fun ShiftSwapPage(accountReference: String) {
 
                 // Alasan
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("ALASAN TUKAR JAGA", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Muted, letterSpacing = 0.5.sp)
+                    Text("ALASAN TUKAR TUGAS", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Muted, letterSpacing = 0.5.sp)
                     OutlinedTextField(
                         value = reason,
                         onValueChange = { if (it.length <= 1000) reason = it },
@@ -333,7 +333,7 @@ internal fun ShiftSwapPage(accountReference: String) {
 
         // Riwayat Pengajuan Tukar Jaga
         Text(
-            "Riwayat Pengajuan Tukar Jaga",
+            "Riwayat Pengajuan Tukar Tugas",
             fontSize = 14.sp,
             fontWeight = FontWeight.ExtraBold,
             color = AttendanceColors.Navy
@@ -406,7 +406,7 @@ internal fun ShiftSwapPage(accountReference: String) {
                         border = BorderStroke(1.dp, if (isPartner) Color(0xFFBBF7D0) else Color(0xFFDDD6FE))
                     ) {
                         Text(
-                            if (isPartner) "Peran: Penerima (Pasangan)" else "Peran: Pemohon Tukar Jaga",
+                            if (isPartner) "Peran: Penerima (Pasangan)" else "Peran: Pemohon Tukar Tugas",
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,

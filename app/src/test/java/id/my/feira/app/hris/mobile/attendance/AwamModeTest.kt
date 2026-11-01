@@ -44,7 +44,7 @@ class AwamModeTest {
 
         // Row 5: Data Record and Tukar Jaga
         assertEquals("DATA RECORD", rows[4][0].title)
-        assertEquals("TUKAR JAGA", rows[4][1].title)
+        assertEquals("TUKAR TUGAS", rows[4][1].title)
         assertEquals("tukar jaga", rows[4][1].sectionName)
 
         // Button 11: Mode Standard (Full width 2-column fit window horizontal)
@@ -87,7 +87,7 @@ class AwamModeTest {
         assertEquals("Exit to mode Standard", tutupAlias.title)
 
         val swap = getAwamConfig("tukar jaga")
-        assertEquals("TUKAR JAGA", swap.title)
+        assertEquals("TUKAR TUGAS", swap.title)
         assertEquals("tukar jaga", swap.sectionName)
 
         val team = getAwamConfig("persetujuan tim")

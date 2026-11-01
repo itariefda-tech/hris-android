@@ -460,20 +460,6 @@ internal fun AttendanceDashboard(
                 // Render Halaman Aktif
                 when (activePage) {
                     "Masuk / Pulang" -> {
-                        CoreTabSubHeaderBar(
-                            tag = "PRESENSI OPERASIONAL",
-                            title = today?.shift?.name?.takeIf { it.isNotBlank() } ?: "Presensi & Kehadiran",
-                            badgeText = when (today?.dutyStatus) {
-                                DutyStatus.ON_DUTY -> "● Sedang Bekerja"
-                                DutyStatus.SHIFT_CLOSED -> "● Shift Selesai"
-                                else -> "● Siap Bekerja"
-                            },
-                            badgeColor = Color(0xFFFFE3A5),
-                            badgeBgColor = Color.White.copy(alpha = 0.15f),
-                            infoIcon = AttendanceGlyph.Clock,
-                            infoText = if (today?.checkinTime != null) "Masuk: ${today.checkinTime}" else "${today?.shift?.startTime?.take(5) ?: "09:00"} — ${today?.shift?.endTime?.take(5) ?: "17:30"} WIB",
-                            siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat / Proyek",
-                        )
                         AttendancePanel {
                             Column(Modifier.padding(vertical = 10.dp)) {
                                 KpiMarqueePanel(
@@ -772,7 +758,7 @@ internal fun AttendanceDashboard(
                                                     letterSpacing = 0.5.sp
                                                 )
                                                 Text(
-                                                    if (isDanruUser) "Persetujuan & Tukar Dinas" else "Tukar Jaga & Shift Dinas",
+                                                    if (isDanruUser) "Persetujuan & Tukar Dinas" else "Tukar Tugas & Shift Dinas",
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = AttendanceColors.Navy
@@ -805,7 +791,7 @@ internal fun AttendanceDashboard(
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
                                         modifier = Modifier.fillMaxWidth().height(42.dp)
                                     ) {
-                                        Text(if (isDanruUser) "Kelola & Keputusan Danru →" else "Kelola & Ajukan Tukar Jaga →", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text(if (isDanruUser) "Kelola & Keputusan Danru →" else "Kelola & Ajukan Tukar Tugas →", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                     }
                                 }
                             }
@@ -829,7 +815,7 @@ internal fun AttendanceDashboard(
                     )
                     "Gaji" -> GajiPage(accountReference = accountReference)
                     "Tukar Tugas" -> ShiftSwapPage(accountReference = accountReference)
-                    "Persetujuan Tim" -> TeamApprovalsPage(accountReference = accountReference)
+                    "Persetujuan Tim" -> TeamApprovalsPage(accountReference = accountReference, today = today)
                     "Data record", "data record" -> DataRecordPage(
                         today = today,
                         selfieBitmap = selfieBitmap,
@@ -990,10 +976,21 @@ private fun AttendanceHeaderGrid(
                     Text(displayName.ifBlank { "Pengguna HRIS" }, color = Color.White,
                         fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.semantics { heading() })
-                    Text(jobTitle.takeIf { it.isNotBlank() && it != "-" } ?: "Security Officer",
-                        color = Color(0xFF93C5FD), fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp, lineHeight = 16.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFF1F5F9).copy(alpha = 0.92f),
+                        modifier = Modifier.padding(top = 2.dp)
+                    ) {
+                        Text(
+                            text = jobTitle.takeIf { it.isNotBlank() && it != "-" } ?: "Security Officer",
+                            color = AttendanceColors.Navy,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Box(Modifier.width(sideWidth), contentAlignment = Alignment.Center) {
                     profilePhotoContent()
@@ -2018,7 +2015,7 @@ internal fun buildAwamDashboardItems(
             gradientColors = listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)),
             enabled = true,
         ),
-        // Row 5: Data Record, Tukar Jaga
+        // Row 5: Data Record, Tukar Tugas
         AwamButtonItem(
             sectionName = "data record",
             title = "DATA RECORD",
@@ -2029,7 +2026,7 @@ internal fun buildAwamDashboardItems(
         ),
         AwamButtonItem(
             sectionName = "tukar jaga",
-            title = "TUKAR JAGA",
+            title = "TUKAR TUGAS",
             subtitle = "Tukar Shift / Tugas",
             icon = AttendanceGlyph.Shield,
             gradientColors = listOf(Color(0xFF6D28D9), Color(0xFF9333EA)),
@@ -2062,7 +2059,7 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "gaji", "finance" -> AwamButtonItem("gaji", "SLIP GAJI", "Rincian Gaji", AttendanceGlyph.Records, listOf(Color(0xFF0F766E), Color(0xFF14B8A6)))
     "notifikasi", "info update", "info_update", "pemberitahuan" -> AwamButtonItem("notifikasi", "NOTIFIKASI", "Pemberitahuan", AttendanceGlyph.Bell, listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)))
     "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
-    "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR JAGA", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
+    "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR TUGAS", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
     "persetujuan tim", "persetujuan_tim", "team approval", "team_approval" -> AwamButtonItem("persetujuan tim", "PERSETUJUAN TIM", "Approval Regu / Tim", AttendanceGlyph.Shield, listOf(Color(0xFF1E40AF), Color(0xFF3B82F6)))
     "logistik", "catatan logistik", "seragam" -> AwamButtonItem("logistik", "LOGISTIK", "Catatan Seragam & Logistik", AttendanceGlyph.Document, listOf(Color(0xFF0284C7), Color(0xFF38BDF8)))
     "tutup", "mode standard", "mode standar", "standard mode" -> AwamButtonItem("mode standard", "Exit to mode Standard", "& Log out", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
@@ -2256,6 +2253,90 @@ internal fun AwamDashboardHeader(
 }
 
 @Composable
+private fun PrimaryButtonAnimatedSilhouette(modifier: Modifier = Modifier) {
+    val infiniteTransition = rememberInfiniteTransition(label = "primaryBtnAnim")
+    val starAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 0.85f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "starBlink"
+    )
+    val driftX by infiniteTransition.animateFloat(
+        initialValue = -10f,
+        targetValue = 14f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(5500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "polyDriftX"
+    )
+    val driftY by infiniteTransition.animateFloat(
+        initialValue = 6f,
+        targetValue = -8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "polyDriftY"
+    )
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(18000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "polyRotate"
+    )
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // 1. Bintang blinking
+        fun drawBlinkingStar(cx: Float, cy: Float, radius: Float, alpha: Float) {
+            val starPath = Path().apply {
+                moveTo(cx, cy - radius)
+                lineTo(cx + radius * 0.35f, cy)
+                lineTo(cx, cy + radius)
+                lineTo(cx - radius * 0.35f, cy)
+                close()
+                moveTo(cx - radius, cy)
+                lineTo(cx, cy + radius * 0.35f)
+                lineTo(cx + radius, cy)
+                lineTo(cx, cy - radius * 0.35f)
+                close()
+            }
+            drawPath(starPath, Color.White.copy(alpha = alpha.coerceIn(0f, 1f)))
+            drawCircle(Color.White.copy(alpha = alpha.coerceIn(0f, 1f)), radius * 0.3f, Offset(cx, cy))
+        }
+
+        drawBlinkingStar(w * 0.82f, h * 0.28f, 7.dp.toPx(), starAlpha)
+        drawBlinkingStar(w * 0.45f, h * 0.72f, 4.5.dp.toPx(), (1f - starAlpha) * 0.7f + 0.15f)
+
+        // 2. Poligonal bergerak random slow (Wireframe Hexagon)
+        val polyCenter = Offset(w * 0.70f + driftX.dp.toPx(), h * 0.50f + driftY.dp.toPx())
+        val polyRadius = 20.dp.toPx()
+        val polyPath = Path()
+        for (i in 0..5) {
+            val angle = Math.toRadians((60.0 * i + rotation)).toFloat()
+            val px = polyCenter.x + polyRadius * kotlin.math.cos(angle)
+            val py = polyCenter.y + polyRadius * kotlin.math.sin(angle)
+            if (i == 0) polyPath.moveTo(px, py) else polyPath.lineTo(px, py)
+        }
+        polyPath.close()
+        drawPath(
+            path = polyPath,
+            color = Color.White.copy(alpha = 0.18f),
+            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
 private fun AwamButton(
     item: AwamButtonItem,
     modifier: Modifier = Modifier,
@@ -2288,6 +2369,9 @@ private fun AwamButton(
                 )
                 .padding(horizontal = 12.dp, vertical = if (isPrimary) 10.dp else 8.dp)
         ) {
+            if (isPrimary && isEnabled) {
+                PrimaryButtonAnimatedSilhouette(Modifier.matchParentSize())
+            }
             Row(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,

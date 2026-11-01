@@ -50,7 +50,7 @@ import org.json.JSONObject
 import java.util.UUID
 
 @Composable
-internal fun TeamApprovalsPage(accountReference: String) {
+internal fun TeamApprovalsPage(accountReference: String, today: AttendanceTodayContext? = null) {
     val runtime = MobileRuntime.from(LocalContext.current.applicationContext)
     val scope = rememberCoroutineScope()
     var tasks by remember { mutableStateOf(JSONArray()) }
@@ -187,6 +187,18 @@ internal fun TeamApprovalsPage(accountReference: String) {
     LaunchedEffect(accountReference) { loadInbox() }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Sub Header Bar for Team Approvals
+        CoreTabSubHeaderBar(
+            tag = "OTORITAS & PERSETUJUAN",
+            title = "Persetujuan Tim & Regu",
+            badgeText = "● Otoritas Danru",
+            badgeColor = Color(0xFFA78BFA),
+            badgeBgColor = Color(0xFF6D28D9).copy(alpha = 0.25f),
+            infoIcon = AttendanceGlyph.Shield,
+            infoText = "Tinjau Permohonan Regu",
+            siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat / Proyek",
+        )
+
         // Decorated Header: Icon + Title (19sp) + Refresh Pill
         Row(
             modifier = Modifier.fillMaxWidth(),

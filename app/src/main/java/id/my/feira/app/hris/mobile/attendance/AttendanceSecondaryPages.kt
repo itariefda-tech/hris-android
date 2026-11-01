@@ -1077,17 +1077,19 @@ internal fun IzinPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Sub Header Bar for Core Tab: Izin
-        CoreTabSubHeaderBar(
-            tag = "PERMOHONAN & PENGAJUAN",
-            title = "Izin, Sakit & Regulasi",
-            badgeText = "● Layanan Mandiri",
-            badgeColor = Color(0xFFFFD452),
-            badgeBgColor = Color(0xFFD97706).copy(alpha = 0.25f),
-            infoIcon = AttendanceGlyph.Document,
-            infoText = "Form Elektronik Karyawan",
-            siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
-        )
+        // Sub Header Bar for Core Tab: Izin (Only on main Form Izin page)
+        if (activeSubTab == "form_izin") {
+            CoreTabSubHeaderBar(
+                tag = "PERMOHONAN & PENGAJUAN",
+                title = "Izin, Sakit & Regulasi",
+                badgeText = "● Layanan Mandiri",
+                badgeColor = Color(0xFFFFD452),
+                badgeBgColor = Color(0xFFD97706).copy(alpha = 0.25f),
+                infoIcon = AttendanceGlyph.Document,
+                infoText = "Form Elektronik Karyawan",
+                siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
+            )
+        }
 
         // Sub-tab Selector 3 Tab
         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
@@ -2612,17 +2614,19 @@ internal fun DataRecordPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Sub Header Bar for Core Tab: Data record
-        CoreTabSubHeaderBar(
-            tag = "ARSIP & BIODATA KARYAWAN",
-            title = "Dokumen & Arsip Pribadi",
-            badgeText = "● Data Terenkripsi",
-            badgeColor = Color(0xFFFCD34D),
-            badgeBgColor = Color(0xFF6366F1).copy(alpha = 0.25f),
-            infoIcon = AttendanceGlyph.Records,
-            infoText = "Berkas Digital HRIS",
-            siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
-        )
+        // Sub Header Bar for Core Tab: Data record (Only on main Profile page)
+        if (activeSubTab == "profile") {
+            CoreTabSubHeaderBar(
+                tag = "ARSIP & BIODATA KARYAWAN",
+                title = "Dokumen & Arsip Pribadi",
+                badgeText = "● Data Terenkripsi",
+                badgeColor = Color(0xFFFCD34D),
+                badgeBgColor = Color(0xFF6366F1).copy(alpha = 0.25f),
+                infoIcon = AttendanceGlyph.Records,
+                infoText = "Berkas Digital HRIS",
+                siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
+            )
+        }
 
         // Sub-tab Selector 3 Tab (Profile | Document | Finance)
         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
@@ -3559,23 +3563,23 @@ private fun StorageKpiCard(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.height(108.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = modifier.height(70.dp),
+        shape = RoundedCornerShape(12.dp),
         color = Color(0xFFF8FAFC),
-        shadowElevation = 2.dp,
+        shadowElevation = 1.5.dp,
         border = BorderStroke(1.dp, Color(0xFFE2E8F0))
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(2.5.dp)
                     .background(Brush.linearGradient(accentGradient))
             )
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -3585,26 +3589,26 @@ private fun StorageKpiCard(
                 ) {
                     Text(
                         text = title,
-                        fontSize = 10.5.sp,
+                        fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = AttendanceColors.Muted,
-                        letterSpacing = 0.5.sp,
+                        letterSpacing = 0.4.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    AttendanceIcon(icon, Modifier.size(15.dp), iconTint)
+                    AttendanceIcon(icon, Modifier.size(13.dp), iconTint)
                 }
                 Text(
                     text = value,
-                    fontSize = 24.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = AttendanceColors.Navy,
-                    lineHeight = 28.sp
+                    lineHeight = 20.sp
                 )
                 Text(
                     text = subtext,
-                    fontSize = 11.sp,
+                    fontSize = 9.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = AttendanceColors.Muted,
                     maxLines = 1,
@@ -3808,6 +3812,20 @@ internal fun ReportPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Sub Header Bar for Core Tab: Report (Only on main Laporan page)
+        if (activeSubTab == "laporan") {
+            CoreTabSubHeaderBar(
+                tag = "REKAPITULASI & LAPORAN",
+                title = "Laporan Presensi Kerja",
+                badgeText = "● Data Terverifikasi",
+                badgeColor = Color(0xFF9EEBCC),
+                badgeBgColor = Color(0xFF0D9488).copy(alpha = 0.25f),
+                infoIcon = AttendanceGlyph.Chart,
+                infoText = "Riwayat & Rekapitulasi",
+                siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
+            )
+        }
+
         // Sub-tab Selector 2 Tab (Laporan Kehadiran | Antrean Offline)
         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
             Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
