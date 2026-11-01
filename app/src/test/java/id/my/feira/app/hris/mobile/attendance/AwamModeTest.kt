@@ -49,7 +49,7 @@ class AwamModeTest {
 
         // Button 11: Mode Standard (Full width 2-column fit window horizontal)
         val exitItem = items[10]
-        assertEquals("MODE STANDARD", exitItem.title)
+        assertEquals("Exit to mode Standard", exitItem.title)
         assertEquals("mode standard", exitItem.sectionName)
         assertTrue(exitItem.isExit)
         assertTrue(exitItem.enabled)
@@ -79,12 +79,12 @@ class AwamModeTest {
     @Test
     fun `getAwamConfig supports mode standard and aliases`() {
         val std = getAwamConfig("mode standard")
-        assertEquals("MODE STANDARD", std.title)
+        assertEquals("Exit to mode Standard", std.title)
         assertEquals("mode standard", std.sectionName)
         assertTrue(std.isExit)
 
         val tutupAlias = getAwamConfig("tutup")
-        assertEquals("MODE STANDARD", tutupAlias.title)
+        assertEquals("Exit to mode Standard", tutupAlias.title)
 
         val swap = getAwamConfig("tukar jaga")
         assertEquals("TUKAR JAGA", swap.title)

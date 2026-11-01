@@ -1,6 +1,10 @@
 package id.my.feira.app.hris.mobile.attendance
 
 import android.Manifest
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.input.pointer.pointerInput
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -465,40 +469,21 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
 
         when (activeSubTab) {
             "schedule" -> {
-                // Hero Shift Hari Ini
-                Surface(shape = RoundedCornerShape(22.dp), color = AttendanceColors.Navy) {
-                    Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(AttendanceColors.Navy, Color(0xFF124E68), AttendanceColors.Teal)))) {
-                        HeroArchitecture(Modifier.matchParentSize())
-                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("SHIFT AKTIF HARI INI", color = Color(0xFFE7C575), fontWeight = FontWeight.Bold, letterSpacing = 1.sp, fontSize = 11.sp)
-                                Surface(shape = RoundedCornerShape(8.dp), color = Color.White.copy(alpha = 0.15f)) {
-                                    Text(
-                                        when (today?.dutyStatus) {
-                                            DutyStatus.ON_DUTY -> "● Sedang Bekerja"
-                                            DutyStatus.SHIFT_CLOSED -> "● Shift Selesai"
-                                            else -> "● Siap Bekerja"
-                                        },
-                                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFE3A5)
-                                    )
-                                }
-                            }
-                            Text(today?.shift?.name?.takeIf { it.isNotBlank() } ?: "Shift Reguler Kantor", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                AttendanceIcon(AttendanceGlyph.Clock, Modifier.size(16.dp), Color(0xFF9EEBCC))
-                                val start = today?.shift?.startTime?.take(5) ?: "09:00"
-                                val end = today?.shift?.endTime?.take(5) ?: "17:30"
-                                Text("$start — $end WIB", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFCFDFE9))
-                            }
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.15f), thickness = 0.5.dp)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Penugasan Unit", fontSize = 11.sp, color = Color(0xFFCFDFE9))
-                                Text(today?.site?.name ?: "Kantor Pusat Jakarta", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            }
-                        }
-                    }
-                }
+                // Sub Header Bar: Shift Aktif Hari Ini (Decorated with SubHeaderAnimatedDecor)
+                CoreTabSubHeaderBar(
+                    tag = "SHIFT AKTIF HARI INI",
+                    title = today?.shift?.name?.takeIf { it.isNotBlank() } ?: "Shift Reguler Kantor",
+                    badgeText = when (today?.dutyStatus) {
+                        DutyStatus.ON_DUTY -> "● Sedang Bekerja"
+                        DutyStatus.SHIFT_CLOSED -> "● Shift Selesai"
+                        else -> "● Siap Bekerja"
+                    },
+                    badgeColor = Color(0xFFFFE3A5),
+                    badgeBgColor = Color.White.copy(alpha = 0.15f),
+                    infoIcon = AttendanceGlyph.Clock,
+                    infoText = "${today?.shift?.startTime?.take(5) ?: "09:00"} — ${today?.shift?.endTime?.take(5) ?: "17:30"} WIB",
+                    siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
+                )
 
                 // Kalender Giliran Kerja 10 Hari
                 AttendancePanel {
@@ -830,11 +815,16 @@ internal fun JadwalNotifPage(today: AttendanceTodayContext?, accountReference: S
 /* 3. HALAMAN IZIN & KOREKSI (3 Tab: Form Izin, Form Koreksi, Riwayat)        */
 /* -------------------------------------------------------------------------- */
 @Composable
-internal fun KoreksiPage(accountReference: String, bulkRegularizationEnabled: Boolean = false) {
+internal fun KoreksiPage(
+    accountReference: String,
+    bulkRegularizationEnabled: Boolean = false,
+    today: AttendanceTodayContext? = null,
+) {
     IzinPage(
         accountReference = accountReference,
         initialSubTab = "form_koreksi",
         bulkRegularizationEnabled = bulkRegularizationEnabled,
+        today = today,
     )
 }
 
@@ -846,6 +836,7 @@ internal fun IzinPage(
     leaveDisabledReason: String? = null,
     bulkRegularizationEnabled: Boolean = false,
     allowedLeaveTypes: List<Pair<String, String>> = emptyList(),
+    today: AttendanceTodayContext? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1086,6 +1077,18 @@ internal fun IzinPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Sub Header Bar for Core Tab: Izin
+        CoreTabSubHeaderBar(
+            tag = "PERMOHONAN & PENGAJUAN",
+            title = "Izin, Sakit & Regulasi",
+            badgeText = "● Layanan Mandiri",
+            badgeColor = Color(0xFFFFD452),
+            badgeBgColor = Color(0xFFD97706).copy(alpha = 0.25f),
+            infoIcon = AttendanceGlyph.Document,
+            infoText = "Form Elektronik Karyawan",
+            siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
+        )
+
         // Sub-tab Selector 3 Tab
         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
             Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1439,54 +1442,49 @@ internal fun IzinPage(
                             }
                         }
 
-                        // Kondisi Presensi Radio Toggle (Error vs Koreksi)
+                        // Kondisi Presensi Radio Toggle (Error vs Koreksi) - Pure Radio Style without Button Container
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Kondisi Presensi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AttendanceColors.Navy)
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 listOf(
                                     "error" to "Error (Belum submit)",
                                     "correct" to "Koreksi (Sudah submit)"
                                 ).forEach { (cond, label) ->
                                     val isSelected = selectedCondition == cond
-                                    Surface(
-                                        onClick = { selectedCondition = cond },
-                                        enabled = canEditReg,
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = if (isSelected) Color(0xFFF0FDF4) else Color(0xFFF8FAFC),
-                                        border = BorderStroke(1.2.dp, if (isSelected) AttendanceColors.Teal else Color(0xFFE2E8F0)),
-                                        modifier = Modifier.weight(1f).height(44.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = canEditReg) { selectedCondition = cond }
+                                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp)
+                                        // Radio Circle Indicator
+                                        Box(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .clip(CircleShape)
+                                                .border(2.dp, if (isSelected) AttendanceColors.Teal else Color(0xFF94A3B8), CircleShape),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            // Radio Circle Indicator
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(18.dp)
-                                                    .clip(CircleShape)
-                                                    .border(1.8.dp, if (isSelected) AttendanceColors.Teal else Color(0xFF94A3B8), CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (isSelected) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(9.dp)
-                                                            .clip(CircleShape)
-                                                            .background(AttendanceColors.Teal)
-                                                    )
-                                                }
+                                            if (isSelected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(10.dp)
+                                                        .clip(CircleShape)
+                                                        .background(AttendanceColors.Teal)
+                                                )
                                             }
-                                            Text(
-                                                label,
-                                                fontSize = 11.5.sp,
-                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isSelected) AttendanceColors.Navy else Color(0xFF475569),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
                                         }
+                                        Text(
+                                            label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) AttendanceColors.Navy else Color(0xFF475569),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -2614,6 +2612,18 @@ internal fun DataRecordPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Sub Header Bar for Core Tab: Data record
+        CoreTabSubHeaderBar(
+            tag = "ARSIP & BIODATA KARYAWAN",
+            title = "Dokumen & Arsip Pribadi",
+            badgeText = "● Data Terenkripsi",
+            badgeColor = Color(0xFFFCD34D),
+            badgeBgColor = Color(0xFF6366F1).copy(alpha = 0.25f),
+            infoIcon = AttendanceGlyph.Records,
+            infoText = "Berkas Digital HRIS",
+            siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
+        )
+
         // Sub-tab Selector 3 Tab (Profile | Document | Finance)
         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
             Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -2975,128 +2985,237 @@ internal fun DataRecordPage(
                 "document" -> {
                     if (payload != null) {
                         val data = payload!!
+
+                        // 1. Document Status Marquee Slow KPI Panel
+                        DocumentStatusMarqueePanel(
+                            items = data.items,
+                            verifiedCount = data.archiveVerified,
+                            totalCount = data.archiveTotal,
+                        )
+
+                        // 2. Storage Usage 2x2 Static KPI Grid Panel
+                        StorageUsageGridPanel(
+                            archiveTotal = data.archiveTotal,
+                            archiveVerified = data.archiveVerified,
+                            archivePending = data.archivePending,
+                        )
+
+                        // 3. Upload / Perbarui Dokumen Panel Decorated with Color & Icons
                         AttendancePanel {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Document Status", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                                Text("${data.archiveVerified}/${data.archiveTotal} Ready", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                HorizontalDivider(color = Color(0xFFE2E8F0))
-                                data.items.forEach { item ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(item.label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
-                                        Surface(shape = RoundedCornerShape(4.dp), color = if(item.status == "verified" || item.status == "available") Color(0xFF047857).copy(alpha=0.1f) else Color(0xFFB45309).copy(alpha=0.1f)) {
-                                            Text(item.status.uppercase(), Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if(item.status == "verified" || item.status == "available") Color(0xFF047857) else Color(0xFFB45309))
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                // Decorated Header
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(Color(0xFF2563EB), Color(0xFF1D4ED8))
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Document, Modifier.size(22.dp), Color.White)
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            "PORTAL DIGITAL • VAULT HRIS",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.sp,
+                                            color = Color(0xFF2563EB),
+                                            letterSpacing = 0.8.sp
+                                        )
+                                        Text(
+                                            "Upload / Perbarui Dokumen",
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 16.sp,
+                                            color = AttendanceColors.Navy
+                                        )
+                                    }
+                                }
+
+                                // Tinted Information Banner
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFEFF6FF),
+                                    border = BorderStroke(1.dp, Color(0xFFBFDBFE))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Shield, Modifier.size(16.dp), Color(0xFF2563EB))
+                                        Text(
+                                            "Pilih jenis dokumen (contoh KTP), lalu unggah file berkas. Dokumen lama akan otomatis diarsipkan dan diganti dengan berkas baru ini.",
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 16.sp,
+                                            color = Color(0xFF1E3A8A)
+                                        )
+                                    }
+                                }
+
+                                // Dropdown Jenis Dokumen with Icon
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Records, Modifier.size(14.dp), Color(0xFF2563EB))
+                                        Text(
+                                            "Jenis Dokumen *",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AttendanceColors.Navy
+                                        )
+                                    }
+                                    val selectedLabel = documentTypes.firstOrNull { it.first == selectedDocType }?.second ?: "Pilih Jenis Dokumen"
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        Surface(
+                                            onClick = { docTypeMenuExpanded = true },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Color(0xFFF8FAFC),
+                                            border = BorderStroke(1.2.dp, Color(0xFFCBD5E1)),
+                                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(selectedLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                                Text("▼", fontSize = 11.sp, color = Color(0xFF2563EB))
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = docTypeMenuExpanded,
+                                            onDismissRequest = { docTypeMenuExpanded = false }
+                                        ) {
+                                            documentTypes.forEach { (typeCode, typeLabel) ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            typeLabel,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = if (typeCode == selectedDocType) FontWeight.Bold else FontWeight.Normal,
+                                                            color = if (typeCode == selectedDocType) Color(0xFF2563EB) else AttendanceColors.Navy
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        selectedDocType = typeCode
+                                                        docTypeMenuExpanded = false
+                                                    }
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        }
-                        AttendancePanel {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Storage Usage", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                                Text("Digital Vault", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                HorizontalDivider(color = Color(0xFFE2E8F0))
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Total Arsip", fontSize = 12.sp, color = AttendanceColors.Muted)
-                                    Text(data.archiveTotal.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Verified", fontSize = 12.sp, color = AttendanceColors.Muted)
-                                    Text(data.archiveVerified.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("Pending Upload", fontSize = 12.sp, color = AttendanceColors.Muted)
-                                    Text(data.archivePending.toString(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-                        AttendancePanel {
-                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Upload / Perbarui Dokumen", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                                Text("Pilih jenis dokumen (contoh KTP), lalu unggah file berkas. Dokumen lama akan otomatis diarsipkan dan diganti dengan berkas baru ini.", fontSize = 12.sp, color = AttendanceColors.Muted)
 
-                                // Dropdown Jenis Dokumen
-                                Text("Jenis Dokumen *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
-                                val selectedLabel = documentTypes.firstOrNull { it.first == selectedDocType }?.second ?: "Pilih Jenis Dokumen"
-                                Box(modifier = Modifier.fillMaxWidth()) {
+                                // Nomor Dokumen (Opsional) with Symbol
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text("#", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D9488))
+                                        Text("Nomor Dokumen (opsional)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                    }
+                                    OutlinedTextField(
+                                        value = docNumberInput,
+                                        onValueChange = { docNumberInput = it },
+                                        placeholder = { Text("Contoh: NIK KTP / Nomor SIM / NPWP", fontSize = 12.5.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                }
+
+                                // Catatan Dokumen (Opsional) with Symbol
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text("✎", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7C3AED))
+                                        Text("Catatan Dokumen (opsional)", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
+                                    }
+                                    OutlinedTextField(
+                                        value = docNotesInput,
+                                        onValueChange = { docNotesInput = it },
+                                        placeholder = { Text("Contoh: Pembaruan berkas terbaru 2026", fontSize = 12.5.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                }
+
+                                // File Picker Dropzone
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        AttendanceIcon(AttendanceGlyph.Camera, Modifier.size(14.dp), Color(0xFFD97706))
+                                        Text("Pilih Berkas Dokumen *", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                    }
+                                    val isFileReady = vaultFileBytes != null
                                     Surface(
-                                        onClick = { docTypeMenuExpanded = true },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFFF8FAFC),
-                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                                        onClick = { vaultFilePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isFileReady) Color(0xFFECFDF5) else Color(0xFFF1F5F9),
+                                        border = BorderStroke(1.5.dp, if (isFileReady) Color(0xFF10B981) else Color(0xFFCBD5E1)),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp)
                                     ) {
                                         Row(
-                                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                            Modifier.fillMaxSize().padding(horizontal = 14.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            horizontalArrangement = Arrangement.Center
                                         ) {
-                                            Text(selectedLabel, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = AttendanceColors.Navy)
-                                            Text("▼", fontSize = 11.sp, color = AttendanceColors.Muted)
-                                        }
-                                    }
-                                    DropdownMenu(
-                                        expanded = docTypeMenuExpanded,
-                                        onDismissRequest = { docTypeMenuExpanded = false }
-                                    ) {
-                                        documentTypes.forEach { (typeCode, typeLabel) ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        typeLabel,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = if (typeCode == selectedDocType) FontWeight.Bold else FontWeight.Normal,
-                                                        color = if (typeCode == selectedDocType) AttendanceColors.Teal else AttendanceColors.Navy
-                                                    )
-                                                },
-                                                onClick = {
-                                                    selectedDocType = typeCode
-                                                    docTypeMenuExpanded = false
-                                                }
+                                            AttendanceIcon(
+                                                if (isFileReady) AttendanceGlyph.Records else AttendanceGlyph.Document,
+                                                Modifier.size(18.dp),
+                                                if (isFileReady) Color(0xFF059669) else AttendanceColors.Navy
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                vaultAttachmentName ?: "Sentuh untuk Memilih File (PDF / JPG / PNG)... 📁",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isFileReady) Color(0xFF047857) else AttendanceColors.Navy,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
                                 }
 
-                                // Nomor Dokumen (Opsional)
-                                OutlinedTextField(
-                                    value = docNumberInput,
-                                    onValueChange = { docNumberInput = it },
-                                    label = { Text("Nomor Dokumen (opsional)") },
-                                    placeholder = { Text("Contoh: NIK KTP / Nomor SIM") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-
-                                // Catatan Dokumen (Opsional)
-                                OutlinedTextField(
-                                    value = docNotesInput,
-                                    onValueChange = { docNotesInput = it },
-                                    label = { Text("Catatan Dokumen (opsional)") },
-                                    placeholder = { Text("Contoh: Pembaruan KTP terbaru") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(8.dp)
-                                )
-
-                                // File Picker
-                                Text("Pilih Berkas Dokumen *", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
-                                Surface(
-                                    onClick = { vaultFilePicker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = Color(0xFFF1F5F9),
-                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
-                                    modifier = Modifier.fillMaxWidth().height(46.dp)
-                                ) {
-                                    Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                                        AttendanceIcon(AttendanceGlyph.Records, Modifier.size(16.dp), AttendanceColors.Navy)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(vaultAttachmentName ?: "Pilih File Dokumen (PDF / JPG / PNG)...", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = AttendanceColors.Navy)
-                                    }
-                                }
-
                                 vaultUploadStatus?.let { msg ->
-                                    Text(msg, fontSize = 11.sp, color = if (msg.contains("berhasil", true)) Color(0xFF047857) else Color(0xFFB45309))
+                                    val isSuccess = msg.contains("berhasil", true)
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSuccess) Color(0xFFF0FDF4) else Color(0xFFFFFBEB),
+                                        border = BorderStroke(1.dp, if (isSuccess) Color(0xFF86EFAC) else Color(0xFFFCD34D)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(if (isSuccess) "✓" else "⚠", fontWeight = FontWeight.Bold, color = if (isSuccess) Color(0xFF059669) else Color(0xFFD97706))
+                                            Text(
+                                                msg,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isSuccess) Color(0xFF065F46) else Color(0xFF92400E)
+                                            )
+                                        }
+                                    }
                                 }
 
                                 if (vaultFileBytes != null) {
@@ -3238,6 +3357,366 @@ internal fun DataRecordPage(
 /* -------------------------------------------------------------------------- */
 /* 7. HALAMAN REPORT & ANTREAN (2 Tab: Laporan Kehadiran & Antrean Offline)   */
 /* -------------------------------------------------------------------------- */
+
+/* -------------------------------------------------------------------------- */
+/* Document KPI Components (Marquee Status & 2x2 Static Storage Usage Grid)    */
+/* -------------------------------------------------------------------------- */
+@Composable
+private fun DocumentKpiCard(
+    label: String,
+    status: String,
+    modifier: Modifier = Modifier,
+) {
+    val isGood = status.lowercase() in listOf("verified", "available", "tersedia", "tercatat", "aktif")
+    val isPending = status.lowercase() in listOf("pending", "unverified")
+    val stripColor = if (isGood) Color(0xFF10B981) else if (isPending) Color(0xFFF59E0B) else Color(0xFFEF4444)
+    val badgeBg = if (isGood) Color(0xFF10B981).copy(alpha = 0.12f) else if (isPending) Color(0xFFF59E0B).copy(alpha = 0.12f) else Color(0xFFEF4444).copy(alpha = 0.12f)
+    val badgeText = if (isGood) Color(0xFF059669) else if (isPending) Color(0xFFD97706) else Color(0xFFDC2626)
+    val subtext = if (isGood) "Terverifikasi / Aktif" else if (isPending) "Menunggu Validasi" else "Perlu Dilengkapi"
+
+    Surface(
+        modifier = modifier.height(105.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        shadowElevation = 3.dp,
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(stripColor, stripColor.copy(alpha = 0.6f))
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = label.uppercase(),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = AttendanceColors.Muted,
+                    letterSpacing = 0.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = badgeBg
+                ) {
+                    Text(
+                        text = status.uppercase(),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = badgeText,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = subtext,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AttendanceColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DocumentStatusMarqueePanel(
+    items: List<PersonalArchiveItem>,
+    verifiedCount: Int,
+    totalCount: Int,
+) {
+    val scrollState = rememberScrollState()
+    var isInteracting by remember { mutableStateOf(false) }
+    var lastInteractionEpochMs by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(isInteracting) {
+        while (true) {
+            val now = System.currentTimeMillis()
+            val timeSinceTouch = now - lastInteractionEpochMs
+            if (!isInteracting && (lastInteractionEpochMs == 0L || timeSinceTouch >= 4000L)) {
+                if (scrollState.maxValue > 0) {
+                    val halfMax = scrollState.maxValue / 2
+                    if (halfMax > 0 && scrollState.value >= halfMax) {
+                        scrollState.scrollTo(scrollState.value - halfMax)
+                    } else {
+                        scrollState.scrollBy(0.55f)
+                    }
+                }
+                delay(16L)
+            } else {
+                delay(100L)
+            }
+        }
+    }
+
+    AttendancePanel {
+        Column(
+            modifier = Modifier.padding(vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF10B981))
+                    )
+                    Text(
+                        "DOCUMENT STATUS",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = AttendanceColors.Navy,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFFF1F5F9),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+                ) {
+                    Text(
+                        "$verifiedCount/$totalCount Berkas Terverifikasi",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F766E),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            isInteracting = true
+                            lastInteractionEpochMs = System.currentTimeMillis()
+                            do {
+                                val event = awaitPointerEvent()
+                                if (event.changes.any { it.pressed }) {
+                                    lastInteractionEpochMs = System.currentTimeMillis()
+                                }
+                            } while (event.changes.any { it.pressed })
+                            isInteracting = false
+                        }
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(scrollState)
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    repeat(2) {
+                        items.forEach { item ->
+                            DocumentKpiCard(
+                                label = item.label,
+                                status = item.status,
+                                modifier = Modifier.width(148.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageKpiCard(
+    title: String,
+    value: String,
+    subtext: String,
+    accentGradient: List<Color>,
+    icon: AttendanceGlyph,
+    iconTint: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.height(108.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFFF8FAFC),
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Brush.linearGradient(accentGradient))
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AttendanceColors.Muted,
+                        letterSpacing = 0.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    AttendanceIcon(icon, Modifier.size(15.dp), iconTint)
+                }
+                Text(
+                    text = value,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AttendanceColors.Navy,
+                    lineHeight = 28.sp
+                )
+                Text(
+                    text = subtext,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AttendanceColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageUsageGridPanel(
+    archiveTotal: Int,
+    archiveVerified: Int,
+    archivePending: Int,
+) {
+    AttendancePanel {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF3B82F6))
+                    )
+                    Text(
+                        "STORAGE USAGE & VAULT",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = AttendanceColors.Navy,
+                        letterSpacing = 0.5.sp
+                    )
+                }
+                Text(
+                    "Cloud Sync • Aktif",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFF2563EB)
+                )
+            }
+
+            // 2 Rows x 2 Columns Grid
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Row 1
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // KPI 1: Blue Strip - Total Arsip
+                    StorageKpiCard(
+                        title = "TOTAL ARSIP",
+                        value = archiveTotal.toString(),
+                        subtext = "Berkas digital",
+                        accentGradient = listOf(Color(0xFF3B82F6), Color(0xFF60A5FA)),
+                        icon = AttendanceGlyph.Records,
+                        iconTint = Color(0xFF2563EB),
+                        modifier = Modifier.weight(1f)
+                    )
+                    // KPI 2: Green Strip - Terverifikasi
+                    StorageKpiCard(
+                        title = "TERVERIFIKASI",
+                        value = archiveVerified.toString(),
+                        subtext = "Tervalidasi HRD",
+                        accentGradient = listOf(Color(0xFF10B981), Color(0xFF34D399)),
+                        icon = AttendanceGlyph.Shield,
+                        iconTint = Color(0xFF059669),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                // Row 2
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // KPI 3: Amber Strip - Pending
+                    StorageKpiCard(
+                        title = "PENDING UPLOAD",
+                        value = archivePending.toString(),
+                        subtext = "Menunggu review",
+                        accentGradient = listOf(Color(0xFFF59E0B), Color(0xFFFBBF24)),
+                        icon = AttendanceGlyph.Document,
+                        iconTint = Color(0xFFD97706),
+                        modifier = Modifier.weight(1f)
+                    )
+                    // KPI 4: Purple Strip - Vault Ready
+                    val vaultPct = if (archiveTotal > 0) "${(archiveVerified * 100) / archiveTotal}%" else "100%"
+                    StorageKpiCard(
+                        title = "DIGITAL VAULT",
+                        value = vaultPct,
+                        subtext = "Tersimpan aman",
+                        accentGradient = listOf(Color(0xFF8B5CF6), Color(0xFFA78BFA)),
+                        icon = AttendanceGlyph.Apps,
+                        iconTint = Color(0xFF7C3AED),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun ReportPage(
     today: AttendanceTodayContext?,

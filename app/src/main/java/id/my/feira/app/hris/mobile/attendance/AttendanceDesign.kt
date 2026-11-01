@@ -4,6 +4,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.Job
@@ -300,6 +301,13 @@ internal fun AttendanceDashboard(
                     onDirectCheckout = onDirectCheckout,
                     onOpenSection = { openSection(it) },
                     onToggleAwamMode = toggleAwamMode,
+                    onLogout = {
+                        if (isWorking) {
+                            showWorkingLogoutBlocked = true
+                        } else {
+                            onLogout()
+                        }
+                    },
                 )
             } else {
                 AttendanceWaves(Modifier.matchParentSize())
@@ -452,6 +460,20 @@ internal fun AttendanceDashboard(
                 // Render Halaman Aktif
                 when (activePage) {
                     "Masuk / Pulang" -> {
+                        CoreTabSubHeaderBar(
+                            tag = "PRESENSI OPERASIONAL",
+                            title = today?.shift?.name?.takeIf { it.isNotBlank() } ?: "Presensi & Kehadiran",
+                            badgeText = when (today?.dutyStatus) {
+                                DutyStatus.ON_DUTY -> "● Sedang Bekerja"
+                                DutyStatus.SHIFT_CLOSED -> "● Shift Selesai"
+                                else -> "● Siap Bekerja"
+                            },
+                            badgeColor = Color(0xFFFFE3A5),
+                            badgeBgColor = Color.White.copy(alpha = 0.15f),
+                            infoIcon = AttendanceGlyph.Clock,
+                            infoText = if (today?.checkinTime != null) "Masuk: ${today.checkinTime}" else "${today?.shift?.startTime?.take(5) ?: "09:00"} — ${today?.shift?.endTime?.take(5) ?: "17:30"} WIB",
+                            siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat / Proyek",
+                        )
                         AttendancePanel {
                             Column(Modifier.padding(vertical = 10.dp)) {
                                 KpiMarqueePanel(
@@ -798,10 +820,12 @@ internal fun AttendanceDashboard(
                         leaveDisabledReason = leaveDisabledReason,
                         bulkRegularizationEnabled = bulkRegularizationEnabled,
                         allowedLeaveTypes = allowedLeaveTypes,
+                        today = today,
                     )
                     "Koreksi" -> KoreksiPage(
                         accountReference = accountReference,
                         bulkRegularizationEnabled = bulkRegularizationEnabled,
+                        today = today,
                     )
                     "Gaji" -> GajiPage(accountReference = accountReference)
                     "Tukar Tugas" -> ShiftSwapPage(accountReference = accountReference)
@@ -2014,8 +2038,8 @@ internal fun buildAwamDashboardItems(
         // Button 11: Mode Standard (mengambil lebar jatah 2 kolom / fit window horizontal)
         AwamButtonItem(
             sectionName = "mode standard",
-            title = "MODE STANDARD",
-            subtitle = "Kembali ke Tampilan Lengkap",
+            title = "Exit to mode Standard",
+            subtitle = "& Log out",
             icon = AttendanceGlyph.Exit,
             gradientColors = listOf(Color(0xFF334155), Color(0xFF475569)),
             enabled = true,
@@ -2041,7 +2065,7 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR JAGA", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
     "persetujuan tim", "persetujuan_tim", "team approval", "team_approval" -> AwamButtonItem("persetujuan tim", "PERSETUJUAN TIM", "Approval Regu / Tim", AttendanceGlyph.Shield, listOf(Color(0xFF1E40AF), Color(0xFF3B82F6)))
     "logistik", "catatan logistik", "seragam" -> AwamButtonItem("logistik", "LOGISTIK", "Catatan Seragam & Logistik", AttendanceGlyph.Document, listOf(Color(0xFF0284C7), Color(0xFF38BDF8)))
-    "tutup", "mode standard", "mode standar", "standard mode" -> AwamButtonItem("mode standard", "MODE STANDARD", "Kembali ke Tampilan Lengkap", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
+    "tutup", "mode standard", "mode standar", "standard mode" -> AwamButtonItem("mode standard", "Exit to mode Standard", "& Log out", AttendanceGlyph.Exit, listOf(Color(0xFF334155), Color(0xFF475569)), isExit = true)
     else -> AwamButtonItem(name, name.uppercase(), "Layanan HRIS", AttendanceGlyph.Apps, listOf(Color(0xFF334155), Color(0xFF475569)))
 }
 
@@ -2320,6 +2344,111 @@ private fun AwamButton(
 }
 
 @Composable
+private fun AwamExitButton(
+    item: AwamButtonItem,
+    modifier: Modifier = Modifier,
+    height: Dp = AWAM_BUTTON_HEIGHT,
+    onDoubleTap: () -> Unit,
+    onHold4s: () -> Unit,
+) {
+    var lastTapTime by remember { mutableLongStateOf(0L) }
+    val coroutineScope = rememberCoroutineScope()
+    var isPressed by remember { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.Transparent,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.2.dp, Color.White.copy(alpha = if (isPressed) 0.65f else 0.35f)),
+        modifier = modifier
+            .height(height)
+            .pointerInput(onDoubleTap, onHold4s) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    var holdCompleted = false
+                    val holdJob = coroutineScope.launch {
+                        delay(4000L)
+                        holdCompleted = true
+                        onHold4s()
+                    }
+                    val up = waitForUpOrCancellation()
+                    holdJob.cancel()
+                    isPressed = false
+                    if (up != null && !holdCompleted) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastTapTime < 450L) {
+                            lastTapTime = 0L
+                            onDoubleTap()
+                        } else {
+                            lastTapTime = now
+                        }
+                    } else if (up == null) {
+                        lastTapTime = 0L
+                    }
+                }
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        if (isPressed) listOf(Color(0xFF1E293B), Color(0xFF334155))
+                        else item.gradientColors
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AttendanceIcon(
+                        item.icon,
+                        Modifier.size(22.dp),
+                        Color.White
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Exit to mode Standard",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.5.sp,
+                        color = Color.White,
+                        lineHeight = 17.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "& Log out",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp,
+                        color = Color.White.copy(alpha = 0.92f),
+                        lineHeight = 15.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun AwamDashboardPage(
     displayName: String,
     jobTitle: String = "",
@@ -2330,6 +2459,7 @@ internal fun AwamDashboardPage(
     onDirectCheckout: () -> Unit,
     onOpenSection: (String) -> Unit,
     onToggleAwamMode: () -> Unit,
+    onLogout: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val items = remember(isWorking) {
@@ -2402,13 +2532,14 @@ internal fun AwamDashboardPage(
                 }
             }
 
-            // Button 11: Mode Standard - Mengambil lebar jatah 2 col fit window horizontal
+            // Button 11: Mode Standard & Logout - 2 arah
             exitItem?.let { item ->
-                AwamButton(
+                AwamExitButton(
                     item = item,
                     height = dynamicBaseBtnHeight,
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = onToggleAwamMode
+                    onDoubleTap = onToggleAwamMode,
+                    onHold4s = onLogout
                 )
             }
         }
@@ -2754,6 +2885,254 @@ private fun AttendanceWaves(modifier: Modifier) {
             }
             drawPath(path, Color(0xFF7BB9CE).copy(alpha = .055f), style = Stroke(4.dp.toPx()))
             if (i == 0 || i == 16) drawPath(path, AttendanceColors.Gold.copy(alpha = .2f), style = Stroke(1.dp.toPx()))
+        }
+    }
+}
+
+@Composable
+internal fun SubHeaderAnimatedDecor(modifier: Modifier = Modifier) {
+    val infiniteTransition = rememberInfiniteTransition(label = "subHeaderAnim")
+    val twinkle1 by infiniteTransition.animateFloat(
+        initialValue = 0.2f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "twinkle1"
+    )
+    val twinkle2 by infiniteTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 0.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "twinkle2"
+    )
+    val driftX by infiniteTransition.animateFloat(
+        initialValue = -12f,
+        targetValue = 18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(6500, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "driftX"
+    )
+    val driftY by infiniteTransition.animateFloat(
+        initialValue = 8f,
+        targetValue = -10f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(5200, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "driftY"
+    )
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(22000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "rotation"
+    )
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Subtle background architecture silhouette
+        val building = Path().apply {
+            moveTo(w * 0.65f, h)
+            lineTo(w * 0.72f, h * 0.45f)
+            lineTo(w * 0.86f, h * 0.28f)
+            lineTo(w * 0.96f, h * 0.55f)
+            lineTo(w, h)
+            close()
+        }
+        drawPath(building, Color(0xFF71C6CA).copy(alpha = 0.07f))
+
+        // Star drawer (twinkling 4-point diamond stars)
+        fun drawStar(cx: Float, cy: Float, radius: Float, alpha: Float) {
+            val starPath = Path().apply {
+                moveTo(cx, cy - radius)
+                lineTo(cx + radius * 0.35f, cy)
+                lineTo(cx, cy + radius)
+                lineTo(cx - radius * 0.35f, cy)
+                close()
+                moveTo(cx - radius, cy)
+                lineTo(cx, cy + radius * 0.35f)
+                lineTo(cx + radius, cy)
+                lineTo(cx, cy - radius * 0.35f)
+                close()
+            }
+            drawPath(starPath, Color(0xFFFFE7A0).copy(alpha = alpha.coerceIn(0f, 1f)))
+            drawCircle(Color.White.copy(alpha = alpha.coerceIn(0f, 1f)), radius * 0.25f, Offset(cx, cy))
+        }
+
+        drawStar(w * 0.12f, h * 0.25f, 6.dp.toPx(), twinkle1)
+        drawStar(w * 0.42f, h * 0.70f, 4.5.dp.toPx(), twinkle2)
+        drawStar(w * 0.78f, h * 0.22f, 7.dp.toPx(), twinkle2 * 0.9f)
+        drawStar(w * 0.92f, h * 0.68f, 5.dp.toPx(), twinkle1 * 0.85f)
+        drawStar(w * 0.58f, h * 0.30f, 4.dp.toPx(), (twinkle1 + twinkle2) * 0.45f)
+
+        // Floating polygon 1 (Wireframe Hexagon) drifting & rotating slowly
+        val hexCenter = Offset(w * 0.75f + driftX.dp.toPx(), h * 0.55f + driftY.dp.toPx())
+        val hexRadius = 26.dp.toPx()
+        val hexPath = Path()
+        for (i in 0..5) {
+            val angle = Math.toRadians((60.0 * i + rotation)).toFloat()
+            val px = hexCenter.x + hexRadius * kotlin.math.cos(angle)
+            val py = hexCenter.y + hexRadius * kotlin.math.sin(angle)
+            if (i == 0) hexPath.moveTo(px, py) else hexPath.lineTo(px, py)
+        }
+        hexPath.close()
+        drawPath(
+            path = hexPath,
+            color = Color(0xFF71C6CA).copy(alpha = 0.12f),
+            style = Stroke(width = 1.2.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        // Floating polygon 2 (Small Diamond polygon drifting on left)
+        val polyCenter = Offset(w * 0.24f - driftX.dp.toPx() * 0.7f, h * 0.60f - driftY.dp.toPx() * 0.6f)
+        val polyRadius = 16.dp.toPx()
+        val polyPath = Path()
+        for (i in 0..3) {
+            val angle = Math.toRadians((90.0 * i - rotation * 1.5)).toFloat()
+            val px = polyCenter.x + polyRadius * kotlin.math.cos(angle)
+            val py = polyCenter.y + polyRadius * kotlin.math.sin(angle)
+            if (i == 0) polyPath.moveTo(px, py) else polyPath.lineTo(px, py)
+        }
+        polyPath.close()
+        drawPath(
+            path = polyPath,
+            color = Color(0xFFFFD452).copy(alpha = 0.10f),
+            style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
+        )
+    }
+}
+
+@Composable
+internal fun CoreTabSubHeaderBar(
+    tag: String,
+    title: String,
+    badgeText: String,
+    badgeColor: Color = Color(0xFFFFE3A5),
+    badgeBgColor: Color = Color.White.copy(alpha = 0.15f),
+    infoIcon: AttendanceGlyph = AttendanceGlyph.Clock,
+    infoText: String,
+    siteName: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = AttendanceColors.Navy,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, Color(0xFF71C6CA).copy(alpha = 0.25f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            AttendanceColors.Navy,
+                            Color(0xFF124E68),
+                            AttendanceColors.Teal
+                        )
+                    )
+                )
+        ) {
+            SubHeaderAnimatedDecor(Modifier.matchParentSize())
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Row 1: Tag & Status Badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = tag.uppercase(),
+                        color = Color(0xFFE7C575),
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        fontSize = 9.5.sp
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = badgeBgColor
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+                        )
+                    }
+                }
+
+                // Row 2: Title (Big font)
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(Modifier.height(2.dp))
+
+                // Row 3: Info Text with Icon + Penugasan Unit / Site
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        AttendanceIcon(infoIcon, Modifier.size(13.dp), Color(0xFF9EEBCC))
+                        Text(
+                            text = infoText,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFFCFDFE9),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(start = 8.dp)
+                    ) {
+                        Text(
+                            text = "Unit:",
+                            fontSize = 10.5.sp,
+                            color = Color(0xFFCFDFE9).copy(alpha = 0.8f)
+                        )
+                        Text(
+                            text = siteName,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }
