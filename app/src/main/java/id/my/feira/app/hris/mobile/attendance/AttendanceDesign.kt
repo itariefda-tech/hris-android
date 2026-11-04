@@ -1103,107 +1103,6 @@ internal fun AttendancePanel(warm: Boolean = false, content: @Composable () -> U
         border = BorderStroke(1.dp, Color.White), shadowElevation = 3.dp, content = content)
 }
 
-@Composable
-private fun HeaderButtonAnimatedSilhouette(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "headerBtnAnim")
-    val starAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.20f,
-        targetValue = 0.85f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "headerBtnStarAlpha"
-    )
-    val driftX by infiniteTransition.animateFloat(
-        initialValue = -5f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "headerBtnDriftX"
-    )
-    val driftY by infiniteTransition.animateFloat(
-        initialValue = 4f,
-        targetValue = -5f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3900, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "headerBtnDriftY"
-    )
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(16000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "headerBtnRotation"
-    )
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-
-        // 1. Blinking stars with vibrant non-white colors
-        fun drawMiniStar(cx: Float, cy: Float, radius: Float, alpha: Float, starColor: Color) {
-            val starPath = Path().apply {
-                moveTo(cx, cy - radius)
-                lineTo(cx + radius * 0.35f, cy)
-                lineTo(cx, cy + radius)
-                lineTo(cx - radius * 0.35f, cy)
-                close()
-                moveTo(cx - radius, cy)
-                lineTo(cx, cy + radius * 0.35f)
-                lineTo(cx + radius, cy)
-                lineTo(cx, cy - radius * 0.35f)
-                close()
-            }
-            drawPath(starPath, starColor.copy(alpha = alpha.coerceIn(0f, 1f)))
-            drawCircle(starColor.copy(alpha = alpha.coerceIn(0f, 1f)), radius * 0.3f, Offset(cx, cy))
-        }
-
-        drawMiniStar(w * 0.76f, h * 0.25f, 4.2.dp.toPx(), starAlpha, Color(0xFFFBBF24)) // Vibrant Amber Star
-        drawMiniStar(w * 0.24f, h * 0.72f, 3.4.dp.toPx(), (1f - starAlpha) * 0.75f + 0.15f, Color(0xFF38BDF8)) // Vibrant Sky Cyan Star
-
-        // 2. Dua animasi poligon ukuran lebih kecil
-        // Polygon 1: Diamond kecil berputar
-        val poly1Center = Offset(w * 0.28f + driftX.dp.toPx(), h * 0.34f + driftY.dp.toPx())
-        val poly1Radius = 7.dp.toPx()
-        val poly1Path = Path()
-        for (i in 0..3) {
-            val angle = Math.toRadians((90.0 * i + rotation)).toFloat()
-            val px = poly1Center.x + poly1Radius * kotlin.math.cos(angle)
-            val py = poly1Center.y + poly1Radius * kotlin.math.sin(angle)
-            if (i == 0) poly1Path.moveTo(px, py) else poly1Path.lineTo(px, py)
-        }
-        poly1Path.close()
-        drawPath(
-            path = poly1Path,
-            color = Color(0xFF71C6CA).copy(alpha = 0.24f),
-            style = Stroke(width = 0.9.dp.toPx(), cap = StrokeCap.Round)
-        )
-
-        // Polygon 2: Triangle kecil berputar
-        val poly2Center = Offset(w * 0.72f - driftX.dp.toPx() * 0.8f, h * 0.64f - driftY.dp.toPx() * 0.8f)
-        val poly2Radius = 5.dp.toPx()
-        val poly2Path = Path()
-        for (i in 0..2) {
-            val angle = Math.toRadians((120.0 * i - rotation * 1.5)).toFloat()
-            val px = poly2Center.x + poly2Radius * kotlin.math.cos(angle)
-            val py = poly2Center.y + poly2Radius * kotlin.math.sin(angle)
-            if (i == 0) poly2Path.moveTo(px, py) else poly2Path.lineTo(px, py)
-        }
-        poly2Path.close()
-        drawPath(
-            path = poly2Path,
-            color = Color(0xFFFFD452).copy(alpha = 0.22f),
-            style = Stroke(width = 0.8.dp.toPx(), cap = StrokeCap.Round)
-        )
-    }
-}
 
 @Composable
 private fun RoundAction(
@@ -1242,9 +1141,6 @@ private fun RoundAction(
             .clip(CircleShape)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            if (onDark) {
-                HeaderButtonAnimatedSilhouette(Modifier.matchParentSize())
-            }
             Box(Modifier.semantics { contentDescription = label }) {
                 AttendanceIcon(icon, Modifier.size(22.dp), if (onDark) Color.White else AttendanceColors.Navy)
             }
