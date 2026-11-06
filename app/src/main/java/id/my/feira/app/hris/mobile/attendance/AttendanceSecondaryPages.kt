@@ -3018,8 +3018,8 @@ internal fun DataRecordPage(
                         ?: displayName.takeIf { it.isNotBlank() } ?: "Karyawan"
                     val resolvedRole = payload?.jobTitle?.takeIf { it.isNotBlank() && it != "-" }
                         ?: jobTitle.takeIf { it.isNotBlank() } ?: today?.jobTitle?.takeIf { it.isNotBlank() } ?: "Security Officer"
-                    val resolvedNik = payload?.nik?.takeIf { it.isNotBlank() && it != "-" }
-                        ?: payload?.employeeNumber?.takeIf { it.isNotBlank() && it != "-" }
+                    val resolvedNip = payload?.employeeNumber?.takeIf { it.isNotBlank() && it != "-" }
+                        ?: payload?.nik?.takeIf { it.isNotBlank() && it != "-" }
                         ?: "GMI-${accountReference.take(6).uppercase()}"
                     val resolvedSite = payload?.site?.takeIf { it.isNotBlank() && it != "-" }
                         ?: today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Operasional"
@@ -3028,7 +3028,7 @@ internal fun DataRecordPage(
                     DigitalIdCardSection(
                         employeeName = resolvedName,
                         jobTitle = resolvedRole,
-                        nik = resolvedNik,
+                        nip = resolvedNip,
                         siteName = resolvedSite,
                         clientName = resolvedClient,
                         selfieBitmap = selfieBitmap,
@@ -3415,7 +3415,7 @@ internal fun DataRecordPage(
 private fun DigitalIdCardSection(
     employeeName: String,
     jobTitle: String,
-    nik: String,
+    nip: String,
     siteName: String,
     clientName: String,
     selfieBitmap: Bitmap?,
@@ -3521,17 +3521,17 @@ private fun DigitalIdCardSection(
                                 modifier = Modifier
                                     .weight(0.625f)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
+                                    .padding(horizontal = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.SpaceEvenly
+                                verticalArrangement = Arrangement.Center
                             ) {
-                                // Photo Frame
+                                // 1. Photo Frame (2x larger: 122dp x 148dp vs previous 76dp x 90dp)
                                 Box(
                                     modifier = Modifier
-                                        .width(76.dp)
-                                        .height(90.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(BorderStroke(2.dp, Color(0xFF1E3A8A)), RoundedCornerShape(10.dp))
+                                        .width(122.dp)
+                                        .height(148.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .border(BorderStroke(2.dp, Color(0xFF1E3A8A)), RoundedCornerShape(12.dp))
                                         .background(Color(0xFFF8FAFC)),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -3549,7 +3549,7 @@ private fun DigitalIdCardSection(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(38.dp)
+                                                    .size(54.dp)
                                                     .clip(CircleShape)
                                                     .background(
                                                         Brush.linearGradient(
@@ -3560,15 +3560,15 @@ private fun DigitalIdCardSection(
                                             ) {
                                                 Text(
                                                     text = employeeName.trim().take(1).uppercase().ifBlank { "G" },
-                                                    fontSize = 18.sp,
+                                                    fontSize = 24.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = Color.White
                                                 )
                                             }
-                                            Spacer(Modifier.height(3.dp))
+                                            Spacer(Modifier.height(4.dp))
                                             Text(
                                                 "FOTO ID",
-                                                fontSize = 8.sp,
+                                                fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = Color(0xFF64748B)
                                             )
@@ -3576,11 +3576,13 @@ private fun DigitalIdCardSection(
                                     }
                                 }
 
-                                // Employee Name (Prominent & Uppercase)
+                                Spacer(Modifier.height(8.dp))
+
+                                // 2. {Nama}
                                 Text(
                                     text = employeeName.ifBlank { "NAMA KARYAWAN" }.uppercase(),
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.5.sp,
+                                    fontSize = 15.sp,
                                     color = Color(0xFF0F172A),
                                     textAlign = TextAlign.Center,
                                     maxLines = 2,
@@ -3589,74 +3591,45 @@ private fun DigitalIdCardSection(
                                     modifier = Modifier.padding(horizontal = 6.dp)
                                 )
 
-                                // Job Title Badge
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color(0xFF1E3A8A).copy(alpha = 0.08f),
-                                    border = BorderStroke(1.dp, Color(0xFF1E3A8A).copy(alpha = 0.25f))
-                                ) {
-                                    Text(
-                                        text = jobTitle.ifBlank { "SECURITY OFFICER" }.uppercase(),
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF1E3A8A),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                // 3. _______ (Garis pemisah bawah nama)
+                                Spacer(Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(130.dp)
+                                        .height(1.5.dp)
+                                        .background(Color(0xFF0F172A))
+                                )
 
-                                // NIK & Placement Unit
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(1.dp)
-                                ) {
-                                    Text(
-                                        text = "NIK : ${nik.ifBlank { "-" }}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = Color(0xFF475569)
-                                    )
-                                    if (siteName.isNotBlank() && siteName != "-") {
-                                        Text(
-                                            text = siteName,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color(0xFF64748B),
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        )
-                                    }
+                                // 4. {NIP}
+                                Spacer(Modifier.height(3.dp))
+                                val formattedNip = remember(nip) {
+                                    if (nip.contains("NIP", ignoreCase = true)) nip else "NIP. $nip"
                                 }
+                                Text(
+                                    text = formattedNip,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF334155),
+                                    textAlign = TextAlign.Center
+                                )
 
-                                // Verified Status Badge
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFFECFDF5),
-                                    border = BorderStroke(1.dp, Color(0xFFA7F3D0))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                                    ) {
-                                        Box(
-                                            Modifier
-                                                .size(5.dp)
-                                                .clip(CircleShape)
-                                                .background(Color(0xFF10B981))
-                                        )
-                                        Spacer(Modifier.width(3.dp))
-                                        Text(
-                                            "TERVERIFIKASI AKTIF",
-                                            fontSize = 7.5.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF047857)
-                                        )
-                                    }
+                                // 5. {JABATAN - nama project} (Tanpa bungkus kartu / kotak)
+                                Spacer(Modifier.height(5.dp))
+                                val jobAndProject = remember(jobTitle, siteName) {
+                                    val role = jobTitle.ifBlank { "SECURITY OFFICER" }.trim()
+                                    val project = siteName.takeIf { it.isNotBlank() && it != "-" }?.trim().orEmpty()
+                                    if (project.isNotBlank()) "$role - $project".uppercase() else role.uppercase()
                                 }
+                                Text(
+                                    text = jobAndProject,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF1E3A8A),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
                             }
 
                             // Bottom spacing clearing corporate waves footer (y=1200..1536 = ~22%)
@@ -3734,9 +3707,9 @@ private fun DigitalIdCardSection(
                 HorizontalDivider(color = Color(0xFFF1F5F9))
 
                 IdCardDetailItem("Nama Lengkap", employeeName)
-                IdCardDetailItem("Nomor Induk (NIK)", nik)
+                IdCardDetailItem("Nomor Induk Pegawai (NIP)", nip)
                 IdCardDetailItem("Jabatan / Posisi", jobTitle)
-                IdCardDetailItem("Lokasi Penempatan", siteName)
+                IdCardDetailItem("Penempatan / Project", siteName)
                 if (clientName.isNotBlank() && clientName != "-") {
                     IdCardDetailItem("Klien / Mitra", clientName)
                 }
