@@ -31,12 +31,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import id.my.feira.app.hris.mobile.R
 import id.my.feira.app.hris.mobile.auth.MobileResult
 import id.my.feira.app.hris.mobile.auth.MobileRuntime
 import id.my.feira.app.hris.mobile.sync.*
@@ -2515,7 +2517,7 @@ internal fun GajiPage(accountReference: String) {
 
 /* -------------------------------------------------------------------------- */
 /* -------------------------------------------------------------------------- */
-/* 6. HALAMAN DATA RECORD (3 Tab: Profile, Document, Finance)                  */
+/* 6. HALAMAN DATA RECORD (4 Tab: Profile, ID Card, Document, Finance)        */
 /* -------------------------------------------------------------------------- */
 @Composable
 internal fun DataRecordPage(
@@ -2524,7 +2526,9 @@ internal fun DataRecordPage(
     accountReference: String,
     receipt: AttendanceReceipt?,
     onTakeSelfie: () -> Unit,
-    initialSubTab: String = "profile"
+    initialSubTab: String = "profile",
+    displayName: String = "",
+    jobTitle: String = ""
 ) {
     val context = LocalContext.current.applicationContext
     val runtime = remember { MobileRuntime.from(context) }
@@ -2590,6 +2594,7 @@ internal fun DataRecordPage(
     var activeSubTab by remember(initialSubTab) {
         mutableStateOf(
             when (initialSubTab.lowercase()) {
+                "id_card", "idcard", "id card", "kartu", "digital id" -> "id_card"
                 "document", "vault" -> "document"
                 "finance", "gaji" -> "finance"
                 else -> "profile"
@@ -2614,7 +2619,7 @@ internal fun DataRecordPage(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // Sub Header Bar for Core Tab: Data record (Only on main Profile page)
+        // Sub Header Bar for Core Tab: Data record
         if (activeSubTab == "profile") {
             CoreTabSubHeaderBar(
                 tag = "ARSIP & BIODATA KARYAWAN",
@@ -2626,9 +2631,20 @@ internal fun DataRecordPage(
                 infoText = "Berkas Digital HRIS",
                 siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Pusat Jakarta",
             )
+        } else if (activeSubTab == "id_card") {
+            CoreTabSubHeaderBar(
+                tag = "KARTU IDENTITAS RESMI",
+                title = "ID Card Digital Karyawan",
+                badgeText = "● Terverifikasi Aktif",
+                badgeColor = Color(0xFF34D399),
+                badgeBgColor = Color(0xFF059669).copy(alpha = 0.2f),
+                infoIcon = AttendanceGlyph.Records,
+                infoText = "Grup Mitra Indonesia",
+                siteName = today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Operasional",
+            )
         }
 
-        // Sub-tab Selector 3 Tab (Profile | Document | Finance)
+        // Sub-tab Selector 4 Tab (Profile | ID Card | Document | Finance)
         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
             Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Surface(
@@ -2638,8 +2654,19 @@ internal fun DataRecordPage(
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Profile", fontWeight = FontWeight.Bold, fontSize = 12.5.sp,
+                        Text("Profile", fontWeight = FontWeight.Bold, fontSize = 11.5.sp,
                             color = if (activeSubTab == "profile") Color.White else AttendanceColors.Navy)
+                    }
+                }
+                Surface(
+                    onClick = { activeSubTab = "id_card" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (activeSubTab == "id_card") AttendanceColors.Teal else Color.Transparent,
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("ID Card", fontWeight = FontWeight.Bold, fontSize = 11.5.sp,
+                            color = if (activeSubTab == "id_card") Color.White else AttendanceColors.Navy)
                     }
                 }
                 Surface(
@@ -2649,7 +2676,7 @@ internal fun DataRecordPage(
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Document", fontWeight = FontWeight.Bold, fontSize = 12.5.sp,
+                        Text("Document", fontWeight = FontWeight.Bold, fontSize = 11.5.sp,
                             color = if (activeSubTab == "document") Color.White else AttendanceColors.Navy)
                     }
                 }
@@ -2660,14 +2687,14 @@ internal fun DataRecordPage(
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Finance", fontWeight = FontWeight.Bold, fontSize = 12.5.sp,
+                        Text("Finance", fontWeight = FontWeight.Bold, fontSize = 11.5.sp,
                             color = if (activeSubTab == "finance") Color.White else AttendanceColors.Navy)
                     }
                 }
             }
         }
         
-        if (loading && activeSubTab != "finance") {
+        if (loading && activeSubTab != "finance" && activeSubTab != "id_card") {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = AttendanceColors.Teal)
         } else {
             when (activeSubTab) {
@@ -2985,6 +3012,29 @@ internal fun DataRecordPage(
                     } else {
                         Text("Gagal memuat data profile.", color = AttendanceColors.Muted)
                     }
+                }
+                "id_card" -> {
+                    val resolvedName = payload?.name?.takeIf { it.isNotBlank() && it != "-" }
+                        ?: displayName.takeIf { it.isNotBlank() } ?: "Karyawan"
+                    val resolvedRole = payload?.jobTitle?.takeIf { it.isNotBlank() && it != "-" }
+                        ?: jobTitle.takeIf { it.isNotBlank() } ?: today?.jobTitle?.takeIf { it.isNotBlank() } ?: "Security Officer"
+                    val resolvedNik = payload?.nik?.takeIf { it.isNotBlank() && it != "-" }
+                        ?: payload?.employeeNumber?.takeIf { it.isNotBlank() && it != "-" }
+                        ?: "GMI-${accountReference.take(6).uppercase()}"
+                    val resolvedSite = payload?.site?.takeIf { it.isNotBlank() && it != "-" }
+                        ?: today?.site?.name?.takeIf { it.isNotBlank() } ?: "Kantor Operasional"
+                    val resolvedClient = payload?.client?.takeIf { it.isNotBlank() && it != "-" } ?: ""
+
+                    DigitalIdCardSection(
+                        employeeName = resolvedName,
+                        jobTitle = resolvedRole,
+                        nik = resolvedNik,
+                        siteName = resolvedSite,
+                        clientName = resolvedClient,
+                        selfieBitmap = selfieBitmap,
+                        accountReference = accountReference,
+                        onTakeSelfie = onTakeSelfie
+                    )
                 }
                 "document" -> {
                     if (payload != null) {
@@ -3354,6 +3404,408 @@ internal fun DataRecordPage(
         LogisticsReportModal(
             accountReference = accountReference,
             onDismiss = { showLogisticsModal = false }
+        )
+    }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Digital ID Card Section (Front/Back Interactive 3D Card with Dynamic Data) */
+/* -------------------------------------------------------------------------- */
+@Composable
+private fun DigitalIdCardSection(
+    employeeName: String,
+    jobTitle: String,
+    nik: String,
+    siteName: String,
+    clientName: String,
+    selfieBitmap: Bitmap?,
+    accountReference: String,
+    onTakeSelfie: () -> Unit
+) {
+    var isFlipped by remember { mutableStateOf(false) }
+    val rotation by animateFloatAsState(
+        targetValue = if (isFlipped) 180f else 0f,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "cardFlipAnimation"
+    )
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // 1. Segmented Flip Control (Tampak Depan | Tampak Belakang)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFFF1F5F9),
+            border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+        ) {
+            Row(
+                modifier = Modifier.padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Surface(
+                    onClick = { isFlipped = false },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (!isFlipped) AttendanceColors.Navy else Color.Transparent,
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                        Text(
+                            "Tampak Depan",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (!isFlipped) Color.White else Color(0xFF64748B)
+                        )
+                    }
+                }
+                Surface(
+                    onClick = { isFlipped = true },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (isFlipped) AttendanceColors.Navy else Color.Transparent,
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
+                        Text(
+                            "Tampak Belakang",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isFlipped) Color.White else Color(0xFF64748B)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Interactive 3D Flippable Card
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.85f)
+                .widthIn(max = 300.dp)
+                .aspectRatio(1024f / 1536f)
+                .graphicsLayer {
+                    rotationY = rotation
+                    cameraDistance = 14f * density
+                }
+                .clickable { isFlipped = !isFlipped },
+            contentAlignment = Alignment.Center
+        ) {
+            if (rotation <= 90f) {
+                // Front Side
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(18.dp),
+                    shadowElevation = 8.dp,
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0xFFCBD5E1))
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        // Background Pre-printed ID Card (Logo at top, corporate waves at bottom)
+                        Image(
+                            painter = painterResource(R.drawable.id_card_front),
+                            contentDescription = "ID Card Depan",
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        // Digital Overlay strictly inside empty white middle section (15.5% to 78%)
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            // Top spacing clearing GMI Logo (y=120..228 = ~15%)
+                            Spacer(Modifier.weight(0.155f))
+
+                            // Middle Dynamic Content Area (~62.5%)
+                            Column(
+                                modifier = Modifier
+                                    .weight(0.625f)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                // Photo Frame
+                                Box(
+                                    modifier = Modifier
+                                        .width(76.dp)
+                                        .height(90.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(BorderStroke(2.dp, Color(0xFF1E3A8A)), RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFF8FAFC)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selfieBitmap != null) {
+                                        Image(
+                                            bitmap = selfieBitmap.asImageBitmap(),
+                                            contentDescription = "Foto Pegawai",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(38.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        Brush.linearGradient(
+                                                            listOf(Color(0xFF1E3A8A), Color(0xFF3B82F6))
+                                                        )
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = employeeName.trim().take(1).uppercase().ifBlank { "G" },
+                                                    fontSize = 18.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White
+                                                )
+                                            }
+                                            Spacer(Modifier.height(3.dp))
+                                            Text(
+                                                "FOTO ID",
+                                                fontSize = 8.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF64748B)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Employee Name (Prominent & Uppercase)
+                                Text(
+                                    text = employeeName.ifBlank { "NAMA KARYAWAN" }.uppercase(),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 14.5.sp,
+                                    color = Color(0xFF0F172A),
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    letterSpacing = 0.5.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+
+                                // Job Title Badge
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xFF1E3A8A).copy(alpha = 0.08f),
+                                    border = BorderStroke(1.dp, Color(0xFF1E3A8A).copy(alpha = 0.25f))
+                                ) {
+                                    Text(
+                                        text = jobTitle.ifBlank { "SECURITY OFFICER" }.uppercase(),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF1E3A8A),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                // NIK & Placement Unit
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Text(
+                                        text = "NIK : ${nik.ifBlank { "-" }}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF475569)
+                                    )
+                                    if (siteName.isNotBlank() && siteName != "-") {
+                                        Text(
+                                            text = siteName,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color(0xFF64748B),
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                // Verified Status Badge
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFECFDF5),
+                                    border = BorderStroke(1.dp, Color(0xFFA7F3D0))
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFF10B981))
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            "TERVERIFIKASI AKTIF",
+                                            fontSize = 7.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF047857)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Bottom spacing clearing corporate waves footer (y=1200..1536 = ~22%)
+                            Spacer(Modifier.weight(0.22f))
+                        }
+                    }
+                }
+            } else {
+                // Back Side (mirrored horizontally with graphicsLayer { rotationY = 180f } so text is upright)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationY = 180f }
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(18.dp),
+                        shadowElevation = 8.dp,
+                        color = Color(0xFF0B192C),
+                        border = BorderStroke(1.dp, Color(0xFF334155))
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.id_card_back),
+                            contentDescription = "ID Card Belakang",
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+
+        // Tap hint
+        Text(
+            text = "💡 Sentuh kartu atau tombol untuk membalik posisi depan/belakang",
+            fontSize = 11.sp,
+            color = Color(0xFF64748B),
+            textAlign = TextAlign.Center
+        )
+
+        // 3. Card Detail Information Panel
+        AttendancePanel {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Rincian Kartu Identitas",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        color = AttendanceColors.Navy
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = Color(0xFFECFDF5),
+                        border = BorderStroke(1.dp, Color(0xFFA7F3D0))
+                    ) {
+                        Text(
+                            text = "● AKTIF",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF047857),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = Color(0xFFF1F5F9))
+
+                IdCardDetailItem("Nama Lengkap", employeeName)
+                IdCardDetailItem("Nomor Induk (NIK)", nik)
+                IdCardDetailItem("Jabatan / Posisi", jobTitle)
+                IdCardDetailItem("Lokasi Penempatan", siteName)
+                if (clientName.isNotBlank() && clientName != "-") {
+                    IdCardDetailItem("Klien / Mitra", clientName)
+                }
+                IdCardDetailItem("Penerbit Resmi", "PT. Grup Mitra Indonesia")
+
+                Spacer(Modifier.height(4.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { isFlipped = !isFlipped },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, AttendanceColors.Navy)
+                    ) {
+                        Text(
+                            text = if (isFlipped) "Lihat Depan" else "Lihat Belakang",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            color = AttendanceColors.Navy
+                        )
+                    }
+                    Button(
+                        onClick = onTakeSelfie,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal)
+                    ) {
+                        Text(
+                            text = "Perbarui Foto",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IdCardDetailItem(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            color = Color(0xFF64748B),
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text = value.ifBlank { "-" },
+            fontSize = 12.sp,
+            color = Color(0xFF0F172A),
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 200.dp)
         )
     }
 }

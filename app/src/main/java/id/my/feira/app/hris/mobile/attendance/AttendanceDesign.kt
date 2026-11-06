@@ -75,7 +75,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance", "tukar tugas", "tukar jaga", "logistik", "catatan logistik", "logistik & registrasi", "logistics" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance", "tukar tugas", "tukar jaga", "logistik", "catatan logistik", "logistik & registrasi", "logistics", "id_card", "id card", "idcard", "kartu id" -> false
     else -> true
 }
 
@@ -253,6 +253,10 @@ internal fun AttendanceDashboard(
                 "document", "vault", "document vault" -> {
                     activePage = "Data record"
                     activeSubTab = "document"
+                }
+                "id_card", "idcard", "id card", "kartu nama", "kartu id", "id card digital", "digital id" -> {
+                    activePage = "Data record"
+                    activeSubTab = "id_card"
                 }
                 "data record", "data_record", "records", "profile", "profile archive", "biodata" -> {
                     activePage = "Data record"
@@ -822,7 +826,9 @@ internal fun AttendanceDashboard(
                         accountReference = accountReference,
                         receipt = receipt,
                         onTakeSelfie = { showSelfie = true },
-                        initialSubTab = activeSubTab.ifBlank { "profile" }
+                        initialSubTab = activeSubTab.ifBlank { "profile" },
+                        displayName = displayName,
+                        jobTitle = resolvedJobTitle,
                     )
                     "Report" -> ReportPage(
                         today = today,
@@ -2062,6 +2068,7 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "koreksi", "form koreksi", "form_koreksi" -> AwamButtonItem("koreksi", "KOREKSI", "Jam Kehadiran", AttendanceGlyph.Clock, listOf(Color(0xFFEA580C), Color(0xFFFB923C)))
     "gaji", "finance" -> AwamButtonItem("gaji", "SLIP GAJI", "Rincian Gaji", AttendanceGlyph.Records, listOf(Color(0xFF0F766E), Color(0xFF14B8A6)))
     "notifikasi", "info update", "info_update", "pemberitahuan" -> AwamButtonItem("notifikasi", "NOTIFIKASI", "Pemberitahuan", AttendanceGlyph.Bell, listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)))
+    "id_card", "idcard", "id card", "kartu id" -> AwamButtonItem("id_card", "ID CARD", "Kartu Identitas Digital", AttendanceGlyph.Records, listOf(Color(0xFF2563EB), Color(0xFF1D4ED8)))
     "data record", "document", "profile" -> AwamButtonItem("data record", "DATA RECORD", "Biodata & Arsip", AttendanceGlyph.Records, listOf(Color(0xFF4338CA), Color(0xFF6366F1)))
     "tukar jaga", "tukar_jaga", "tukar tugas", "tukar_tugas", "shift swap", "swap" -> AwamButtonItem("tukar jaga", "TUKAR TUGAS", "Tukar Shift / Tugas", AttendanceGlyph.Shield, listOf(Color(0xFF6D28D9), Color(0xFF9333EA)))
     "persetujuan tim", "persetujuan_tim", "team approval", "team_approval" -> AwamButtonItem("persetujuan tim", "PERSETUJUAN TIM", "Approval Regu / Tim", AttendanceGlyph.Shield, listOf(Color(0xFF1E40AF), Color(0xFF3B82F6)))
