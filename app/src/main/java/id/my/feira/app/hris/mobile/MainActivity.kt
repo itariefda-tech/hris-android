@@ -111,7 +111,12 @@ class MainActivity : ComponentActivity() {
                             presenter.logout()
                         }
                     }
-                    if (snapshot.capabilities["supervisor_approvals"]?.enabled == true && snapshot.roles.contains("supervisor")) {
+                    val isClientRole = snapshot.roles.any {
+                        it in setOf("client_admin", "client_assistant", "client_supervisor", "client_operational")
+                    }
+                    if (isClientRole) {
+                        id.my.feira.app.hris.mobile.client.ClientDashboardScreen(snapshot, logout)
+                    } else if (snapshot.capabilities["supervisor_approvals"]?.enabled == true && snapshot.roles.contains("supervisor")) {
                         id.my.feira.app.hris.mobile.supervisor.SupervisorWorkspace(snapshot, logout)
                     } else {
                     id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, leaveRequestEnabled, leaveDisabledReason, bulkRegularizationEnabled, allowedLeaveTypes, openSection -> AttendanceScreen(

@@ -144,16 +144,22 @@ fun HrisLoginScreen(
                         Column(Modifier.authFormPattern(dark)) {
                             Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    SingleLineAuthText("HRIS EMPLOYEE LOGIN", style = TextStyle(
-                                        brush = Brush.linearGradient(listOf(Color(0xFF345D7E), Color(0xFF56AA79))),
-                                        fontSize = 30.8.sp, lineHeight = 36.sp, fontWeight = FontWeight.ExtraBold,
+                                    SingleLineAuthText("HRIS MOBILE CLIENT", style = TextStyle(
+                                        brush = Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF0D9488))),
+                                        fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold,
                                     ), modifier = Modifier.semantics { heading() })
                                     Spacer(Modifier.height(8.dp))
                                     Box(Modifier.width(42.dp).height(2.dp).background(
                                         Brush.horizontalGradient(listOf(AuthColors.Gold, AuthColors.Green, AuthColors.Blue))))
-                                    SingleLineAuthText("Akses layanan kepegawaian anda",
+                                    SingleLineAuthText("Dashboard Client • PT. Group Mitra Indonesia",
                                         modifier = Modifier.padding(top = 10.dp, bottom = 3.dp),
                                         style = MaterialTheme.typography.bodyMedium.copy(color = palette.onSurfaceVariant))
+                                    Text(
+                                        "Login khusus PIC / Client dari tenant PT. Group Mitra Indonesia. Gunakan email PIC yang terdaftar.",
+                                        style = MaterialTheme.typography.bodySmall.copy(color = palette.onSurfaceVariant),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
                                 }
                                 if (state is AuthState.Ready) {
                                     Text("Halo, ${state.bootstrap.displayName}", style = MaterialTheme.typography.titleMedium)
@@ -176,8 +182,8 @@ fun HrisLoginScreen(
                                             if (usePhone) phone = it.take(40) else email = it.take(254)
                                             localError = null
                                         },
-                                        label = if (usePhone) "Nomor telepon" else "Email",
-                                        placeholder = if (usePhone) "08xx-xxxx-xxxx" else "nama@contoh.com",
+                                        label = if (usePhone) "Nomor telepon" else "Email PIC / Username Client",
+                                        placeholder = if (usePhone) "08xx-xxxx-xxxx" else "pic@perusahaan.com",
                                         icon = if (usePhone) R.drawable.auth_phone else R.drawable.auth_email,
                                         enabled = available && !busy,
                                         error = attempted && identifier.isBlank(),
