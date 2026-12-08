@@ -68,6 +68,21 @@ data class ClientAttendanceRangeItem(
     val riskLevel: String,
 )
 
+data class ClientUserItem(
+    val id: Int,
+    val name: String,
+    val email: String,
+    val role: String,
+    val isActive: Boolean,
+)
+
+data class ClientContractInfo(
+    val contractNo: String,
+    val startDate: String,
+    val endDate: String,
+    val slaSummary: String,
+)
+
 data class ClientCapabilityItem(
     val key: String,
     val label: String,
@@ -80,6 +95,8 @@ data class ClientDashboardState(
     val tenantName: String = "PT. Group Mitra Indonesia",
     val mustChangePassword: Boolean = false,
     val clientName: String = "Client",
+    val clientLegalName: String = "",
+    val clientAddress: String = "",
     val site: ClientSiteInfo? = null,
     val availableSites: List<ClientSiteInfo> = emptyList(),
     val policy: ClientDashboardPolicy = ClientDashboardPolicy(),
@@ -90,6 +107,8 @@ data class ClientDashboardState(
     val absentEmployees: List<ClientAbsentEmployeeItem> = emptyList(),
     val employees: List<ClientEmployeeItem> = emptyList(),
     val attendanceRecords: List<ClientAttendanceItem> = emptyList(),
+    val clientUsers: List<ClientUserItem> = emptyList(),
+    val contract: ClientContractInfo? = null,
     val capabilities: List<ClientCapabilityItem> = emptyList(),
     val capabilityRevision: Int? = null,
 )

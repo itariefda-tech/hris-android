@@ -116,6 +116,41 @@ class ClientDashboardApi {
         }
     }
 
+    suspend fun createClientUser(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        name: String,
+        email: String,
+        role: String,
+        password: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = JSONObject().apply {
+                put("site_id", siteId)
+                put("name", name)
+                put("email", email)
+                put("role", role)
+                put("password", password)
+            }
+            val root = requestJson("POST", "/client/users/create", accessToken, deviceSessionId, body)
+            root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "User client berhasil ditambahkan." }
+        }
+    }
+
+    suspend fun toggleClientUser(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        userId: Int,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val body = JSONObject().apply { put("site_id", siteId) }
+            val root = requestJson("POST", "/client/users/$userId/toggle", accessToken, deviceSessionId, body)
+            root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Status user diperbarui." }
+        }
+    }
+
     suspend fun changePassword(
         accessToken: String,
         deviceSessionId: String,
@@ -172,8 +207,11 @@ class ClientDashboardApi {
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("X-Mobile-API-Version", "1")
+            setRequestProperty("X-Mobile-Platform", "android")
             setRequestProperty("X-Mobile-App-Version", BuildConfig.VERSION_NAME)
+            setRequestProperty("X-Mobile-Build", BuildConfig.VERSION_CODE.toString())
+            setRequestProperty("Authorization", "Bearer $accessToken")
             setRequestProperty("X-Mobile-Device-Session-ID", deviceSessionId)
             if (body != null) {
                 doOutput = true
@@ -183,11 +221,16 @@ class ClientDashboardApi {
         }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        val text = try {
+            stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        } finally {
+            conn.disconnect()
+        }
         val json = runCatching { JSONObject(text) }.getOrNull() ?: JSONObject()
         if (code !in 200..299 || !json.optBoolean("ok", code in 200..299)) {
             val errMsg = json.optJSONObject("error")?.optString("message")
-                ?: json.optString("message")
+                ?.takeIf { it.isNotBlank() }
+                ?: json.optString("message").takeIf { it.isNotBlank() }
                 ?: "Permintaan gagal ($code)."
             error(errMsg)
         }
@@ -201,12 +244,15 @@ class ClientDashboardApi {
         val kpiObj = data.optJSONObject("kpis") ?: JSONObject()
         val capEffObj = data.optJSONObject("capability_effective") ?: JSONObject()
         val capValues = capEffObj.optJSONObject("capabilities") ?: JSONObject()
+        val contractObj = data.optJSONObject("contract")
 
         return ClientDashboardState(
             today = data.optString("today"),
             tenantName = data.optString("tenant_name", "PT. Group Mitra Indonesia").ifBlank { "PT. Group Mitra Indonesia" },
             mustChangePassword = data.optBoolean("must_change_password", false),
             clientName = clientObj.optString("name", "Client"),
+            clientLegalName = clientObj.optString("legal_name", ""),
+            clientAddress = clientObj.optString("address", ""),
             site = siteObj?.let(::parseSite),
             availableSites = parseSiteList(data.optJSONArray("available_sites")),
             policy = ClientDashboardPolicy(
@@ -236,6 +282,15 @@ class ClientDashboardApi {
             absentEmployees = parseAbsentEmployees(data.optJSONArray("absent_employees")),
             employees = parseEmployees(data.optJSONArray("employees")),
             attendanceRecords = parseAttendance(data.optJSONArray("attendance_records")),
+            clientUsers = parseClientUsers(data.optJSONArray("client_users")),
+            contract = contractObj?.let {
+                ClientContractInfo(
+                    contractNo = it.optString("contract_no", "-"),
+                    startDate = it.optString("start_date", "-"),
+                    endDate = it.optString("end_date", "-"),
+                    slaSummary = it.optString("sla_summary", ""),
+                )
+            },
             capabilities = parseCapabilities(data.optJSONArray("capability_catalog"), capValues),
             capabilityRevision = if (capEffObj.has("revision") && !capEffObj.isNull("revision")) capEffObj.optInt("revision") else null,
         )
@@ -296,6 +351,20 @@ class ClientDashboardApi {
                 checkOut = o.optString("check_out", "-"),
                 method = o.optString("method", "-"),
                 riskLevel = o.optString("risk_level", "low"),
+            )
+        }
+    }
+
+    private fun parseClientUsers(arr: JSONArray?): List<ClientUserItem> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ClientUserItem(
+                id = o.optInt("id"),
+                name = o.optString("name", "-"),
+                email = o.optString("email", ""),
+                role = o.optString("role", ""),
+                isActive = o.optBoolean("is_active", true),
             )
         }
     }

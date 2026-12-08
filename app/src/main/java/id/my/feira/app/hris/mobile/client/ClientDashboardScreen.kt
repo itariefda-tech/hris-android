@@ -1,7 +1,11 @@
 package id.my.feira.app.hris.mobile.client
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,30 +15,33 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,16 +53,37 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.my.feira.app.hris.mobile.R
 import id.my.feira.app.hris.mobile.auth.BootstrapSnapshot
 import id.my.feira.app.hris.mobile.auth.SecureSessionStore
+import id.my.feira.app.hris.mobile.ui.EmployeeV2Palette
+import id.my.feira.app.hris.mobile.ui.HrisEmployeeV2Theme
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+private object ClientThemeTokens {
+    val Navy = Color(0xFF102D51)
+    val DeepTeal = Color(0xFF124E68)
+    val Teal = Color(0xFF087F79)
+    val Blue = Color(0xFF2677A0)
+    val Gold = Color(0xFFC19945)
+    val Muted = Color(0xFF6B7B8C)
+    val Border = Color(0xFFDFE8EA)
+    val Background = EmployeeV2Palette.Background
+    val Green = EmployeeV2Palette.Green
+    val Amber = EmployeeV2Palette.Amber
+    val Red = EmployeeV2Palette.Red
+}
+
 @Composable
 fun ClientDashboardScreen(
     snapshot: BootstrapSnapshot,
@@ -68,27 +96,35 @@ fun ClientDashboardScreen(
     var state by remember { mutableStateOf(ClientDashboardState()) }
     var loading by remember { mutableStateOf(true) }
     var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackIsError by remember { mutableStateOf(false) }
     var selectedSiteId by remember { mutableStateOf<Int?>(null) }
     var activeTab by remember { mutableIntStateOf(0) }
     var showSiteMenu by remember { mutableStateOf(false) }
     var showEditSiteDialog by remember { mutableStateOf(false) }
     var showAddEmployeeDialog by remember { mutableStateOf(false) }
+    var showAddUserDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var selectedEmployee by remember { mutableStateOf<ClientEmployeeItem?>(null) }
     var employeeQuery by remember { mutableStateOf("") }
-    var attendanceModeRange by remember { mutableStateOf(false) }
+    var employeeActiveFilter by remember { mutableStateOf(true) }
+    var attendanceMode by remember { mutableIntStateOf(0) } // 0=Live, 1=Tidak Hadir, 2=Rentang
     var rangeFrom by remember { mutableStateOf("") }
     var rangeTo by remember { mutableStateOf("") }
     var rangeItems by remember { mutableStateOf<List<ClientAttendanceRangeItem>>(emptyList()) }
     var rangeLoading by remember { mutableStateOf(false) }
     val capDraft = remember { mutableStateMapOf<String, Boolean>() }
 
+    fun notify(msg: String, isError: Boolean = false) {
+        feedback = msg
+        feedbackIsError = isError
+    }
+
     fun load(siteId: Int? = selectedSiteId) {
         scope.launch {
             loading = true
             val creds = SecureSessionStore(context).load()
             if (creds == null) {
-                feedback = "Sesi login tidak ditemukan. Silakan login ulang."
+                notify("Sesi login tidak ditemukan. Silakan login ulang.", true)
                 loading = false
                 return@launch
             }
@@ -105,8 +141,9 @@ fun ClientDashboardScreen(
                 capDraft.clear()
                 loaded.capabilities.forEach { capDraft[it.key] = it.enabled }
                 feedback = null
+                feedbackIsError = false
             }.onFailure { err ->
-                feedback = err.message ?: "Gagal memuat Dashboard Client."
+                notify(err.message ?: "Gagal memuat Dashboard Client.", true)
             }
             loading = false
         }
@@ -130,130 +167,315 @@ fun ClientDashboardScreen(
             if (state.policy.payroll) {
                 add(5 to "Payroll")
             }
+            add(6 to "Settings")
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(state.clientName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        Text("${state.site?.name ?: "-"} • ${state.tenantName}", style = MaterialTheme.typography.bodySmall)
-                    }
-                },
-                actions = {
-                    if (state.availableSites.size > 1) {
-                        Box {
-                            TextButton(onClick = { showSiteMenu = true }) { Text("Site") }
-                            DropdownMenu(expanded = showSiteMenu, onDismissRequest = { showSiteMenu = false }) {
-                                state.availableSites.forEach { s ->
-                                    DropdownMenuItem(
-                                        text = { Text(s.name) },
-                                        onClick = {
-                                            showSiteMenu = false
-                                            load(s.id)
+    val isClientAdmin = snapshot.roles.contains("client_admin")
+
+    HrisEmployeeV2Theme {
+        Scaffold(
+            containerColor = ClientThemeTokens.Background,
+            bottomBar = {
+                NavigationBar(containerColor = Color.White, tonalElevation = 4.dp) {
+                    tabs.forEach { (tabId, label) ->
+                        val selected = activeTab == tabId
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { activeTab = tabId },
+                            icon = {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) ClientThemeTokens.Navy else Color(0xFFEEF3F1))
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                ) {
+                                    Text(
+                                        text = when (tabId) {
+                                            0 -> "UT"
+                                            1 -> "IH"
+                                            2 -> "PG"
+                                            3 -> "KH"
+                                            4 -> "PT"
+                                            5 -> "PR"
+                                            else -> "ST"
                                         },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (selected) Color.White else ClientThemeTokens.Navy,
                                     )
+                                }
+                            },
+                            label = {
+                                Text(
+                                    label,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                selectedTextColor = ClientThemeTokens.Navy,
+                                unselectedTextColor = ClientThemeTokens.Muted,
+                                indicatorColor = Color.Transparent,
+                            ),
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // 1. Top Brand Bar (Matches Employee AttendanceDesign.kt)
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, ClientThemeTokens.Border),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFF5D6))),
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.gmi_logo),
+                                    contentDescription = "Logo Group Mitra Indonesia",
+                                    modifier = Modifier.size(38.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(
+                                        state.tenantName,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        color = ClientThemeTokens.Navy,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        "HRIS MOBILE CLIENT",
+                                        fontSize = 10.sp,
+                                        letterSpacing = 1.6.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ClientThemeTokens.Teal,
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    SmallHeaderPill("Sync") { load(selectedSiteId) }
+                                    SmallHeaderPill("Keluar", isDanger = true, onClick = onLogout)
                                 }
                             }
                         }
                     }
-                    TextButton(onClick = { showChangePasswordDialog = true }) { Text("Password") }
-                    TextButton(onClick = { load(selectedSiteId) }) { Text("Refresh") }
-                    TextButton(onClick = onLogout) { Text("Logout") }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                tabs.forEach { (tabId, label) ->
-                    NavigationBarItem(
-                        selected = activeTab == tabId,
-                        onClick = { activeTab = tabId },
-                        icon = { Text(label.take(2), fontWeight = FontWeight.Bold) },
-                        label = { Text(label) },
-                    )
                 }
-            }
-        },
-    ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            if (loading && state.site == null) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (state.mustChangePassword) {
-                        item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
-                            ) {
+
+                // 2. Navy-to-Teal Executive Hero Banner (Matches Employee AttendanceDesign.kt)
+                item {
+                    Surface(shape = RoundedCornerShape(22.dp), color = ClientThemeTokens.Navy) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(ClientThemeTokens.Navy, ClientThemeTokens.DeepTeal, ClientThemeTokens.Teal),
+                                    ),
+                                )
+                                .padding(16.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            state.clientName,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 18.sp,
+                                        )
+                                        Text(
+                                            "PIC: ${snapshot.displayName} • ${state.today.ifBlank { "-" }}",
+                                            color = Color(0xFFCBD5E1),
+                                            fontSize = 12.sp,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Text(
+                                            "${state.kpis.presentToday}/${state.kpis.totalEmployees} Hadir",
+                                            color = Color(0xFF9EF0BF),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color.White.copy(alpha = 0.14f),
+                                            modifier = Modifier.clickable(enabled = state.availableSites.size > 1) {
+                                                showSiteMenu = true
+                                            },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFF34D399)),
+                                                )
+                                                Text(
+                                                    state.site?.name ?: "Memuat site...",
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 12.sp,
+                                                )
+                                                if (state.availableSites.size > 1) {
+                                                    Text("▼", color = Color(0xFF93C5FD), fontSize = 10.sp)
+                                                }
+                                            }
+                                        }
+                                        DropdownMenu(
+                                            expanded = showSiteMenu,
+                                            onDismissRequest = { showSiteMenu = false },
+                                        ) {
+                                            state.availableSites.forEach { s ->
+                                                DropdownMenuItem(
+                                                    text = { Text(s.name) },
+                                                    onClick = {
+                                                        showSiteMenu = false
+                                                        load(s.id)
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
                                     Text(
-                                        "Password masih default. Segera ganti password Anda.",
-                                        modifier = Modifier.weight(1f),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF92400E),
+                                        "Kehadiran ${state.kpis.onTimeRate}%",
+                                        color = ClientThemeTokens.Gold,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
                                     )
-                                    TextButton(onClick = { showChangePasswordDialog = true }) { Text("Ganti") }
                                 }
                             }
                         }
                     }
+                }
 
-                    feedback?.let { msg ->
-                        item {
-                            Card(modifier = Modifier.fillMaxWidth()) {
-                                Text(msg, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary)
+                if (state.mustChangePassword) {
+                    item {
+                        ClientCard(backgroundColor = Color(0xFFFFF7ED), borderColor = Color(0xFFFDBA74)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "Password masih default. Segera ganti password akun Anda.",
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF9A3412),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                TextButton(onClick = { showChangePasswordDialog = true }) {
+                                    Text("Ganti", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
+                }
 
+                feedback?.let { msg ->
+                    item {
+                        ClientCard(
+                            backgroundColor = if (feedbackIsError) Color(0xFFFEF2F2) else Color(0xFFECFDF5),
+                            borderColor = if (feedbackIsError) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
+                        ) {
+                            Text(
+                                msg,
+                                color = if (feedbackIsError) Color(0xFF991B1B) else Color(0xFF065F46),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+
+                if (loading && state.site == null) {
+                    item {
+                        Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = ClientThemeTokens.Navy)
+                        }
+                    }
+                } else {
                     when (activeTab) {
                         0 -> {
                             item {
-                                Text("Ringkasan Operasional (${state.today})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                SectionHeader("Ringkasan Operasional", "Data langsung site ${state.site?.name ?: "-"}")
                             }
                             item {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    KpiTile(
-                                        label = "Total Pegawai",
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ClientKpiCard(
+                                        label = "TOTAL PEGAWAI",
                                         value = state.kpis.totalEmployees.toString(),
-                                        meta = "Terdaftar aktif",
-                                        accent = Color(0xFF2563EB),
+                                        meta = "Assignment aktif",
+                                        accent = ClientThemeTokens.Blue,
                                         modifier = Modifier.weight(1f).clickable { activeTab = 2 },
                                     )
-                                    KpiTile(
-                                        label = "Hadir Hari Ini",
+                                    ClientKpiCard(
+                                        label = "HADIR HARI INI",
                                         value = "${state.kpis.presentToday} (${state.kpis.onTimeRate}%)",
                                         meta = "Sudah check-in",
-                                        accent = Color(0xFF10B981),
+                                        accent = ClientThemeTokens.Green,
                                         modifier = Modifier.weight(1f).clickable { activeTab = 3 },
                                     )
                                 }
                             }
                             item {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    KpiTile(
-                                        label = "Terlambat",
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    ClientKpiCard(
+                                        label = "TERLAMBAT",
                                         value = state.kpis.lateToday.toString(),
-                                        meta = "Melewati jadwal",
-                                        accent = Color(0xFFF59E0B),
+                                        meta = "Melewati batas",
+                                        accent = ClientThemeTokens.Amber,
                                         modifier = Modifier.weight(1f).clickable { activeTab = 3 },
                                     )
-                                    KpiTile(
-                                        label = "Belum Hadir",
+                                    ClientKpiCard(
+                                        label = "BELUM HADIR",
                                         value = state.kpis.absentToday.toString(),
-                                        meta = "Sakit/Izin/Alpa",
-                                        accent = Color(0xFFEF4444),
+                                        meta = "Sakit / Izin / Alpa",
+                                        accent = ClientThemeTokens.Red,
                                         modifier = Modifier.weight(1f).clickable {
                                             if (tabs.any { it.first == 1 }) activeTab = 1
                                         },
@@ -262,22 +484,56 @@ fun ClientDashboardScreen(
                             }
                             state.site?.let { site ->
                                 item {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(site.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            Text("Tenant: ${state.tenantName}", style = MaterialTheme.typography.bodySmall)
-                                            Text("Timezone: ${site.timezone} • Radius: ${site.radiusMeters} m", style = MaterialTheme.typography.bodySmall)
-                                            Text("Koordinat: ${site.latitude ?: "-"}, ${site.longitude ?: "-"}", style = MaterialTheme.typography.bodySmall)
-                                            if (site.notes.isNotBlank()) {
-                                                Text("Catatan: ${site.notes}", style = MaterialTheme.typography.bodySmall)
+                                    ClientCard {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Profil & Geofence Site", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                                Text(site.name, fontSize = 13.sp, color = ClientThemeTokens.Teal, fontWeight = FontWeight.SemiBold)
                                             }
                                             if (state.canManageSite) {
-                                                Spacer(Modifier.height(4.dp))
-                                                OutlinedButton(onClick = { showEditSiteDialog = true }) {
-                                                    Text("Edit Site")
-                                                }
+                                                Button(
+                                                    onClick = { showEditSiteDialog = true },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
+                                                ) { Text("Edit Site") }
                                             }
                                         }
+                                        Spacer(Modifier.height(8.dp))
+                                        InfoRow("Timezone", site.timezone)
+                                        InfoRow("Radius Geofence", "${site.radiusMeters} meter")
+                                        InfoRow("Koordinat", "${site.latitude ?: "-"}, ${site.longitude ?: "-"}")
+                                        if (site.notes.isNotBlank()) InfoRow("Catatan", site.notes)
+                                    }
+                                }
+                            }
+                            state.contract?.let { c ->
+                                item {
+                                    ClientCard {
+                                        Text("Kontrak & SLA Client", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                        Spacer(Modifier.height(6.dp))
+                                        InfoRow("No. Kontrak", c.contractNo)
+                                        InfoRow("Periode", "${c.startDate} s/d ${c.endDate}")
+                                        if (c.slaSummary.isNotBlank()) InfoRow("SLA", c.slaSummary)
+                                    }
+                                }
+                            }
+                            item {
+                                ClientCard {
+                                    Text("Fasilitas Portal Aktif", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        StatusTag("Edit Site", state.policy.editSite)
+                                        StatusTag("Tambah Pegawai", state.policy.tambahPegawai)
+                                        StatusTag("Employee Capability", state.policy.editPolicy)
+                                        StatusTag("Info Hadir", state.policy.izinKehadiran)
+                                        StatusTag("Overtime", state.policy.izinOvertime)
+                                        StatusTag("Report Hadir", true)
+                                        StatusTag("Patrol Ops", state.policy.patrolOps)
+                                        StatusTag("Guard Tour", state.policy.guardTour)
+                                        StatusTag("Payroll", state.policy.payroll)
                                     }
                                 }
                             }
@@ -286,29 +542,32 @@ fun ClientDashboardScreen(
                         1 -> {
                             if (state.policy.izinKehadiran) {
                                 item {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("Informasi Kehadiran", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                KpiTile("Sakit", state.kpis.leaveSakit.toString(), "Hari ini", Color(0xFF3B82F6), Modifier.weight(1f))
-                                                KpiTile("Izin", state.kpis.leaveIzin.toString(), "Hari ini", Color(0xFF10B981), Modifier.weight(1f))
-                                                KpiTile("Pending", state.kpis.leavePending.toString(), "Menunggu", Color(0xFFF59E0B), Modifier.weight(1f))
-                                            }
-                                        }
+                                    SectionHeader("Informasi Kehadiran", "Ringkasan sakit, izin, dan pegawai belum check-in")
+                                }
+                                item {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ClientKpiCard("SAKIT", state.kpis.leaveSakit.toString(), "Hari ini", ClientThemeTokens.Blue, Modifier.weight(1f))
+                                        ClientKpiCard("IZIN", state.kpis.leaveIzin.toString(), "Hari ini", ClientThemeTokens.Green, Modifier.weight(1f))
+                                        ClientKpiCard("PENDING", state.kpis.leavePending.toString(), "Approval", ClientThemeTokens.Amber, Modifier.weight(1f))
                                     }
                                 }
                                 if (state.absentEmployees.isNotEmpty()) {
                                     item {
-                                        Text("Belum Check-in (${state.absentEmployees.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "Belum Check-in Hari Ini (${state.absentEmployees.size})",
+                                            fontWeight = FontWeight.Bold,
+                                            color = ClientThemeTokens.Navy,
+                                        )
                                     }
                                     items(state.absentEmployees) { abs ->
-                                        Card(modifier = Modifier.fillMaxWidth()) {
+                                        ClientCard {
                                             Row(
-                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(abs.employee, fontWeight = FontWeight.Medium)
-                                                Text(abs.note, style = MaterialTheme.typography.bodySmall)
+                                                Text(abs.employee, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
+                                                StatusTag(abs.note, abs.note == "izin" || abs.note == "sakit")
                                             }
                                         }
                                     }
@@ -316,33 +575,37 @@ fun ClientDashboardScreen(
                             }
                             if (state.policy.izinOvertime) {
                                 item {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Text("Izin Overtime & Report Overtime", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                            Text("Paket modul Overtime aktif sesuai Policy Dashboard Client.", style = MaterialTheme.typography.bodySmall)
-                                        }
+                                    ClientCard {
+                                        Text("Izin Overtime & Report Overtime", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            "Paket modul Overtime aktif sesuai Policy Dashboard Client (modul sedang dirancang).",
+                                            fontSize = 12.5.sp,
+                                            color = ClientThemeTokens.Muted,
+                                        )
                                     }
                                 }
                             }
                             if (state.policy.editPolicy) {
                                 item {
-                                    Text("Employee Capability (Site Policy)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    SectionHeader("Employee Capability (Site Policy)", "Multi-entrypoint pengaturan fasilitas site")
                                 }
                                 items(state.capabilities, key = { it.key }) { cap ->
-                                    Card(modifier = Modifier.fillMaxWidth()) {
+                                    ClientCard {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                            modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text(cap.label, fontWeight = FontWeight.Medium)
-                                                Text(cap.domain, style = MaterialTheme.typography.bodySmall)
+                                                Text(cap.label, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
+                                                Text(cap.domain, fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
                                             }
                                             Switch(
                                                 checked = capDraft[cap.key] ?: cap.enabled,
                                                 enabled = state.canManagePolicies,
                                                 onCheckedChange = { checked -> capDraft[cap.key] = checked },
+                                                colors = SwitchDefaults.colors(checkedTrackColor = ClientThemeTokens.Teal),
                                             )
                                         }
                                     }
@@ -351,29 +614,21 @@ fun ClientDashboardScreen(
                                     item {
                                         Button(
                                             modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
                                             onClick = {
                                                 val siteId = state.site?.id ?: return@Button
                                                 val creds = SecureSessionStore(context).load() ?: return@Button
                                                 scope.launch {
-                                                    val res = clientApi.saveCapabilities(
-                                                        accessToken = creds.accessToken,
-                                                        deviceSessionId = creds.deviceSessionId,
-                                                        siteId = siteId,
-                                                        effectiveFrom = state.today,
-                                                        capabilities = capDraft.toMap(),
-                                                        expectedRevision = state.capabilityRevision,
-                                                    )
-                                                    res.onSuccess { (msg, rev) ->
-                                                        feedback = msg
+                                                    clientApi.saveCapabilities(
+                                                        creds.accessToken, creds.deviceSessionId,
+                                                        siteId, state.today, capDraft.toMap(), state.capabilityRevision,
+                                                    ).onSuccess { (msg, rev) ->
+                                                        notify(msg)
                                                         state = state.copy(capabilityRevision = rev ?: state.capabilityRevision)
-                                                    }.onFailure { err ->
-                                                        feedback = err.message ?: "Gagal menyimpan Employee Capability."
-                                                    }
+                                                    }.onFailure { err -> notify(err.message ?: "Gagal menyimpan capability.", true) }
                                                 }
                                             },
-                                        ) {
-                                            Text("Simpan Employee Capability")
-                                        }
+                                        ) { Text("Simpan Employee Capability") }
                                     }
                                 }
                             }
@@ -386,10 +641,19 @@ fun ClientDashboardScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("Daftar Pegawai (${state.employees.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    SectionHeader("Pegawai Site", "${state.employees.size} personel terdaftar")
                                     if (state.canAddEmployees) {
-                                        Button(onClick = { showAddEmployeeDialog = true }) { Text("+ Tambah") }
+                                        Button(
+                                            onClick = { showAddEmployeeDialog = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Teal),
+                                        ) { Text("+ Tambah") }
                                     }
+                                }
+                            }
+                            item {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected = employeeActiveFilter, onClick = { employeeActiveFilter = true }, label = { Text("Aktif") })
+                                    FilterChip(selected = !employeeActiveFilter, onClick = { employeeActiveFilter = false }, label = { Text("Nonaktif") })
                                 }
                             }
                             item {
@@ -401,17 +665,26 @@ fun ClientDashboardScreen(
                                     singleLine = true,
                                 )
                             }
-                            val filteredEmployees = state.employees.filter {
-                                val q = employeeQuery.trim().lowercase()
-                                q.isEmpty() || it.name.lowercase().contains(q) ||
-                                    it.employeeNumber.lowercase().contains(q) ||
-                                    it.email.lowercase().contains(q)
+                            val filtered = state.employees.filter {
+                                it.isActive == employeeActiveFilter && (
+                                    employeeQuery.isBlank() ||
+                                        it.name.contains(employeeQuery, true) ||
+                                        it.employeeNumber.contains(employeeQuery, true) ||
+                                        it.email.contains(employeeQuery, true)
+                                    )
                             }
-                            items(filteredEmployees, key = { "${it.id}-${it.email}" }) { emp ->
-                                Card(modifier = Modifier.fillMaxWidth().clickable { selectedEmployee = emp }) {
-                                    Column(modifier = Modifier.padding(12.dp)) {
-                                        Text(emp.name, fontWeight = FontWeight.Bold)
-                                        Text("${emp.employeeNumber} • ${emp.email}", style = MaterialTheme.typography.bodySmall)
+                            items(filtered, key = { "${it.id}-${it.email}" }) { emp ->
+                                ClientCard(modifier = Modifier.clickable { selectedEmployee = emp }) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(emp.name, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                            Text("${emp.employeeNumber} • ${emp.email}", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                        }
+                                        StatusTag(if (emp.isActive) "Aktif" else "Nonaktif", emp.isActive)
                                     }
                                 }
                             }
@@ -419,39 +692,56 @@ fun ClientDashboardScreen(
 
                         3 -> {
                             item {
+                                SectionHeader("Report Kehadiran", "Monitoring presensi live & rentang tanggal")
+                            }
+                            item {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(
-                                        selected = !attendanceModeRange,
-                                        onClick = { attendanceModeRange = false },
-                                        label = { Text("Live Hari Ini") },
-                                    )
-                                    FilterChip(
-                                        selected = attendanceModeRange,
-                                        onClick = { attendanceModeRange = true },
-                                        label = { Text("Rentang Tanggal") },
-                                    )
+                                    FilterChip(selected = attendanceMode == 0, onClick = { attendanceMode = 0 }, label = { Text("Hadir Live") })
+                                    FilterChip(selected = attendanceMode == 1, onClick = { attendanceMode = 1 }, label = { Text("Tidak Hadir") })
+                                    FilterChip(selected = attendanceMode == 2, onClick = { attendanceMode = 2 }, label = { Text("Rentang Tanggal") })
                                 }
                             }
-                            if (!attendanceModeRange) {
-                                item {
-                                    Text("Report Kehadiran (${state.today})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                }
-                                items(state.attendanceRecords) { rec ->
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(rec.employee, fontWeight = FontWeight.Bold)
-                                            Text("Check-in/out: ${rec.checkIn} - ${rec.checkOut} • ${rec.method} (${rec.riskLevel})", style = MaterialTheme.typography.bodySmall)
+                            when (attendanceMode) {
+                                0 -> {
+                                    if (state.attendanceRecords.isEmpty()) {
+                                        item { ClientCard { Text("Belum ada check-in hari ini.", color = ClientThemeTokens.Muted) } }
+                                    } else {
+                                        items(state.attendanceRecords) { rec ->
+                                            ClientCard {
+                                                Text(rec.employee, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                                Text(
+                                                    "In/Out: ${rec.checkIn} - ${rec.checkOut} • ${rec.method.uppercase()} (${rec.riskLevel})",
+                                                    fontSize = 12.sp,
+                                                    color = ClientThemeTokens.Muted,
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            } else {
-                                item {
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                1 -> {
+                                    if (state.absentEmployees.isEmpty()) {
+                                        item { ClientCard { Text("Semua pegawai aktif sudah check-in.", color = ClientThemeTokens.Muted) } }
+                                    } else {
+                                        items(state.absentEmployees) { abs ->
+                                            ClientCard {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(abs.employee, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                                    Text(abs.note, fontSize = 12.sp, color = ClientThemeTokens.Red)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    item {
+                                        ClientCard {
                                             OutlinedTextField(value = rangeFrom, onValueChange = { rangeFrom = it }, label = { Text("Dari (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                                            Spacer(Modifier.height(8.dp))
                                             OutlinedTextField(value = rangeTo, onValueChange = { rangeTo = it }, label = { Text("Sampai (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                                            Spacer(Modifier.height(8.dp))
                                             Button(
                                                 modifier = Modifier.fillMaxWidth(),
+                                                colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
                                                 onClick = {
                                                     val siteId = state.site?.id ?: return@Button
                                                     val creds = SecureSessionStore(context).load() ?: return@Button
@@ -459,19 +749,17 @@ fun ClientDashboardScreen(
                                                         rangeLoading = true
                                                         clientApi.fetchAttendanceRange(creds.accessToken, creds.deviceSessionId, siteId, rangeFrom.trim(), rangeTo.trim())
                                                             .onSuccess { rangeItems = it }
-                                                            .onFailure { err -> feedback = err.message ?: "Gagal memuat rentang kehadiran." }
+                                                            .onFailure { err -> notify(err.message ?: "Gagal memuat rentang.", true) }
                                                         rangeLoading = false
                                                     }
                                                 },
                                             ) { Text(if (rangeLoading) "Memuat..." else "Terapkan Filter") }
                                         }
                                     }
-                                }
-                                items(rangeItems) { item ->
-                                    Card(modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.padding(12.dp)) {
-                                            Text(item.employee, fontWeight = FontWeight.Bold)
-                                            Text("${item.date} ${item.time} • ${item.action} • ${item.method} (${item.riskLevel})", style = MaterialTheme.typography.bodySmall)
+                                    items(rangeItems) { item ->
+                                        ClientCard {
+                                            Text(item.employee, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                            Text("${item.date} ${item.time} • ${item.action} • ${item.method} (${item.riskLevel})", fontSize = 12.sp, color = ClientThemeTokens.Muted)
                                         }
                                     }
                                 }
@@ -480,11 +768,21 @@ fun ClientDashboardScreen(
 
                         4 -> {
                             item {
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("Patroli", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        if (state.policy.guardTour) Text("Guard Tour Patrol aktif (preview).", style = MaterialTheme.typography.bodySmall)
-                                        if (state.policy.patrolOps) Text("Patrol Ops aktif (preview).", style = MaterialTheme.typography.bodySmall)
+                                SectionHeader("Patroli", "Guard Tour & Patrol Ops")
+                            }
+                            if (state.policy.guardTour) {
+                                item {
+                                    ClientCard {
+                                        Text("Guard Tour Control Center", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                        Text("Modul Guard Tour diaktifkan sesuai Policy Dashboard Client (mode preview).", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
+                                    }
+                                }
+                            }
+                            if (state.policy.patrolOps) {
+                                item {
+                                    ClientCard {
+                                        Text("Patrol Ops Notes & Report", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                        Text("Modul Patrol Ops diaktifkan sesuai Policy Dashboard Client (mode preview).", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
                                     }
                                 }
                             }
@@ -492,11 +790,70 @@ fun ClientDashboardScreen(
 
                         5 -> {
                             item {
-                                Card(modifier = Modifier.fillMaxWidth()) {
-                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("Payroll (Mock)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text("Tab Payroll aktif dalam mode mock/preview sesuai Policy Dashboard Client.", style = MaterialTheme.typography.bodySmall)
+                                SectionHeader("Payroll (Mock)", "Ringkasan payroll site (preview)")
+                            }
+                            item {
+                                ClientCard {
+                                    Text("Payroll Portal", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                    Text("Tab Payroll aktif dalam mode mock/preview sesuai Policy Dashboard Client.", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
+                                }
+                            }
+                        }
+
+                        6 -> {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SectionHeader("Settings Client", "Manajemen akses user & keamanan akun")
+                                    if (isClientAdmin) {
+                                        Button(
+                                            onClick = { showAddUserDialog = true },
+                                            colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Teal),
+                                        ) { Text("+ User") }
                                     }
+                                }
+                            }
+                            items(state.clientUsers, key = { it.id }) { cu ->
+                                ClientCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(cu.name, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                            Text("${cu.email} • ${cu.role}", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                        }
+                                        if (isClientAdmin) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    val siteId = state.site?.id ?: return@OutlinedButton
+                                                    val creds = SecureSessionStore(context).load() ?: return@OutlinedButton
+                                                    scope.launch {
+                                                        clientApi.toggleClientUser(creds.accessToken, creds.deviceSessionId, siteId, cu.id)
+                                                            .onSuccess { msg -> notify(msg); load(siteId) }
+                                                            .onFailure { err -> notify(err.message ?: "Gagal mengubah status.", true) }
+                                                    }
+                                                },
+                                            ) { Text(if (cu.isActive) "Aktif" else "Nonaktif") }
+                                        } else {
+                                            StatusTag(if (cu.isActive) "Aktif" else "Nonaktif", cu.isActive)
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                ClientCard {
+                                    Text("Keamanan Akun", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                    Spacer(Modifier.height(6.dp))
+                                    Button(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
+                                        onClick = { showChangePasswordDialog = true },
+                                    ) { Text("Ganti Password") }
                                 }
                             }
                         }
@@ -534,7 +891,7 @@ fun ClientDashboardScreen(
                     val lonNum = lon.toDoubleOrNull()
                     val radNum = radius.toIntOrNull()
                     if (name.isBlank() || latNum == null || lonNum == null || radNum == null || radNum <= 0) {
-                        feedback = "Lengkapi nama, koordinat, dan radius site dengan benar."
+                        notify("Lengkapi nama, koordinat, dan radius site dengan benar.", true)
                         return@Button
                     }
                     showEditSiteDialog = false
@@ -543,10 +900,8 @@ fun ClientDashboardScreen(
                         clientApi.updateSite(
                             creds.accessToken, creds.deviceSessionId, activeSite.id,
                             name.trim(), timezone.trim().ifBlank { "Asia/Jakarta" }, latNum, lonNum, radNum, notes.trim(),
-                        ).onSuccess { msg ->
-                            feedback = msg
-                            load(activeSite.id)
-                        }.onFailure { err -> feedback = err.message ?: "Gagal memperbarui site." }
+                        ).onSuccess { msg -> notify(msg); load(activeSite.id) }
+                            .onFailure { err -> notify(err.message ?: "Gagal memperbarui site.", true) }
                     }
                 }) { Text("Simpan") }
             },
@@ -590,14 +945,52 @@ fun ClientDashboardScreen(
                             creds.accessToken, creds.deviceSessionId, activeSite.id,
                             nip.trim(), name.trim(), email.trim(), hp.trim(), addr.trim(),
                             gender.trim(), marital.trim(), startDate.trim(), jobTitle.trim(),
-                        ).onSuccess { msg ->
-                            feedback = msg
-                            load(activeSite.id)
-                        }.onFailure { err -> feedback = err.message ?: "Gagal menambah pegawai." }
+                        ).onSuccess { msg -> notify(msg); load(activeSite.id) }
+                            .onFailure { err -> notify(err.message ?: "Gagal menambah pegawai.", true) }
                     }
                 }) { Text("Simpan") }
             },
             dismissButton = { TextButton(onClick = { showAddEmployeeDialog = false }) { Text("Batal") } },
+        )
+    }
+
+    if (showAddUserDialog && activeSite != null) {
+        var name by remember { mutableStateOf("") }
+        var email by remember { mutableStateOf("") }
+        var role by remember { mutableStateOf("client_assistant") }
+        var password by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showAddUserDialog = false },
+            title = { Text("Tambah User Client") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nama") })
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") })
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("client_assistant" to "Assist", "client_supervisor" to "Supv", "client_operational" to "Ops").forEach { (r, lbl) ->
+                            FilterChip(selected = role == r, onClick = { role = r }, label = { Text(lbl) })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = password, onValueChange = { password = it },
+                        label = { Text("Password Awal (min 6)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    showAddUserDialog = false
+                    val creds = SecureSessionStore(context).load() ?: return@Button
+                    scope.launch {
+                        clientApi.createClientUser(creds.accessToken, creds.deviceSessionId, activeSite.id, name.trim(), email.trim(), role, password)
+                            .onSuccess { msg -> notify(msg); load(activeSite.id) }
+                            .onFailure { err -> notify(err.message ?: "Gagal menambah user client.", true) }
+                    }
+                }) { Text("Simpan") }
+            },
+            dismissButton = { TextButton(onClick = { showAddUserDialog = false }) { Text("Batal") } },
         )
     }
 
@@ -628,10 +1021,10 @@ fun ClientDashboardScreen(
                     scope.launch {
                         clientApi.changePassword(creds.accessToken, creds.deviceSessionId, curPw, newPw)
                             .onSuccess { msg ->
-                                feedback = msg
+                                notify(msg)
                                 state = state.copy(mustChangePassword = false)
                             }
-                            .onFailure { err -> feedback = err.message ?: "Gagal mengganti password." }
+                            .onFailure { err -> notify(err.message ?: "Gagal mengganti password.", true) }
                     }
                 }) { Text("Simpan") }
             },
@@ -659,26 +1052,102 @@ fun ClientDashboardScreen(
 }
 
 @Composable
-private fun KpiTile(
+private fun SmallHeaderPill(label: String, isDanger: Boolean = false, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (isDanger) Color(0xFFFEE2E2) else Color(0xFFE0F2FE),
+        border = BorderStroke(1.dp, if (isDanger) Color(0xFFFCA5A5) else Color(0xFFBAE6FD)),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (isDanger) Color(0xFF991B1B) else ClientThemeTokens.Navy,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, subtitle: String) {
+    Column {
+        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ClientThemeTokens.Navy)
+        Text(subtitle, fontSize = 12.sp, color = ClientThemeTokens.Muted)
+    }
+}
+
+@Composable
+private fun ClientCard(
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = Color.White,
+    borderColor: Color = ClientThemeTokens.Border,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = backgroundColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), content = content)
+    }
+}
+
+@Composable
+private fun ClientKpiCard(
     label: String,
     value: String,
     meta: String,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier = modifier) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, ClientThemeTokens.Border),
+        modifier = modifier,
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)
-                    .background(accent, RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)),
+                    .background(accent),
             )
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
-                Text(meta, style = MaterialTheme.typography.bodySmall)
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Muted)
+                Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ClientThemeTokens.Navy)
+                Text(meta, fontSize = 11.sp, color = ClientThemeTokens.Muted)
             }
         }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, fontSize = 12.sp, color = ClientThemeTokens.Muted)
+        Spacer(Modifier.width(8.dp))
+        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
+    }
+}
+
+@Composable
+private fun StatusTag(label: String, enabled: Boolean) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (enabled) Color(0xFFD1FAE5) else Color(0xFFF1F5F9),
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled) Color(0xFF065F46) else ClientThemeTokens.Muted,
+        )
     }
 }
