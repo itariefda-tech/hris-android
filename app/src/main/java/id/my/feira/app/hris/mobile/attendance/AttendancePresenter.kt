@@ -70,6 +70,7 @@ class AttendancePresenter(
         accuracy: Float? = null,
         capturedAt: String? = null,
         clientVisitContext: String? = null,
+        emergencyDuty: Boolean = false,
     ) {
         if (submitting || action !in setOf("checkin", "checkout")) return
         submitting = true
@@ -92,6 +93,7 @@ class AttendancePresenter(
                     lat = lat, lon = lon, accuracy = accuracy, selfieBase64 = selfieBase64, qrData = qrData,
                     deviceTimestamp = deviceTimestamp,
                     clientVisitContext = clientVisitContext,
+                    emergencyDuty = emergencyDuty && action == "checkin",
                 ).asPayloadMap()).put("delivery_version", 1)
                     .put("site_id", today.site?.id)
                     .put("business_date", today.date)
@@ -146,6 +148,93 @@ class AttendancePresenter(
             } catch (failure: Exception) {
                 if (authRepository.cachedBootstrap()?.accountReference == account) {
                     onStateChanged(currentContext, false, "Presensi belum tersimpan. Coba lagi.", null)
+                }
+            } finally {
+                submitting = false
+            }
+        }
+    }
+
+    fun submitBreak(
+        action: String,
+        lat: Double?,
+        lon: Double?,
+        selfieBase64: String?,
+        method: String? = null,
+        qrData: String? = null,
+        accuracy: Float? = null,
+        capturedAt: String? = null,
+    ) {
+        val routePath = when (action) {
+            "break_start", "break-start" -> "/attendance/break-start"
+            "break_end", "break-end" -> "/attendance/break-end"
+            else -> return
+        }
+        if (submitting) return
+        submitting = true
+        lastReceipt = null
+        onStateChanged(currentContext, true, null, null)
+        scope.launch {
+            val account = authRepository.cachedBootstrap()?.accountReference
+            val today = currentContext
+            if (account.isNullOrBlank() || today == null || contextAccount != account) {
+                submitting = false
+                onStateChanged(currentContext, false, "Muat status hari ini sebelum mencatat break.", lastReceipt)
+                return@launch
+            }
+            try {
+                val eventId = UUID.randomUUID().toString()
+                val resolvedMethod = method ?: if (selfieBase64 != null) "gps_selfie" else "gps"
+                val deviceTimestamp = capturedAt ?: java.time.Instant.now().toString()
+                val payload = org.json.JSONObject(AttendanceSubmitRequest(
+                    clientEventId = eventId,
+                    method = resolvedMethod,
+                    lat = lat,
+                    lon = lon,
+                    accuracy = accuracy,
+                    selfieBase64 = selfieBase64,
+                    qrData = qrData,
+                    deviceTimestamp = deviceTimestamp,
+                ).asPayloadMap()).put("delivery_version", 1)
+                    .put("site_id", today.site?.id)
+                    .put("business_date", today.date)
+
+                val result = withContext(Dispatchers.IO) {
+                    authRepository.authorized(account) { session ->
+                        api.employeeRequest("POST", routePath, payload, session.accessToken, session.deviceSessionId)
+                    }
+                }
+                if (authRepository.cachedBootstrap()?.accountReference != account) return@launch
+
+                when (result) {
+                    is MobileResult.Success -> {
+                        val data = result.value
+                        val receipt = AttendanceReceipt(
+                            receiptId = data.optString("receipt_id").ifBlank { "rcpt_${UUID.randomUUID().toString().take(12)}" },
+                            clientEventId = data.optString("client_event_id", eventId),
+                            serverEventId = data.optLong("server_event_id").takeIf { it > 0 },
+                            action = data.optString("action", action),
+                            status = data.optString("status", "accepted"),
+                            occurredAt = data.optString("occurred_at"),
+                            date = data.optString("date").takeIf { it.isNotBlank() },
+                            time = data.optString("time").takeIf { it.isNotBlank() },
+                            siteName = data.optString("site_name").takeIf { it.isNotBlank() },
+                            message = data.optString("message", "Break berhasil dicatat."),
+                        )
+                        lastReceipt = receipt
+                        onStateChanged(currentContext, false, null, receipt)
+                        submitting = false
+                        loadToday()
+                    }
+                    is MobileResult.Failure -> {
+                        onStateChanged(currentContext, false, result.error.message, null)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (authRepository.cachedBootstrap()?.accountReference == account) {
+                    onStateChanged(currentContext, false, "Break belum tersimpan. Coba lagi.", null)
                 }
             } finally {
                 submitting = false

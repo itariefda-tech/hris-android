@@ -47,13 +47,18 @@ fun AttendanceScreen(
     errorMessage: String?,
     latestReceipt: AttendanceReceipt?,
     onRefresh: () -> Unit,
-    onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?, method: String, qrData: String?, accuracy: Float?, capturedAt: String?, clientVisitContext: String?) -> Unit,
+    onSubmitAttendance: (action: String, lat: Double?, lon: Double?, selfieBase64: String?, method: String, qrData: String?, accuracy: Float?, capturedAt: String?, clientVisitContext: String?, emergencyDuty: Boolean) -> Unit,
+    onSubmitBreak: (action: String, lat: Double?, lon: Double?, selfieBase64: String?, method: String, qrData: String?, accuracy: Float?, capturedAt: String?) -> Unit = { _, _, _, _, _, _, _, _ -> },
     onLogout: () -> Unit,
     availableSections: List<String> = emptyList(),
     leaveRequestEnabled: Boolean = true,
     leaveDisabledReason: String? = null,
     bulkRegularizationEnabled: Boolean = false,
     allowedLeaveTypes: List<Pair<String, String>> = emptyList(),
+    canGuardTourSetup: Boolean = false,
+    commChatEnabled: Boolean = true,
+    commAnnouncementEnabled: Boolean = true,
+    commIncidentEnabled: Boolean = true,
     onOpenSection: (String) -> Unit = {},
 ) {
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -65,6 +70,12 @@ fun AttendanceScreen(
     var deviceTime by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))) }
     var visitLocationShared by remember { mutableStateOf(false) }
     var visitNotes by remember { mutableStateOf("") }
+    var emergencyDutyChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(todayContext?.dutyStatus, todayContext?.overtimePolicy?.emergencyCheckinAvailable) {
+        if (todayContext?.dutyStatus != DutyStatus.OFF_DUTY || todayContext.overtimePolicy.emergencyCheckinAvailable != true) {
+            emergencyDutyChecked = false
+        }
+    }
     val context = LocalContext.current
     var internetAvailable by remember { mutableStateOf(hasValidatedInternet(context)) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -226,7 +237,8 @@ fun AttendanceScreen(
                     qrValue,
                     fix?.accuracyMeters,
                     if (selectedMethod == "qr") null else fix?.capturedAt,
-                    visitCtx
+                    visitCtx,
+                    directAction == "checkin" && emergencyDutyChecked
                 )
                 if (directAction == "checkin") {
                     capturedBitmap = null
@@ -286,10 +298,13 @@ fun AttendanceScreen(
 
     val captureReady = if (selectedMethod == "qr") todayContext?.policy?.allowQr == true && !qrValue.isNullOrBlank()
         else todayContext?.policy?.allowGps == true && gpsFix?.isFresh() == true && hasPreciseLocation(context)
-    val eligible = todayContext?.ready == true && !loading && !isSubmitting && captureReady &&
-        (todayContext.policy.requireSelfie != true || capturedBitmap != null)
+    val canStartNormalOrEmergency = todayContext?.ready == true ||
+        (todayContext?.overtimePolicy?.emergencyCheckinAvailable == true && emergencyDutyChecked)
+    val eligible = canStartNormalOrEmergency && !loading && !isSubmitting && captureReady &&
+        (todayContext?.policy?.requireSelfie != true || capturedBitmap != null)
     val canCheckin = eligible && todayContext?.dutyStatus == DutyStatus.OFF_DUTY
-    val canCheckout = eligible && todayContext?.dutyStatus == DutyStatus.ON_DUTY
+    val canCheckout = todayContext?.ready == true && !loading && !isSubmitting && captureReady &&
+        (todayContext.policy.requireSelfie != true || capturedBitmap != null) && todayContext.dutyStatus == DutyStatus.ON_DUTY
     val radiusDistanceMeters = remember(gpsFix, todayContext?.site) {
         val fix = gpsFix
         val site = todayContext?.site
@@ -313,11 +328,34 @@ fun AttendanceScreen(
         } else null
         isSubmitting = true
         onSubmitAttendance(action, fix?.latitude, fix?.longitude, capturedBitmap?.toBase64(), selectedMethod, qrValue,
-            fix?.accuracyMeters, if (selectedMethod == "qr") null else fix?.capturedAt, visitCtx)
+            fix?.accuracyMeters, if (selectedMethod == "qr") null else fix?.capturedAt, visitCtx,
+            action == "checkin" && emergencyDutyChecked)
         if (action == "checkin") {
             capturedBitmap = null
             qrValue = null
         }
+    }
+
+    fun submitBreakAction(action: String) {
+        val brk = todayContext?.breakStatus ?: return
+        if (!brk.enabled || loading || isSubmitting || todayContext.dutyStatus != DutyStatus.ON_DUTY) return
+        val fix = gpsFix?.takeIf { it.isFresh() && hasPreciseLocation(context) }
+        if (selectedMethod != "qr" && fix == null) {
+            gpsError = "Menunggu lokasi GPS perangkat…"
+            requestGps()
+            return
+        }
+        isSubmitting = true
+        onSubmitBreak(
+            action,
+            fix?.latitude,
+            fix?.longitude,
+            capturedBitmap?.toBase64(),
+            selectedMethod,
+            qrValue,
+            fix?.accuracyMeters,
+            if (selectedMethod == "qr") null else fix?.capturedAt,
+        )
     }
 
     fun takeSelfieForDirectAction(action: String) {
@@ -348,6 +386,8 @@ fun AttendanceScreen(
         onVisitNoteChanged = { visitNotes = it },
         internetAvailable = internetAvailable, radiusDistanceMeters = radiusDistanceMeters,
         onCheckin = { submit("checkin") }, onCheckout = { submit("checkout") },
+        onBreakStart = { submitBreakAction("break_start") },
+        onBreakEnd = { submitBreakAction("break_end") },
         onDirectCheckin = { takeSelfieForDirectAction("checkin") },
         onDirectCheckout = { takeSelfieForDirectAction("checkout") },
         onLogout = onLogout,
@@ -355,7 +395,14 @@ fun AttendanceScreen(
         leaveRequestEnabled = leaveRequestEnabled, leaveDisabledReason = leaveDisabledReason,
         bulkRegularizationEnabled = bulkRegularizationEnabled,
         allowedLeaveTypes = allowedLeaveTypes,
+        canGuardTourSetup = canGuardTourSetup,
+        commChatEnabled = commChatEnabled,
+        commAnnouncementEnabled = commAnnouncementEnabled,
+        commIncidentEnabled = commIncidentEnabled,
+        canBreakAction = captureReady && (todayContext?.policy?.requireSelfie != true || capturedBitmap != null),
         awamDutyOverride = awamDutyOverride,
+        emergencyDutyChecked = emergencyDutyChecked,
+        onToggleEmergencyDuty = { emergencyDutyChecked = it },
         selfieContent = {
             Box(Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
                 val photo = capturedBitmap

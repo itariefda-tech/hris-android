@@ -3,10 +3,12 @@ package id.my.feira.app.hris.mobile.auth
 import android.os.Build
 import id.my.feira.app.hris.mobile.BuildConfig
 import id.my.feira.app.hris.mobile.attendance.AttendanceAnnouncementItem
+import id.my.feira.app.hris.mobile.attendance.AttendanceBreakStatus
 import id.my.feira.app.hris.mobile.attendance.AttendanceDailyRecord
 import id.my.feira.app.hris.mobile.attendance.AttendanceLeaveItem
 import id.my.feira.app.hris.mobile.attendance.AttendanceMonthlySummary
 import id.my.feira.app.hris.mobile.attendance.AttendanceNotificationItem
+import id.my.feira.app.hris.mobile.attendance.AttendanceOvertimePolicy
 import id.my.feira.app.hris.mobile.attendance.AttendancePolicy
 import id.my.feira.app.hris.mobile.attendance.AttendanceReceipt
 import id.my.feira.app.hris.mobile.attendance.AttendanceRegularizationItem
@@ -429,7 +431,7 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
         accessToken: String,
         deviceSessionId: String
     ): MobileResult<id.my.feira.app.hris.mobile.attendance.PersonalArchivePayload> {
-        return employeeRequest("GET", "/dashboard-v2/personal", null, accessToken, deviceSessionId).map { data ->
+        return employeeRequest("GET", "/me/profile-dossier", null, accessToken, deviceSessionId).map { data ->
             val profile = data.optJSONObject("profile") ?: org.json.JSONObject()
             val employee = data.optJSONObject("employee") ?: org.json.JSONObject()
             val assignment = data.optJSONObject("assignment") ?: org.json.JSONObject()
@@ -694,6 +696,28 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
             )
             val readinessObj = data.optJSONObject("readiness")
             val isReady = readinessObj?.optBoolean("ready", false) ?: false
+            val breakObj = data.optJSONObject("break")
+            val breakStatus = AttendanceBreakStatus(
+                enabled = breakObj?.optBoolean("enabled", false) ?: false,
+                breakOpen = breakObj?.optBoolean("break_open", false) ?: false,
+                breakStarted = breakObj?.optBoolean("break_started", false) ?: false,
+                breakEnded = breakObj?.optBoolean("break_ended", false) ?: false,
+                breakType = breakObj?.optString("break_type")?.takeIf { it.isNotBlank() && it != "null" },
+                name = breakObj?.optString("name")?.takeIf { it.isNotBlank() && it != "null" },
+                minMinutes = if (breakObj?.has("min_minutes") == true && !breakObj.isNull("min_minutes")) breakObj.optInt("min_minutes") else null,
+                maxMinutes = if (breakObj?.has("max_minutes") == true && !breakObj.isNull("max_minutes")) breakObj.optInt("max_minutes") else null,
+                startTime = breakObj?.optString("start_time")?.takeIf { it.isNotBlank() && it != "null" },
+                endTime = breakObj?.optString("end_time")?.takeIf { it.isNotBlank() && it != "null" },
+            )
+            val otObj = data.optJSONObject("overtime_policy")
+            val overtimePolicy = AttendanceOvertimePolicy(
+                allowPostCheckoutApproval = otObj?.optBoolean("allow_post_checkout_approval", false) ?: false,
+                allowPostDutyApproval = otObj?.optBoolean("allow_post_duty_approval", false) ?: false,
+                allowEmergencyUnscheduledCheckin = otObj?.optBoolean("allow_emergency_unscheduled_checkin", false) ?: false,
+                dutyShortfallToleranceMinutes = otObj?.optInt("duty_shortfall_tolerance_minutes", 0) ?: 0,
+                dutyMaximumMinutes = otObj?.optInt("duty_maximum_minutes", 0) ?: 0,
+                emergencyCheckinAvailable = otObj?.optBoolean("emergency_checkin_available", false) ?: false,
+            )
             MobileResult.Success(
                 AttendanceTodayContext(
                     date = data.optString("date"),
@@ -708,6 +732,8 @@ class HttpMobileApi(private val configuredBaseUrl: String) : MobileApi {
                     workModeLabel = data.optString("work_mode_label").takeIf { it.isNotBlank() },
                     requiresSiteGeofence = data.optBoolean("requires_site_geofence", true),
                     jobTitle = data.optString("job_title", ""),
+                    breakStatus = breakStatus,
+                    overtimePolicy = overtimePolicy,
                 )
             )
         }

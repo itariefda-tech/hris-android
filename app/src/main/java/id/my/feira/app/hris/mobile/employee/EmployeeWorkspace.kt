@@ -51,11 +51,20 @@ fun EmployeeWorkspace(
     val tabs = buildList {
         add("Presensi"); add("Antrean"); add("Jadwal")
         if (leaveRequestEnabled && allowedLeaveTypes.isNotEmpty()) add("Izin")
+        if (snapshot.capabilities["overtime"]?.enabled != false) add("Lembur")
         if (snapshot.capabilities["regularizations"]?.enabled == true) add("Koreksi")
         if (snapshot.capabilities["notifications"]?.enabled == true) add("Notifikasi")
         if (snapshot.capabilities["payslips"]?.enabled == true) add("Gaji")
         if (snapshot.capabilities["shift_swaps"]?.enabled != false) add("Tukar Tugas")
         if (snapshot.capabilities["team_approvals"]?.enabled == true) add("Persetujuan Tim")
+        if (snapshot.capabilities["patrol.guard_tour"]?.enabled == true ||
+            snapshot.capabilities["patrol_guard_tour"]?.enabled == true) add("Guard Tour")
+        if (snapshot.capabilities["patrol.ops"]?.enabled == true ||
+            snapshot.capabilities["patrol_ops"]?.enabled == true) add("Patroli Ops")
+        val hasComm = snapshot.capabilities["communication.chat"]?.enabled == true ||
+            snapshot.capabilities["communication.announcement"]?.enabled == true ||
+            snapshot.capabilities["communication.incident"]?.enabled == true
+        if (hasComm) add("Komunikasi")
         add("Data record")
         add("Logistik")
         add("Report")

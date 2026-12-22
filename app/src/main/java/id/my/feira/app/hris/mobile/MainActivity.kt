@@ -119,7 +119,14 @@ class MainActivity : ComponentActivity() {
                     } else if (snapshot.capabilities["supervisor_approvals"]?.enabled == true && snapshot.roles.contains("supervisor")) {
                         id.my.feira.app.hris.mobile.supervisor.SupervisorWorkspace(snapshot, logout)
                     } else {
-                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, leaveRequestEnabled, leaveDisabledReason, bulkRegularizationEnabled, allowedLeaveTypes, openSection -> AttendanceScreen(
+                    id.my.feira.app.hris.mobile.employee.EmployeeWorkspace(snapshot) { sections, leaveRequestEnabled, leaveDisabledReason, bulkRegularizationEnabled, allowedLeaveTypes, openSection ->
+                        val canGuardTourSetup = snapshot.capabilities["patrol.guard_tour_setup"]?.enabled
+                            ?: snapshot.capabilities["patrol_guard_tour_setup"]?.enabled
+                            ?: (snapshot.capabilities["patrol.guard_tour"]?.enabled == true || snapshot.capabilities["patrol_guard_tour"]?.enabled == true)
+                        val commChatEnabled = snapshot.capabilities["communication.chat"]?.enabled == true
+                        val commAnnouncementEnabled = snapshot.capabilities["communication.announcement"]?.enabled == true
+                        val commIncidentEnabled = snapshot.capabilities["communication.incident"]?.enabled == true
+                        AttendanceScreen(
                         displayName = snapshot.displayName,
                         accountReference = snapshot.accountReference,
                         jobTitle = snapshot.jobTitle,
@@ -128,8 +135,11 @@ class MainActivity : ComponentActivity() {
                         errorMessage = error,
                         latestReceipt = receipt,
                         onRefresh = attendancePresenter::loadToday,
-                        onSubmitAttendance = { action, lat, lon, selfie, method, qrData, accuracy, capturedAt, visitCtx ->
-                            attendancePresenter.submit(action, lat, lon, selfie, method, qrData, accuracy, capturedAt, visitCtx)
+                        onSubmitAttendance = { action, lat, lon, selfie, method, qrData, accuracy, capturedAt, visitCtx, emergencyDuty ->
+                            attendancePresenter.submit(action, lat, lon, selfie, method, qrData, accuracy, capturedAt, visitCtx, emergencyDuty)
+                        },
+                        onSubmitBreak = { action, lat, lon, selfie, method, qrData, accuracy, capturedAt ->
+                            attendancePresenter.submitBreak(action, lat, lon, selfie, method, qrData, accuracy, capturedAt)
                         },
                         onLogout = logout,
                         availableSections = sections,
@@ -137,6 +147,10 @@ class MainActivity : ComponentActivity() {
                         leaveDisabledReason = leaveDisabledReason,
                         bulkRegularizationEnabled = bulkRegularizationEnabled,
                         allowedLeaveTypes = allowedLeaveTypes,
+                        canGuardTourSetup = canGuardTourSetup,
+                        commChatEnabled = commChatEnabled,
+                        commAnnouncementEnabled = commAnnouncementEnabled,
+                        commIncidentEnabled = commIncidentEnabled,
                         onOpenSection = openSection,
                     ) }
                     }

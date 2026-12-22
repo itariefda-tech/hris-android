@@ -871,6 +871,7 @@ internal fun IzinPage(
         mutableStateOf(
             when (initialSubTab.lowercase()) {
                 "form_koreksi", "koreksi", "form koreksi" -> "form_koreksi"
+                "lembur", "overtime" -> "lembur"
                 "riwayat" -> "riwayat"
                 else -> "form_izin"
             }
@@ -1093,7 +1094,7 @@ internal fun IzinPage(
             )
         }
 
-        // Sub-tab Selector 3 Tab
+        // Sub-tab Selector 4 Tab
         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0))) {
             Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Surface(
@@ -1103,8 +1104,19 @@ internal fun IzinPage(
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Form Izin", fontWeight = FontWeight.Bold, fontSize = 12.5.sp,
+                        Text("Form Izin", fontWeight = FontWeight.Bold, fontSize = 12.sp,
                             color = if (activeSubTab == "form_izin") Color.White else AttendanceColors.Navy)
+                    }
+                }
+                Surface(
+                    onClick = { activeSubTab = "lembur" },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (activeSubTab == "lembur") AttendanceColors.Teal else Color.Transparent,
+                    modifier = Modifier.weight(1f).height(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("Lembur", fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                            color = if (activeSubTab == "lembur") Color.White else AttendanceColors.Navy)
                     }
                 }
                 Surface(
@@ -1114,7 +1126,7 @@ internal fun IzinPage(
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Form Koreksi", fontWeight = FontWeight.Bold, fontSize = 12.5.sp,
+                        Text("Koreksi", fontWeight = FontWeight.Bold, fontSize = 12.sp,
                             color = if (activeSubTab == "form_koreksi") Color.White else AttendanceColors.Navy)
                     }
                 }
@@ -1125,7 +1137,7 @@ internal fun IzinPage(
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("Riwayat", fontWeight = FontWeight.Bold, fontSize = 12.5.sp,
+                        Text("Riwayat", fontWeight = FontWeight.Bold, fontSize = 12.sp,
                             color = if (activeSubTab == "riwayat") Color.White else AttendanceColors.Navy)
                     }
                 }
@@ -1133,6 +1145,9 @@ internal fun IzinPage(
         }
 
         when (activeSubTab) {
+            "lembur" -> {
+                OvertimeSection(accountReference = accountReference, today = today)
+            }
             "form_izin" -> {
                 AttendancePanel(warm = true) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

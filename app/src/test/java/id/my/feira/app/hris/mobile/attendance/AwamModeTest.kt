@@ -93,6 +93,23 @@ class AwamModeTest {
         val team = getAwamConfig("persetujuan tim")
         assertEquals("PERSETUJUAN TIM", team.title)
         assertEquals("persetujuan tim", team.sectionName)
+
+        val lembur = getAwamConfig("lembur")
+        assertEquals("LEMBUR", lembur.title)
+        assertEquals("lembur", lembur.sectionName)
+        assertFalse(isMockPage("lembur"))
+
+        val guardTour = getAwamConfig("guard tour")
+        assertEquals("GUARD TOUR", guardTour.title)
+        assertFalse(isMockPage("guard tour"))
+
+        val patrolOps = getAwamConfig("patroli ops")
+        assertEquals("PATROLI OPS", patrolOps.title)
+        assertFalse(isMockPage("patroli ops"))
+
+        val comm = getAwamConfig("komunikasi")
+        assertEquals("KOMUNIKASI", comm.title)
+        assertFalse(isMockPage("komunikasi"))
     }
 
     @Test

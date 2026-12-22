@@ -1,0 +1,469 @@
+package id.my.feira.app.hris.mobile.attendance
+
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import id.my.feira.app.hris.mobile.auth.MobileResult
+import id.my.feira.app.hris.mobile.auth.MobileRuntime
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.util.UUID
+
+private fun parsePatrolOpsTimeline(data: JSONObject): Pair<PatrolOpsSummary, List<PatrolOpsEventItem>> {
+    val sObj = data.optJSONObject("summary")
+    val summary = PatrolOpsSummary(
+        total = sObj?.optInt("total", 0) ?: 0,
+        open = sObj?.optInt("open", 0) ?: 0,
+        gate = sObj?.optInt("gate", 0) ?: 0,
+        incident = sObj?.optInt("incident", 0) ?: 0,
+        criticalOpen = sObj?.optInt("critical_open", 0) ?: 0,
+        evidence = (sObj?.optInt("photo_count", 0) ?: 0) +
+            (sObj?.optInt("video_count", 0) ?: 0) +
+            (sObj?.optInt("document_count", 0) ?: 0),
+    )
+    val arr = data.optJSONArray("items") ?: JSONArray()
+    val items = (0 until arr.length()).mapNotNull { i ->
+        val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+        PatrolOpsEventItem(
+            id = obj.optLong("id"),
+            category = obj.optString("category", "activity"),
+            eventType = obj.optString("event_type", ""),
+            severity = obj.optString("severity", ""),
+            status = obj.optString("status", "open"),
+            siteName = obj.optString("site_name", "Site aktif").ifBlank { "Site aktif" },
+            note = obj.optString("note", "").ifBlank { obj.optString("event_type", "Tidak ada keterangan") },
+            createdAt = obj.optString("created_at", "-"),
+            isEmergency = obj.optBoolean("is_emergency", false) || obj.optInt("is_emergency", 0) == 1,
+            hasPhoto = obj.optString("photo_path").let { it.isNotBlank() && it != "null" },
+            hasGps = obj.has("lat") && !obj.isNull("lat") && obj.has("lng") && !obj.isNull("lng"),
+        )
+    }
+    return summary to items
+}
+
+private fun categoryTitle(cat: String): String = when (cat.lowercase()) {
+    "incident" -> "Insiden"
+    "gate" -> "Gate Log"
+    "handover" -> "Handover"
+    "activity" -> "Catatan Patroli"
+    else -> "Patroli Ops"
+}
+
+@Composable
+internal fun PatrolOpsPage(
+    accountReference: String,
+    today: AttendanceTodayContext? = null,
+    gpsLat: Double? = null,
+    gpsLng: Double? = null,
+    gpsAccuracy: Float? = null,
+    onRequestGps: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val runtime = remember { MobileRuntime.from(context) }
+
+    var activeMode by remember { mutableStateOf("incident") } // incident | evidence | activity | gate | handover
+    var summary by remember(accountReference) { mutableStateOf(PatrolOpsSummary()) }
+    var timeline by remember(accountReference) { mutableStateOf<List<PatrolOpsEventItem>?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+    var feedbackErr by remember { mutableStateOf(false) }
+
+    // Incident
+    var incType by remember { mutableStateOf("security") }
+    var incSeverity by remember { mutableStateOf("warning") }
+    var incLocation by remember { mutableStateOf("") }
+    var incEmergency by remember { mutableStateOf(false) }
+    var incNote by remember { mutableStateOf("") }
+
+    // Activity / Ronde & Evidence
+    var patrolArea by remember { mutableStateOf("") }
+    var activityNote by remember { mutableStateOf("") }
+    var attachmentBase64 by remember { mutableStateOf<String?>(null) }
+    var attachmentName by remember { mutableStateOf<String?>(null) }
+
+    // Gate
+    var gateType by remember { mutableStateOf("visitor") }
+    var gateDirection by remember { mutableStateOf("in") }
+    var visitorName by remember { mutableStateOf("") }
+    var vehiclePlate by remember { mutableStateOf("") }
+    var vehicleType by remember { mutableStateOf("") }
+    var gateNote by remember { mutableStateOf("") }
+
+    // Handover
+    var areaCondition by remember { mutableStateOf("") }
+    var pendingIssue by remember { mutableStateOf("") }
+    var checkHt by remember { mutableStateOf(false) }
+    var checkFlashlight by remember { mutableStateOf(false) }
+    var checkKeys by remember { mutableStateOf(false) }
+    var handoverNote by remember { mutableStateOf("") }
+
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            while (out.size() <= 10 * 1024 * 1024) {
+                                val read = input.read(buf)
+                                if (read < 0) break
+                                out.write(buf, 0, read)
+                            }
+                            out.toByteArray()
+                        } ?: error("File gagal dibaca.")
+                        require(bytes.size <= 10 * 1024 * 1024) { "Maksimal ukuran file 10 MB." }
+                        val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                        val ext = when {
+                            mime.contains("png") -> "png"
+                            mime.contains("pdf") -> "pdf"
+                            mime.contains("mp4") -> "mp4"
+                            else -> "jpg"
+                        }
+                        "data:$mime;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP) to "evidence_${System.currentTimeMillis()}.$ext"
+                    }
+                }
+                loaded.onSuccess { (b64, name) ->
+                    attachmentBase64 = b64
+                    attachmentName = name
+                    feedback = "Evidence siap dikirim: $name"
+                    feedbackErr = false
+                }.onFailure { err ->
+                    feedback = err.message ?: "Gagal membaca file."
+                    feedbackErr = true
+                }
+            }
+        }
+    }
+
+    fun loadTimeline() {
+        if (isLoading) return
+        isLoading = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) {
+                    runtime.api.employeeRequest("GET", "/patrol-ops/timeline", null, it.accessToken, it.deviceSessionId)
+                }
+            }
+            isLoading = false
+            when (res) {
+                is MobileResult.Success -> {
+                    val (sum, items) = parsePatrolOpsTimeline(res.value)
+                    summary = sum
+                    timeline = items
+                }
+                is MobileResult.Failure -> {
+                    if (timeline == null) timeline = emptyList()
+                    feedback = res.error.message
+                    feedbackErr = true
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(accountReference) {
+        loadTimeline()
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Hero KPI Card
+        AttendancePanel(warm = true) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("PATROLI OPERASIONAL", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = AttendanceColors.Teal, letterSpacing = 0.8.sp)
+                        Text("Patroli Ops", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = AttendanceColors.Navy)
+                        Text(today?.site?.name ?: "Catat insiden, evidence, ronde, gate, & handover.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                    }
+                    OutlinedButton(onClick = { loadTimeline() }, enabled = !isLoading, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                        Text(if (isLoading) "Muat..." else "Refresh", fontSize = 11.5.sp)
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PatrolKpiChip("Total", summary.total, AttendanceColors.Blue, Modifier.weight(1f))
+                    PatrolKpiChip("Open", summary.open, Color(0xFFD97706), Modifier.weight(1f))
+                    PatrolKpiChip("Gate", summary.gate, AttendanceColors.Teal, Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PatrolKpiChip("Insiden", summary.incident, Color(0xFFDC2626), Modifier.weight(1f))
+                    PatrolKpiChip("Critical", summary.criticalOpen, Color(0xFF7C3AED), Modifier.weight(1f))
+                    PatrolKpiChip("Evidence", summary.evidence, Color(0xFF059669), Modifier.weight(1f))
+                }
+            }
+        }
+
+        // Form Card with 5 DSBEV1 Tabs
+        AttendancePanel {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val modes = listOf(
+                    "incident" to "Insiden",
+                    "evidence" to "Evidence",
+                    "activity" to "Catat Ronde",
+                    "gate" to "Gate",
+                    "handover" to "Handover",
+                )
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    modes.forEach { (key, label) ->
+                        FilterChip(
+                            selected = activeMode == key,
+                            onClick = { activeMode = key; feedback = null },
+                            label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                        )
+                    }
+                }
+
+                when (activeMode) {
+                    "incident" -> {
+                        Text("Jenis Insiden", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("security" to "Keamanan", "hazard" to "Hazard", "medical" to "Medis", "fire" to "Kebakaran", "emergency" to "Emergency").forEach { (k, lbl) ->
+                                FilterChip(selected = incType == k, onClick = { incType = k }, label = { Text(lbl, fontSize = 11.5.sp) })
+                            }
+                        }
+                        Text("Severity", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("warning" to "Warning", "high" to "High", "critical" to "Critical").forEach { (k, lbl) ->
+                                FilterChip(selected = incSeverity == k, onClick = { incSeverity = k }, label = { Text(lbl, fontSize = 11.5.sp) })
+                            }
+                        }
+                        OutlinedTextField(incLocation, { if (it.length <= 240) incLocation = it }, label = { Text("Lokasi / Post") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(incEmergency, { incEmergency = it; if (it) incSeverity = "critical" })
+                            Text("Tandai Emergency & eskalasi segera", fontSize = 12.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedTextField(incNote, { if (it.length <= 2000) incNote = it }, label = { Text("Deskripsi insiden & tindakan awal") }, minLines = 3, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                    }
+                    "evidence" -> {
+                        Text("Lampirkan foto, video, atau PDF aktivitas shift.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                        OutlinedTextField(activityNote, { if (it.length <= 2000) activityNote = it }, label = { Text("Keterangan evidence") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf", "video/*")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(attachmentName?.let { "File: $it (Ganti)" } ?: "Pilih File Evidence (maks. 10 MB)")
+                        }
+                    }
+                    "activity" -> {
+                        OutlinedTextField(patrolArea, { if (it.length <= 160) patrolArea = it }, label = { Text("Area / Post") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(activityNote, { if (it.length <= 2000) activityNote = it }, label = { Text("Hasil observasi (kondisi pintu, lampu, keamanan)") }, minLines = 3, maxLines = 5, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(attachmentName?.let { "Lampiran: $it" } ?: "Tambah Foto / Dokumen (Opsional)")
+                        }
+                    }
+                    "gate" -> {
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("visitor" to "Visitor", "vehicle" to "Kendaraan", "goods" to "Barang").forEach { (k, lbl) ->
+                                FilterChip(selected = gateType == k, onClick = { gateType = k }, label = { Text(lbl, fontSize = 11.5.sp) })
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = gateDirection == "in", onClick = { gateDirection = "in" }, label = { Text("Masuk (IN)") })
+                            FilterChip(selected = gateDirection == "out", onClick = { gateDirection = "out" }, label = { Text("Keluar (OUT)") })
+                        }
+                        OutlinedTextField(visitorName, { if (it.length <= 160) visitorName = it }, label = { Text("Nama Visitor / Driver") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(vehiclePlate, { if (it.length <= 24) vehiclePlate = it }, label = { Text("Plat Nomor") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(vehicleType, { if (it.length <= 80) vehicleType = it }, label = { Text("Jenis Kendaraan") }, singleLine = true, modifier = Modifier.weight(1f))
+                        }
+                        OutlinedTextField(gateNote, { if (it.length <= 1000) gateNote = it }, label = { Text("Catatan") }, maxLines = 3, modifier = Modifier.fillMaxWidth())
+                    }
+                    "handover" -> {
+                        OutlinedTextField(areaCondition, { if (it.length <= 240) areaCondition = it }, label = { Text("Kondisi Area") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(pendingIssue, { if (it.length <= 240) pendingIssue = it }, label = { Text("Pending Issue") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Text("Kesiapan Peralatan", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checkHt, { checkHt = it }); Text("HT / Radio Ready", fontSize = 12.sp) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checkFlashlight, { checkFlashlight = it }); Text("Senter Ready", fontSize = 12.sp) }
+                        Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checkKeys, { checkKeys = it }); Text("Kunci / Access Card Ready", fontSize = 12.sp) }
+                        OutlinedTextField(handoverNote, { if (it.length <= 2000) handoverNote = it }, label = { Text("Catatan Handover") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
+                    }
+                }
+
+                feedback?.let { msg ->
+                    Text(msg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (feedbackErr) Color(0xFFDC2626) else Color(0xFF059669))
+                }
+
+                Button(
+                    enabled = !isSubmitting,
+                    onClick = {
+                        val body = JSONObject()
+                            .put("client_request_id", "mob-patrol-${UUID.randomUUID()}")
+                            .put("device_time", Instant.now().toString())
+                        when (activeMode) {
+                            "incident" -> {
+                                if (incLocation.trim().isBlank() || incNote.trim().isBlank()) {
+                                    feedback = "Lokasi dan deskripsi insiden wajib diisi."; feedbackErr = true; return@Button
+                                }
+                                body.put("category", "incident")
+                                    .put("event_type", incType)
+                                    .put("severity", if (incEmergency) "critical" else incSeverity)
+                                    .put("location", incLocation.trim())
+                                    .put("note", incNote.trim())
+                                if (incEmergency) body.put("is_emergency", true)
+                                if (gpsLat != null && gpsLng != null) {
+                                    body.put("lat", gpsLat).put("lng", gpsLng).put("gps_accuracy", gpsAccuracy?.toInt() ?: 0)
+                                } else {
+                                    onRequestGps()
+                                    body.put("gps_unavailable_reason", "gps_unavailable")
+                                }
+                            }
+                            "evidence" -> {
+                                if (attachmentBase64 == null) {
+                                    feedback = "Pilih file evidence terlebih dahulu."; feedbackErr = true; return@Button
+                                }
+                                body.put("category", "activity")
+                                    .put("event_type", "evidence")
+                                    .put("note", activityNote.trim().ifBlank { "Evidence operasional" })
+                                    .put("photo_base64", attachmentBase64)
+                                    .put("photo_filename", attachmentName ?: "evidence.jpg")
+                            }
+                            "activity" -> {
+                                if (activityNote.trim().isBlank()) {
+                                    feedback = "Hasil observasi wajib diisi."; feedbackErr = true; return@Button
+                                }
+                                body.put("category", "activity")
+                                    .put("event_type", "routine_patrol")
+                                    .put("patrol_area", patrolArea.trim())
+                                    .put("note", activityNote.trim())
+                                attachmentBase64?.let {
+                                    body.put("photo_base64", it).put("photo_filename", attachmentName ?: "ronde.jpg")
+                                }
+                            }
+                            "gate" -> {
+                                val plate = vehiclePlate.trim()
+                                val visitor = visitorName.trim()
+                                if (plate.isBlank() && !(gateType in setOf("visitor", "goods") && visitor.isNotBlank())) {
+                                    feedback = "Isi plat nomor, atau isi nama visitor/driver."; feedbackErr = true; return@Button
+                                }
+                                body.put("category", "gate")
+                                    .put("event_type", gateType)
+                                    .put("direction", gateDirection)
+                                    .put("visitor_name", visitor)
+                                    .put("vehicle_plate", plate)
+                                    .put("vehicle_type", vehicleType.trim())
+                                    .put("note", gateNote.trim())
+                            }
+                            "handover" -> {
+                                val checklist = JSONArray().apply {
+                                    if (checkHt) put("HT: Ready")
+                                    if (checkFlashlight) put("Senter: Ready")
+                                    if (checkKeys) put("Kunci: Ready")
+                                }
+                                if (checklist.length() == 0 && areaCondition.isBlank() && pendingIssue.isBlank() && handoverNote.isBlank()) {
+                                    feedback = "Lengkapi checklist, kondisi area, pending issue, atau catatan handover."; feedbackErr = true; return@Button
+                                }
+                                body.put("category", "handover")
+                                    .put("event_type", "handover")
+                                    .put("area_condition", areaCondition.trim())
+                                    .put("pending_issue", pendingIssue.trim())
+                                    .put("checklist", checklist)
+                                    .put("note", handoverNote.trim())
+                            }
+                        }
+
+                        isSubmitting = true
+                        feedback = null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runtime.auth.authorized(accountReference) {
+                                    runtime.api.employeeRequest("POST", "/patrol-ops/create", body, it.accessToken, it.deviceSessionId)
+                                }
+                            }
+                            isSubmitting = false
+                            when (res) {
+                                is MobileResult.Success -> {
+                                    incLocation = ""; incNote = ""; incEmergency = false
+                                    patrolArea = ""; activityNote = ""; attachmentBase64 = null; attachmentName = null
+                                    visitorName = ""; vehiclePlate = ""; vehicleType = ""; gateNote = ""
+                                    areaCondition = ""; pendingIssue = ""; handoverNote = ""
+                                    checkHt = false; checkFlashlight = false; checkKeys = false
+                                    feedback = res.value.optString("message", "Aktivitas patroli tersimpan.")
+                                    feedbackErr = false
+                                    loadTimeline()
+                                }
+                                is MobileResult.Failure -> {
+                                    feedback = res.error.message
+                                    feedbackErr = true
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                ) {
+                    Text(if (isSubmitting) "Menyimpan..." else "Simpan ke Patroli Ops", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Shift Timeline Card
+        AttendancePanel {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Timeline Shift Hari Ini", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                val items = timeline
+                if (items == null) {
+                    Text("Memuat timeline...", fontSize = 12.sp, color = AttendanceColors.Muted)
+                } else if (items.isEmpty()) {
+                    Text("Belum ada log patroli untuk hari ini.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                } else {
+                    items.take(30).forEach { ev ->
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFF8FAFC),
+                            border = BorderStroke(1.dp, if (ev.isEmergency) Color(0xFFEF4444) else Color(0xFFE2E8F0)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("${categoryTitle(ev.category)} · ${ev.status.uppercase()}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AttendanceColors.Navy)
+                                    Text(ev.createdAt.takeLast(8), fontSize = 10.5.sp, color = AttendanceColors.Muted)
+                                }
+                                Text(ev.note, fontSize = 12.sp, color = AttendanceColors.Navy)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (ev.isEmergency) PatrolBadge("EMERGENCY", Color(0xFFDC2626))
+                                    if (ev.severity.isNotBlank() && ev.category == "incident") PatrolBadge(ev.severity.uppercase(), Color(0xFFD97706))
+                                    if (ev.hasPhoto) PatrolBadge("Evidence", AttendanceColors.Blue)
+                                    if (ev.hasGps) PatrolBadge("GPS", Color(0xFF059669))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PatrolKpiChip(label: String, count: Int, accent: Color, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(10.dp), color = accent.copy(alpha = 0.08f), border = BorderStroke(1.dp, accent.copy(alpha = 0.25f))) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, fontSize = 10.sp, color = AttendanceColors.Muted, fontWeight = FontWeight.SemiBold)
+            Text(count.toString(), fontSize = 16.sp, color = accent, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
+private fun PatrolBadge(text: String, color: Color) {
+    Surface(shape = RoundedCornerShape(6.dp), color = color.copy(alpha = 0.12f)) {
+        Text(text, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color)
+    }
+}

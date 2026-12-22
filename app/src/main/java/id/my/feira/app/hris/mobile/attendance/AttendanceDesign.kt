@@ -75,7 +75,7 @@ internal object AttendanceColors {
 }
 
 internal fun isMockPage(name: String): Boolean = when (name.lowercase().trim()) {
-    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance", "tukar tugas", "tukar jaga", "logistik", "catatan logistik", "logistik & registrasi", "logistics", "id_card", "id card", "idcard", "kartu id" -> false
+    "presensi", "masuk / pulang", "antrean", "jadwal", "izin", "lembur", "overtime", "koreksi", "data record", "report", "notifikasi", "gaji", "persetujuan tim", "document", "profile", "laporan", "info update", "pengumuman", "finance", "tukar tugas", "tukar jaga", "logistik", "catatan logistik", "logistik & registrasi", "logistics", "id_card", "id card", "idcard", "kartu id", "guard tour", "guard_tour", "patroli ops", "patrol ops", "patrol_ops", "patroli", "komunikasi", "chat", "incident" -> false
     else -> true
 }
 
@@ -126,6 +126,15 @@ internal fun AttendanceDashboard(
     visitNoteText: String = "",
     onToggleVisitShare: () -> Unit = {},
     onVisitNoteChanged: (String) -> Unit = {},
+    emergencyDutyChecked: Boolean = false,
+    onToggleEmergencyDuty: (Boolean) -> Unit = {},
+    canGuardTourSetup: Boolean = false,
+    commChatEnabled: Boolean = true,
+    commAnnouncementEnabled: Boolean = true,
+    commIncidentEnabled: Boolean = true,
+    canBreakAction: Boolean = false,
+    onBreakStart: () -> Unit = {},
+    onBreakEnd: () -> Unit = {},
 ) {
     val colors = lightColorScheme(
         primary = AttendanceColors.Navy, secondary = AttendanceColors.Teal,
@@ -172,8 +181,13 @@ internal fun AttendanceDashboard(
             if (currentReceipt != null && currentReceipt.receiptId != lastHandledReceiptId) {
                 lastHandledReceiptId = currentReceipt.receiptId
                 val isCheckin = currentReceipt.action.equals("checkin", ignoreCase = true) ||
+                    currentReceipt.action.equals("break_start", ignoreCase = true) ||
                     currentReceipt.message.contains("masuk", ignoreCase = true)
-                val alertTitle = if (isCheckin) "Cek In Berhasil" else "Cek Out Berhasil"
+                val alertTitle = when (currentReceipt.action.lowercase()) {
+                    "break_start" -> "Break In Tercatat"
+                    "break_end" -> "Break Out Tercatat"
+                    else -> if (isCheckin) "Cek In Berhasil" else "Cek Out Berhasil"
+                }
 
                 val timeDisplay = when {
                     !currentReceipt.time.isNullOrBlank() && currentReceipt.time.count { it == ':' } >= 2 -> {
@@ -250,6 +264,10 @@ internal fun AttendanceDashboard(
                     activePage = "Izin"
                     activeSubTab = "form_izin"
                 }
+                "lembur", "overtime" -> {
+                    activePage = "Izin"
+                    activeSubTab = "lembur"
+                }
                 "document", "vault", "document vault" -> {
                     activePage = "Data record"
                     activeSubTab = "document"
@@ -272,6 +290,18 @@ internal fun AttendanceDashboard(
                 }
                 "persetujuan tim", "persetujuan_tim", "team approval", "team_approval", "danru" -> {
                     activePage = "Persetujuan Tim"
+                    activeSubTab = ""
+                }
+                "guard tour", "guard_tour" -> {
+                    activePage = "Guard Tour"
+                    activeSubTab = ""
+                }
+                "patroli ops", "patrol ops", "patrol_ops", "patroli" -> {
+                    activePage = "Patroli Ops"
+                    activeSubTab = ""
+                }
+                "komunikasi", "chat", "incident" -> {
+                    activePage = "Komunikasi"
                     activeSubTab = ""
                 }
                 else -> {
@@ -636,6 +666,30 @@ internal fun AttendanceDashboard(
                                         Spacer(Modifier.width(6.dp)); Text("Pindai QR Alternatif", fontSize = 12.sp)
                                     }
                                 }
+                                if (today?.overtimePolicy?.emergencyCheckinAvailable == true && today.dutyStatus == DutyStatus.OFF_DUTY) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (emergencyDutyChecked) Color(0xFFFFFBEB) else Color(0xFFF8FAFC),
+                                        border = BorderStroke(1.dp, if (emergencyDutyChecked) Color(0xFFF59E0B) else Color(0xFFE2E8F0)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Switch(
+                                                checked = emergencyDutyChecked,
+                                                onCheckedChange = onToggleEmergencyDuty,
+                                                enabled = !loading
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Check-in Penebalan / Darurat", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AttendanceColors.Navy)
+                                                Text("Hari Off / tanpa roster. Aktifkan bila bertugas atas perintah darurat PIC Client.", fontSize = 11.sp, color = AttendanceColors.Muted)
+                                            }
+                                        }
+                                    }
+                                }
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     AttendanceAction("MASUK", "Mulai bekerja", AttendanceGlyph.Enter,
                                         listOf(AttendanceColors.Teal, Color(0xFF37B3A9)), canCheckin, Modifier.weight(1f), onCheckin)
@@ -650,6 +704,114 @@ internal fun AttendanceDashboard(
                                         today.policy.requireSelfie && !hasSelfie -> "Selfie wajib diambil sebelum mengirim."
                                         else -> "Periksa persyaratan presensi sebelum mengirim."
                                     }, style = MaterialTheme.typography.bodySmall, color = AttendanceColors.Muted)
+                                }
+                            }
+                        }
+
+                        // Break Time Event-Based Panel (Fase 3)
+                        if (today?.breakStatus?.enabled == true) {
+                            val brk = today.breakStatus
+                            val canStartBreak = today.dutyStatus == DutyStatus.ON_DUTY && !brk.breakOpen && !brk.breakEnded && !loading && canBreakAction
+                            val canEndBreak = today.dutyStatus == DutyStatus.ON_DUTY && brk.breakOpen && !loading && canBreakAction
+                            AttendancePanel {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text("ISTIRAHAT KERJA (BREAK TIME)", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AttendanceColors.Teal, letterSpacing = 0.5.sp)
+                                            Text(brk.name?.ifBlank { null } ?: "Istirahat Event-Based", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                        }
+                                        val (badgeText, badgeBg, badgeFg) = when {
+                                            brk.breakOpen -> Triple("SEDANG BREAK", Color(0xFFFEF3C7), Color(0xFFB45309))
+                                            brk.breakEnded -> Triple("SELESAI", Color(0xFFECFDF5), Color(0xFF059669))
+                                            else -> Triple("TERSEDIA", Color(0xFFE0F2FE), Color(0xFF0284C7))
+                                        }
+                                        Surface(shape = RoundedCornerShape(8.dp), color = badgeBg) {
+                                            Text(badgeText, Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, color = badgeFg)
+                                        }
+                                    }
+                                    val timeInfo = buildString {
+                                        if (!brk.startTime.isNullOrBlank()) append("Mulai: ${brk.startTime}")
+                                        if (!brk.endTime.isNullOrBlank()) append(" · Selesai: ${brk.endTime}")
+                                        if (brk.minMinutes != null || brk.maxMinutes != null) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("Durasi ${brk.minMinutes ?: 0}-${brk.maxMinutes ?: 0} mnt")
+                                        }
+                                    }
+                                    if (timeInfo.isNotBlank()) {
+                                        Text(timeInfo, fontSize = 12.sp, color = AttendanceColors.Muted)
+                                    }
+                                    if (today.dutyStatus != DutyStatus.ON_DUTY) {
+                                        Text("Check-in terlebih dahulu untuk mencatat istirahat.", fontSize = 11.5.sp, color = AttendanceColors.Muted)
+                                    } else if (!brk.breakEnded) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Button(
+                                                onClick = onBreakStart,
+                                                enabled = canStartBreak,
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                                                modifier = Modifier.weight(1f).height(42.dp),
+                                            ) {
+                                                Text("Mulai Istirahat", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            }
+                                            Button(
+                                                onClick = onBreakEnd,
+                                                enabled = canEndBreak,
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
+                                                modifier = Modifier.weight(1f).height(42.dp),
+                                            ) {
+                                                Text("Selesai Istirahat", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quick cards untuk Guard Tour & Patroli Ops
+                        if (availableSections.any { it.equals("Guard Tour", true) } || availableSections.any { it.equals("Patroli Ops", true) }) {
+                            AttendancePanel {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("OPERASIONAL PATROLI LAPANGAN", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AttendanceColors.Blue, letterSpacing = 0.5.sp)
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (availableSections.any { it.equals("Guard Tour", true) }) {
+                                            Button(
+                                                onClick = { openSection("Guard Tour") },
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
+                                                modifier = Modifier.weight(1f).height(42.dp),
+                                            ) { Text("Guard Tour →", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
+                                        }
+                                        if (availableSections.any { it.equals("Patroli Ops", true) }) {
+                                            Button(
+                                                onClick = { openSection("Patroli Ops") },
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                                                modifier = Modifier.weight(1f).height(42.dp),
+                                            ) { Text("Patroli Ops →", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
+                                        }
+                                    }
+                                    if (availableSections.any { it.equals("Komunikasi", true) }) {
+                                        Button(
+                                            onClick = { openSection("Komunikasi") },
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Blue),
+                                            modifier = Modifier.fillMaxWidth().height(42.dp),
+                                        ) { Text("Komunikasi & Incident →", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
+                                    }
+                                }
+                            }
+                        } else if (availableSections.any { it.equals("Komunikasi", true) }) {
+                            AttendancePanel {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("KOMUNIKASI OPERASIONAL", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = AttendanceColors.Blue, letterSpacing = 0.5.sp)
+                                    Text("Chat tim, topik diskusi, pengumuman, dan pelaporan kejadian.", fontSize = 12.sp, color = AttendanceColors.Muted)
+                                    Button(
+                                        onClick = { openSection("Komunikasi") },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Blue),
+                                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                                    ) { Text("Buka Komunikasi & Incident →", fontWeight = FontWeight.Bold, fontSize = 12.5.sp) }
                                 }
                             }
                         }
@@ -812,6 +974,15 @@ internal fun AttendanceDashboard(
                         allowedLeaveTypes = allowedLeaveTypes,
                         today = today,
                     )
+                    "Lembur" -> IzinPage(
+                        accountReference = accountReference,
+                        initialSubTab = "lembur",
+                        leaveRequestEnabled = leaveRequestEnabled,
+                        leaveDisabledReason = leaveDisabledReason,
+                        bulkRegularizationEnabled = bulkRegularizationEnabled,
+                        allowedLeaveTypes = allowedLeaveTypes,
+                        today = today,
+                    )
                     "Koreksi" -> KoreksiPage(
                         accountReference = accountReference,
                         bulkRegularizationEnabled = bulkRegularizationEnabled,
@@ -820,6 +991,29 @@ internal fun AttendanceDashboard(
                     "Gaji" -> GajiPage(accountReference = accountReference)
                     "Tukar Tugas" -> ShiftSwapPage(accountReference = accountReference)
                     "Persetujuan Tim" -> TeamApprovalsPage(accountReference = accountReference, today = today)
+                    "Guard Tour" -> GuardTourPage(
+                        accountReference = accountReference,
+                        today = today,
+                        canSetupRequest = canGuardTourSetup,
+                        gpsLat = gpsLatitude,
+                        gpsLng = gpsLongitude,
+                        gpsAccuracy = gpsAccuracyMeters,
+                        onRequestGps = onCaptureGps,
+                    )
+                    "Patroli Ops" -> PatrolOpsPage(
+                        accountReference = accountReference,
+                        today = today,
+                        gpsLat = gpsLatitude,
+                        gpsLng = gpsLongitude,
+                        gpsAccuracy = gpsAccuracyMeters,
+                        onRequestGps = onCaptureGps,
+                    )
+                    "Komunikasi" -> CommunicationPage(
+                        accountReference = accountReference,
+                        canChat = commChatEnabled,
+                        canAnnouncement = commAnnouncementEnabled,
+                        canIncident = commIncidentEnabled,
+                    )
                     "Data record", "data record" -> DataRecordPage(
                         today = today,
                         selfieBitmap = selfieBitmap,
@@ -2065,6 +2259,10 @@ internal fun getAwamConfig(name: String): AwamButtonItem = when (name.lowercase(
     "masuk" -> AwamButtonItem("masuk", "MASUK", "Sentuh Foto Selfie", AttendanceGlyph.Enter, listOf(Color(0xFF059669), Color(0xFF10B981)), isPrimary = true)
     "pulang" -> AwamButtonItem("pulang", "PULANG", "Sentuh Foto Selfie", AttendanceGlyph.Exit, listOf(Color(0xFFDC2626), Color(0xFFEF4444)), isPrimary = true)
     "izin", "form izin", "form_izin" -> AwamButtonItem("form izin", "IZIN & CUTI", "Form Pengajuan", AttendanceGlyph.Document, listOf(Color(0xFFD97706), Color(0xFFF59E0B)))
+    "lembur", "overtime" -> AwamButtonItem("lembur", "LEMBUR", "Overtime & Duty", AttendanceGlyph.Clock, listOf(Color(0xFFB45309), Color(0xFFF59E0B)))
+    "guard tour", "guard_tour" -> AwamButtonItem("guard tour", "GUARD TOUR", "Ronde Checkpoint", AttendanceGlyph.Shield, listOf(Color(0xFF0F766E), Color(0xFF14B8A6)))
+    "patroli ops", "patrol ops", "patrol_ops", "patroli" -> AwamButtonItem("patroli ops", "PATROLI OPS", "Insiden & Handover", AttendanceGlyph.Shield, listOf(Color(0xFF1D4ED8), Color(0xFF3B82F6)))
+    "komunikasi", "chat", "incident" -> AwamButtonItem("komunikasi", "KOMUNIKASI", "Chat & Incident", AttendanceGlyph.Bell, listOf(Color(0xFF0284C7), Color(0xFF0EA5E9)))
     "koreksi", "form koreksi", "form_koreksi" -> AwamButtonItem("koreksi", "KOREKSI", "Jam Kehadiran", AttendanceGlyph.Clock, listOf(Color(0xFFEA580C), Color(0xFFFB923C)))
     "gaji", "finance" -> AwamButtonItem("gaji", "SLIP GAJI", "Rincian Gaji", AttendanceGlyph.Records, listOf(Color(0xFF0F766E), Color(0xFF14B8A6)))
     "notifikasi", "info update", "info_update", "pemberitahuan" -> AwamButtonItem("notifikasi", "NOTIFIKASI", "Pemberitahuan", AttendanceGlyph.Bell, listOf(Color(0xFF7C3AED), Color(0xFF8B5CF6)))
