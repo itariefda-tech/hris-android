@@ -1117,7 +1117,7 @@ internal fun IzinPage(
                 Surface(
                     onClick = { activeSubTab = "lembur" },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (activeSubTab == "lembur") AttendanceColors.Navy else Color.Transparent,
+                    color = if (activeSubTab == "lembur") AttendanceColors.Teal else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1128,7 +1128,7 @@ internal fun IzinPage(
                 Surface(
                     onClick = { activeSubTab = "form_koreksi" },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (activeSubTab == "form_koreksi") AttendanceColors.Navy else Color.Transparent,
+                    color = if (activeSubTab == "form_koreksi") AttendanceColors.Teal else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1139,7 +1139,7 @@ internal fun IzinPage(
                 Surface(
                     onClick = { activeSubTab = "riwayat" },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (activeSubTab == "riwayat") AttendanceColors.Navy else Color.Transparent,
+                    color = if (activeSubTab == "riwayat") AttendanceColors.Teal else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {

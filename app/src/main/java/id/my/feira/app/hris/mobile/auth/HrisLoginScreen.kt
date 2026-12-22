@@ -134,7 +134,7 @@ fun HrisLoginScreen(
             val logoToCardGap = if (compactHeight) 8.dp else if (mediumHeight) 12.dp else 18.dp
             val cardVerticalPad = if (compactHeight) 12.dp else if (mediumHeight) 16.dp else 20.dp
             val cardItemGap = if (compactHeight) 8.dp else if (mediumHeight) 10.dp else 12.dp
-            val logoWidth = if (compactHeight) 148.dp else if (mediumHeight) 168.dp else 188.dp
+            val logoWidth = if (compactHeight) 111.dp else if (mediumHeight) 126.dp else 141.dp
 
             AuthBackdrop(Modifier.matchParentSize(), dark)
             Column(
@@ -329,7 +329,7 @@ internal fun SingleLineAuthText(
 }
 
 @Composable
-internal fun CompanyIdentity(logoWidth: androidx.compose.ui.unit.Dp = 188.dp) {
+internal fun CompanyIdentity(logoWidth: androidx.compose.ui.unit.Dp = 141.dp) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val logoShimmer = rememberInfiniteTransition(label = "auth-logo-shimmer")
         val logoSweep by logoShimmer.animateFloat(

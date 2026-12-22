@@ -250,8 +250,8 @@ internal fun OvertimeSection(
                                 }
                             },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (active) AttendanceColors.Navy else Color.White,
-                            border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                            color = if (active) AttendanceColors.Teal else Color.White,
+                            border = BorderStroke(1.dp, if (active) AttendanceColors.Teal else Color(0xFFCBD5E1)),
                         ) {
                             Text(
                                 label,
@@ -279,8 +279,8 @@ internal fun OvertimeSection(
                                         feedbackMessage = null
                                     },
                                     shape = RoundedCornerShape(9.dp),
-                                    color = if (subActive) AttendanceColors.Blue else Color(0xFFF8FAFC),
-                                    border = BorderStroke(1.dp, if (subActive) AttendanceColors.Blue else Color(0xFFCBD5E1)),
+                                    color = if (subActive) AttendanceColors.Navy else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (subActive) AttendanceColors.Navy else Color(0xFFCBD5E1)),
                                 ) {
                                     Text(
                                         subLabel,
@@ -566,7 +566,7 @@ internal fun OvertimeSection(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
+                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
                     ) {
                         Text(if (isSubmitting) "Mengirim..." else "Kirim Pengajuan", fontWeight = FontWeight.Bold)
                     }

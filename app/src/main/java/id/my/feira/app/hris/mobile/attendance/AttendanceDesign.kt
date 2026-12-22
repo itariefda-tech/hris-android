@@ -391,8 +391,8 @@ internal fun AttendanceDashboard(
                                         "Logo Group Mitra Indonesia",
                                         contentScale = ContentScale.Fit,
                                         modifier = Modifier
-                                            .width(104.dp)
-                                            .height(50.dp)
+                                            .width(78.dp)
+                                            .height(38.dp)
                                             .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
                                             .drawWithContent {
                                                 drawContent()

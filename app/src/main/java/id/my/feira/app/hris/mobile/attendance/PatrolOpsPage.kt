@@ -229,8 +229,8 @@ internal fun PatrolOpsPage(
                         Surface(
                             onClick = { activeMode = key; feedback = null },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (active) AttendanceColors.Navy else Color.White,
-                            border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                            color = if (active) AttendanceColors.Teal else Color.White,
+                            border = BorderStroke(1.dp, if (active) AttendanceColors.Teal else Color(0xFFCBD5E1)),
                         ) {
                             Text(
                                 label,
@@ -252,8 +252,8 @@ internal fun PatrolOpsPage(
                                 Surface(
                                     onClick = { incType = k },
                                     shape = RoundedCornerShape(9.dp),
-                                    color = if (active) AttendanceColors.Blue else Color(0xFFF8FAFC),
-                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Blue else Color(0xFFCBD5E1)),
+                                    color = if (active) AttendanceColors.Navy else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
                                 ) {
                                     Text(
                                         lbl,
@@ -272,8 +272,8 @@ internal fun PatrolOpsPage(
                                 Surface(
                                     onClick = { incSeverity = k },
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (active) AttendanceColors.Navy.copy(alpha = 0.12f) else Color.White,
-                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                                    color = if (active) Color(0xFFE2E8F0) else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (active) Color(0xFF94A3B8) else Color(0xFFCBD5E1)),
                                 ) {
                                     Text(
                                         lbl,
@@ -295,15 +295,31 @@ internal fun PatrolOpsPage(
                     "evidence" -> {
                         Text("Lampirkan foto, video, atau PDF aktivitas shift.", fontSize = 12.sp, color = AttendanceColors.Muted)
                         OutlinedTextField(activityNote, { if (it.length <= 2000) activityNote = it }, label = { Text("Keterangan evidence") }, minLines = 2, maxLines = 4, modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf", "video/*")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(attachmentName?.let { "File: $it (Ganti)" } ?: "Pilih File Evidence (maks. 10 MB)")
+                        OutlinedButton(
+                            onClick = { filePicker.launch(arrayOf("image/*", "application/pdf", "video/*")) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color(0xFFF1F5F9),
+                                contentColor = AttendanceColors.Navy,
+                            ),
+                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        ) {
+                            Text(attachmentName?.let { "File: $it (Ganti)" } ?: "Pilih File Evidence (maks. 10 MB)", fontWeight = FontWeight.SemiBold)
                         }
                     }
                     "activity" -> {
                         OutlinedTextField(patrolArea, { if (it.length <= 160) patrolArea = it }, label = { Text("Area / Post") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(activityNote, { if (it.length <= 2000) activityNote = it }, label = { Text("Hasil observasi (kondisi pintu, lampu, keamanan)") }, minLines = 3, maxLines = 5, modifier = Modifier.fillMaxWidth())
-                        OutlinedButton(onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(attachmentName?.let { "Lampiran: $it" } ?: "Tambah Foto / Dokumen (Opsional)")
+                        OutlinedButton(
+                            onClick = { filePicker.launch(arrayOf("image/*", "application/pdf")) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color(0xFFF1F5F9),
+                                contentColor = AttendanceColors.Navy,
+                            ),
+                            border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                        ) {
+                            Text(attachmentName?.let { "Lampiran: $it" } ?: "Tambah Foto / Dokumen (Opsional)", fontWeight = FontWeight.SemiBold)
                         }
                     }
                     "gate" -> {
@@ -313,8 +329,8 @@ internal fun PatrolOpsPage(
                                 Surface(
                                     onClick = { gateType = k },
                                     shape = RoundedCornerShape(9.dp),
-                                    color = if (active) AttendanceColors.Blue else Color(0xFFF8FAFC),
-                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Blue else Color(0xFFCBD5E1)),
+                                    color = if (active) AttendanceColors.Navy else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
                                 ) {
                                     Text(
                                         lbl,
@@ -332,8 +348,8 @@ internal fun PatrolOpsPage(
                                 Surface(
                                     onClick = { gateDirection = k },
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (active) AttendanceColors.Navy.copy(alpha = 0.12f) else Color.White,
-                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                                    color = if (active) Color(0xFFE2E8F0) else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (active) Color(0xFF94A3B8) else Color(0xFFCBD5E1)),
                                 ) {
                                     Text(
                                         lbl,
@@ -473,7 +489,7 @@ internal fun PatrolOpsPage(
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(44.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
+                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
                 ) {
                     Text(if (isSubmitting) "Menyimpan..." else "Simpan ke Patroli Ops", fontWeight = FontWeight.Bold)
                 }
