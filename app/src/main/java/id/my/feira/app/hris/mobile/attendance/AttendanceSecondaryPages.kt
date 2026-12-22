@@ -936,9 +936,10 @@ internal fun IzinPage(
     val canEditReg = !isSubmittingReg && pendingReg == null
 
     // --- State Riwayat Gabungan ---
-    var historyFilter by remember { mutableStateOf("all") } // "all" | "leave" | "reg"
+    var historyFilter by remember { mutableStateOf("all") } // "all" | "leave" | "overtime" | "reg"
     var leaveHistory by remember(accountReference) { mutableStateOf<List<AttendanceLeaveItem>?>(null) }
     var regHistory by remember(accountReference) { mutableStateOf<List<AttendanceRegularizationItem>?>(null) }
+    var overtimeHistory by remember(accountReference) { mutableStateOf<List<OvertimeAuthorizationItem>?>(null) }
     var isLoadingHistory by remember { mutableStateOf(false) }
     var historyError by remember { mutableStateOf<String?>(null) }
 
@@ -969,18 +970,23 @@ internal fun IzinPage(
             val regResult = withContext(Dispatchers.IO) {
                 runtime.auth.authorized(accountReference) { runtime.api.getRegularizations(it.accessToken, it.deviceSessionId) }
             }
+            val otResult = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(accountReference) { runtime.api.employeeRequest("GET", "/overtime/authorizations?limit=30", null, it.accessToken, it.deviceSessionId) }
+            }
             isLoadingHistory = false
             if (leaveResult is MobileResult.Success) leaveHistory = leaveResult.value
             if (regResult is MobileResult.Success) regHistory = regResult.value
+            if (otResult is MobileResult.Success) overtimeHistory = parseOvertimeHistory(otResult.value)
             historyError = listOfNotNull(
                 (leaveResult as? MobileResult.Failure)?.let { "Riwayat izin: ${it.error.message}" },
                 (regResult as? MobileResult.Failure)?.let { "Riwayat koreksi: ${it.error.message}" },
+                (otResult as? MobileResult.Failure)?.let { "Riwayat lembur: ${it.error.message}" },
             ).joinToString("\n").takeIf { it.isNotBlank() }
         }
     }
 
     LaunchedEffect(activeSubTab) {
-        if (activeSubTab == "riwayat" && (leaveHistory == null || regHistory == null)) {
+        if (activeSubTab == "riwayat" && (leaveHistory == null || regHistory == null || overtimeHistory == null)) {
             loadHistory()
         }
     }
@@ -1111,7 +1117,7 @@ internal fun IzinPage(
                 Surface(
                     onClick = { activeSubTab = "lembur" },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (activeSubTab == "lembur") AttendanceColors.Teal else Color.Transparent,
+                    color = if (activeSubTab == "lembur") AttendanceColors.Navy else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1122,7 +1128,7 @@ internal fun IzinPage(
                 Surface(
                     onClick = { activeSubTab = "form_koreksi" },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (activeSubTab == "form_koreksi") AttendanceColors.Teal else Color.Transparent,
+                    color = if (activeSubTab == "form_koreksi") AttendanceColors.Navy else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1133,7 +1139,7 @@ internal fun IzinPage(
                 Surface(
                     onClick = { activeSubTab = "riwayat" },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (activeSubTab == "riwayat") AttendanceColors.Teal else Color.Transparent,
+                    color = if (activeSubTab == "riwayat") AttendanceColors.Navy else Color.Transparent,
                     modifier = Modifier.weight(1f).height(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -1146,7 +1152,12 @@ internal fun IzinPage(
 
         when (activeSubTab) {
             "lembur" -> {
-                OvertimeSection(accountReference = accountReference, today = today)
+                OvertimeSection(
+                    accountReference = accountReference,
+                    today = today,
+                    showHistory = false,
+                    onSubmitted = { loadHistory() },
+                )
             }
             "form_izin" -> {
                 AttendancePanel(warm = true) {
@@ -2041,7 +2052,7 @@ internal fun IzinPage(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Header & Filter Row
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Riwayat Izin & Koreksi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                        Text("Riwayat Izin, Lembur & Koreksi", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
                         OutlinedButton(onClick = { loadHistory() }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
                             AttendanceIcon(AttendanceGlyph.Refresh, Modifier.size(12.dp), AttendanceColors.Navy)
                             Spacer(Modifier.width(4.dp))
@@ -2049,11 +2060,11 @@ internal fun IzinPage(
                         }
                     }
 
-                    // Filter Chips (Semua, Izin, Koreksi)
+                    // Filter Chips (Semua, Izin, Lembur, Koreksi)
                     Text("Menampilkan hingga 30 pengajuan terbaru per kategori.", fontSize = 12.sp, color = AttendanceColors.Muted)
                     historyError?.let { Notice(it, true) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("all" to "Semua", "leave" to "Izin / Cuti", "reg" to "Koreksi Presensi").forEach { (filterKey, label) ->
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("all" to "Semua", "leave" to "Izin / Cuti", "overtime" to "Lembur", "reg" to "Koreksi Presensi").forEach { (filterKey, label) ->
                             val isSelected = historyFilter == filterKey
                             Surface(
                                 onClick = { historyFilter = filterKey },
@@ -2068,17 +2079,18 @@ internal fun IzinPage(
                         }
                     }
 
-                    if (isLoadingHistory && leaveHistory == null && regHistory == null) {
+                    if (isLoadingHistory && leaveHistory == null && regHistory == null && overtimeHistory == null) {
                         Surface(shape = RoundedCornerShape(14.dp), color = Color.White, modifier = Modifier.fillMaxWidth()) {
                             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = AttendanceColors.Teal, modifier = Modifier.size(28.dp))
+                                CircularProgressIndicator(color = AttendanceColors.Navy, modifier = Modifier.size(28.dp))
                             }
                         }
                     } else {
                         val leaves = if (historyFilter == "all" || historyFilter == "leave") leaveHistory.orEmpty() else emptyList()
+                        val overtimes = if (historyFilter == "all" || historyFilter == "overtime") overtimeHistory.orEmpty() else emptyList()
                         val regs = if (historyFilter == "all" || historyFilter == "reg") regHistory.orEmpty() else emptyList()
 
-                        if (leaves.isEmpty() && regs.isEmpty() && historyError == null) {
+                        if (leaves.isEmpty() && overtimes.isEmpty() && regs.isEmpty() && historyError == null) {
                             Surface(shape = RoundedCornerShape(14.dp), color = Color.White, border = BorderStroke(1.dp, Color(0xFFE2E8F0)), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     AttendanceIcon(AttendanceGlyph.Document, Modifier.size(32.dp), AttendanceColors.Muted)
@@ -2087,6 +2099,13 @@ internal fun IzinPage(
                                 }
                             }
                         } else {
+                            if (overtimes.isNotEmpty()) {
+                                OvertimeHistoryList(
+                                    history = overtimes,
+                                    accountReference = accountReference,
+                                    onReload = { loadHistory() },
+                                )
+                            }
                             // Render Leaves
                             leaves.forEach { item ->
                                 val (statusText, statusBg, statusColor) = when (item.status.uppercase()) {

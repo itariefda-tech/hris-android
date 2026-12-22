@@ -225,11 +225,21 @@ internal fun PatrolOpsPage(
                 )
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     modes.forEach { (key, label) ->
-                        FilterChip(
-                            selected = activeMode == key,
+                        val active = activeMode == key
+                        Surface(
                             onClick = { activeMode = key; feedback = null },
-                            label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
-                        )
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (active) AttendanceColors.Navy else Color.White,
+                            border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                        ) {
+                            Text(
+                                label,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.White else AttendanceColors.Navy,
+                            )
+                        }
                     }
                 }
 
@@ -238,13 +248,41 @@ internal fun PatrolOpsPage(
                         Text("Jenis Insiden", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("security" to "Keamanan", "hazard" to "Hazard", "medical" to "Medis", "fire" to "Kebakaran", "emergency" to "Emergency").forEach { (k, lbl) ->
-                                FilterChip(selected = incType == k, onClick = { incType = k }, label = { Text(lbl, fontSize = 11.5.sp) })
+                                val active = incType == k
+                                Surface(
+                                    onClick = { incType = k },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (active) AttendanceColors.Blue else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Blue else Color(0xFFCBD5E1)),
+                                ) {
+                                    Text(
+                                        lbl,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) Color.White else AttendanceColors.Navy,
+                                    )
+                                }
                             }
                         }
                         Text("Severity", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("warning" to "Warning", "high" to "High", "critical" to "Critical").forEach { (k, lbl) ->
-                                FilterChip(selected = incSeverity == k, onClick = { incSeverity = k }, label = { Text(lbl, fontSize = 11.5.sp) })
+                                val active = incSeverity == k
+                                Surface(
+                                    onClick = { incSeverity = k },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) AttendanceColors.Navy.copy(alpha = 0.12f) else Color.White,
+                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                                ) {
+                                    Text(
+                                        lbl,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (active) AttendanceColors.Navy else AttendanceColors.Muted,
+                                    )
+                                }
                             }
                         }
                         OutlinedTextField(incLocation, { if (it.length <= 240) incLocation = it }, label = { Text("Lokasi / Post") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -271,12 +309,41 @@ internal fun PatrolOpsPage(
                     "gate" -> {
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf("visitor" to "Visitor", "vehicle" to "Kendaraan", "goods" to "Barang").forEach { (k, lbl) ->
-                                FilterChip(selected = gateType == k, onClick = { gateType = k }, label = { Text(lbl, fontSize = 11.5.sp) })
+                                val active = gateType == k
+                                Surface(
+                                    onClick = { gateType = k },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (active) AttendanceColors.Blue else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Blue else Color(0xFFCBD5E1)),
+                                ) {
+                                    Text(
+                                        lbl,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) Color.White else AttendanceColors.Navy,
+                                    )
+                                }
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = gateDirection == "in", onClick = { gateDirection = "in" }, label = { Text("Masuk (IN)") })
-                            FilterChip(selected = gateDirection == "out", onClick = { gateDirection = "out" }, label = { Text("Keluar (OUT)") })
+                            listOf("in" to "Masuk (IN)", "out" to "Keluar (OUT)").forEach { (k, lbl) ->
+                                val active = gateDirection == k
+                                Surface(
+                                    onClick = { gateDirection = k },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) AttendanceColors.Navy.copy(alpha = 0.12f) else Color.White,
+                                    border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
+                                ) {
+                                    Text(
+                                        lbl,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (active) AttendanceColors.Navy else AttendanceColors.Muted,
+                                    )
+                                }
+                            }
                         }
                         OutlinedTextField(visitorName, { if (it.length <= 160) visitorName = it }, label = { Text("Nama Visitor / Driver") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -406,7 +473,7 @@ internal fun PatrolOpsPage(
                         }
                     },
                     modifier = Modifier.fillMaxWidth().height(44.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                    colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
                 ) {
                     Text(if (isSubmitting) "Menyimpan..." else "Simpan ke Patroli Ops", fontWeight = FontWeight.Bold)
                 }

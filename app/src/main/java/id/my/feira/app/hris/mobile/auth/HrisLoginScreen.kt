@@ -134,7 +134,7 @@ fun HrisLoginScreen(
             val logoToCardGap = if (compactHeight) 8.dp else if (mediumHeight) 12.dp else 18.dp
             val cardVerticalPad = if (compactHeight) 12.dp else if (mediumHeight) 16.dp else 20.dp
             val cardItemGap = if (compactHeight) 8.dp else if (mediumHeight) 10.dp else 12.dp
-            val logoSize = if (compactHeight) 132.dp else if (mediumHeight) 150.dp else 168.dp
+            val logoWidth = if (compactHeight) 148.dp else if (mediumHeight) 168.dp else 188.dp
 
             AuthBackdrop(Modifier.matchParentSize(), dark)
             Column(
@@ -144,7 +144,7 @@ fun HrisLoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-                    CompanyIdentity(logoSize = logoSize)
+                    CompanyIdentity(logoWidth = logoWidth)
                     Spacer(Modifier.height(logoToCardGap))
                     Surface(
                         shape = RoundedCornerShape(28.dp),
@@ -329,7 +329,7 @@ internal fun SingleLineAuthText(
 }
 
 @Composable
-internal fun CompanyIdentity(logoSize: androidx.compose.ui.unit.Dp = 168.dp) {
+internal fun CompanyIdentity(logoWidth: androidx.compose.ui.unit.Dp = 188.dp) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val logoShimmer = rememberInfiniteTransition(label = "auth-logo-shimmer")
         val logoSweep by logoShimmer.animateFloat(
@@ -344,8 +344,10 @@ internal fun CompanyIdentity(logoSize: androidx.compose.ui.unit.Dp = 168.dp) {
         Image(
             painterResource(R.drawable.gmi_logo),
             contentDescription = "Logo Group Mitra Indonesia",
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
             modifier = Modifier
-                .size(logoSize)
+                .width(logoWidth)
+                .height(logoWidth * 0.48f)
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()

@@ -83,7 +83,7 @@ private fun JSONObject.optCleanString(key: String): String? {
     return optString(key).takeIf { it.isNotBlank() && it != "null" }
 }
 
-private fun parseOvertimeHistory(data: JSONObject): List<OvertimeAuthorizationItem> {
+internal fun parseOvertimeHistory(data: JSONObject): List<OvertimeAuthorizationItem> {
     val arr = data.optJSONArray("items") ?: JSONArray()
     return (0 until arr.length()).mapNotNull { i ->
         val obj = arr.optJSONObject(i) ?: return@mapNotNull null
@@ -117,6 +117,8 @@ private fun parseOvertimeHistory(data: JSONObject): List<OvertimeAuthorizationIt
 internal fun OvertimeSection(
     accountReference: String,
     today: AttendanceTodayContext? = null,
+    showHistory: Boolean = false,
+    onSubmitted: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -124,6 +126,7 @@ internal fun OvertimeSection(
     val dateFormatter = remember { DateTimeFormatter.ofPattern("dd-MM-yyyy") }
 
     var kind by remember { mutableStateOf("hours") } // "hours" | "duty" | "post_checkout" | "post_duty"
+    var postSubKind by remember { mutableStateOf("post_checkout") }
     var hoursText by remember { mutableStateOf("2") }
     var dutyDate by remember { mutableStateOf<LocalDate?>(LocalDate.now()) }
     var dutyMode by remember { mutableStateOf("addition") }
@@ -220,21 +223,35 @@ internal fun OvertimeSection(
                     }
                 }
 
-                // 4-mode toggle aligned with DSBEV1
+                // Level 1 Tabs: Jam | Hari | Setelah Check-out (Level 2: Jam | Hari)
+                val hasPostGroup = showPostCheckoutTab || showPostDutyTab
+                val activeTopTab = if (kind == "post_checkout" || kind == "post_duty") "post_group" else kind
                 val kindOptions = buildList {
-                    add("hours" to "Tambahan Jam")
-                    add("duty" to "1 Hari Duty")
-                    if (showPostCheckoutTab) add("post_checkout" to "Setelah Check-out")
-                    if (showPostDutyTab) add("post_duty" to "Duty Darurat")
+                    add("hours" to "Jam")
+                    add("duty" to "Hari")
+                    if (hasPostGroup) add("post_group" to "Setelah Check-out")
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     kindOptions.forEach { (id, label) ->
-                        val active = kind == id
+                        val active = activeTopTab == id
                         Surface(
-                            onClick = { kind = id; feedbackMessage = null },
+                            onClick = {
+                                feedbackMessage = null
+                                kind = if (id == "post_group") {
+                                    val resolved = when {
+                                        postSubKind == "post_duty" && showPostDutyTab -> "post_duty"
+                                        showPostCheckoutTab -> "post_checkout"
+                                        else -> "post_duty"
+                                    }
+                                    postSubKind = resolved
+                                    resolved
+                                } else {
+                                    id
+                                }
+                            },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (active) AttendanceColors.Teal else Color.White,
-                            border = BorderStroke(1.dp, if (active) AttendanceColors.Teal else Color(0xFFCBD5E1)),
+                            color = if (active) AttendanceColors.Navy else Color.White,
+                            border = BorderStroke(1.dp, if (active) AttendanceColors.Navy else Color(0xFFCBD5E1)),
                         ) {
                             Text(
                                 label,
@@ -243,6 +260,37 @@ internal fun OvertimeSection(
                                 fontSize = 12.sp,
                                 color = if (active) Color.White else AttendanceColors.Navy,
                             )
+                        }
+                    }
+                }
+                if (activeTopTab == "post_group") {
+                    val subOptions = buildList {
+                        if (showPostCheckoutTab) add("post_checkout" to "Jam")
+                        if (showPostDutyTab) add("post_duty" to "Hari")
+                    }
+                    if (subOptions.isNotEmpty()) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            subOptions.forEach { (subId, subLabel) ->
+                                val subActive = kind == subId
+                                Surface(
+                                    onClick = {
+                                        kind = subId
+                                        postSubKind = subId
+                                        feedbackMessage = null
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (subActive) AttendanceColors.Blue else Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, if (subActive) AttendanceColors.Blue else Color(0xFFCBD5E1)),
+                                ) {
+                                    Text(
+                                        subLabel,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = if (subActive) Color.White else AttendanceColors.Navy,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -505,9 +553,10 @@ internal fun OvertimeSection(
                                 when (res) {
                                     is MobileResult.Success -> {
                                         reason = ""
-                                        feedbackMessage = "Pengajuan overtime terkirim ke PIC Client."
+                                        feedbackMessage = "Pengajuan overtime terkirim."
                                         isFeedbackError = false
                                         loadAll()
+                                        onSubmitted()
                                     }
                                     is MobileResult.Failure -> {
                                         feedbackMessage = res.error.message
@@ -517,73 +566,90 @@ internal fun OvertimeSection(
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Teal),
+                        colors = ButtonDefaults.buttonColors(containerColor = AttendanceColors.Navy),
                     ) {
-                        Text(if (isSubmitting) "Mengirim..." else "Kirim ke PIC Client", fontWeight = FontWeight.Bold)
+                        Text(if (isSubmitting) "Mengirim..." else "Kirim Pengajuan", fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Riwayat Otorisasi Overtime
-        AttendancePanel {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Riwayat Otorisasi Overtime", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
-                val list = history
-                if (list == null) {
-                    Text("Memuat riwayat overtime...", fontSize = 12.sp, color = AttendanceColors.Muted)
-                } else if (list.isEmpty()) {
-                    Text("Belum ada pengajuan otorisasi overtime.", fontSize = 12.sp, color = AttendanceColors.Muted)
-                } else {
-                    list.forEach { item ->
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                            modifier = Modifier.fillMaxWidth(),
+        if (showHistory) {
+            AttendancePanel {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Riwayat Otorisasi Overtime", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AttendanceColors.Navy)
+                    OvertimeHistoryList(
+                        history = history,
+                        accountReference = accountReference,
+                        onReload = { loadAll() },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun OvertimeHistoryList(
+    history: List<OvertimeAuthorizationItem>?,
+    accountReference: String,
+    onReload: () -> Unit,
+) {
+    val appContext = LocalContext.current.applicationContext
+    val runtime = remember { MobileRuntime.from(appContext) }
+    val scope = rememberCoroutineScope()
+    val list = history
+    if (list == null) {
+        Text("Memuat riwayat overtime...", fontSize = 12.sp, color = AttendanceColors.Muted)
+    } else if (list.isEmpty()) {
+        Text("Belum ada pengajuan otorisasi overtime.", fontSize = 12.sp, color = AttendanceColors.Muted)
+    } else {
+        list.forEach { item ->
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFF8FAFC),
+                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        val kindTitle = when {
+                            item.authorizationType == "duty" && item.approvalTiming == "post_checkout" -> "Setelah Check-out · Hari"
+                            item.authorizationType == "duty" -> "Hari"
+                            item.approvalTiming == "post_checkout" -> "Setelah Check-out · Jam"
+                            else -> "Jam"
+                        }
+                        Text("${item.workDate} · $kindTitle", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AttendanceColors.Navy)
+                        val badgeColor = when (item.status.uppercase()) {
+                            "APPROVED" -> Color(0xFF059669)
+                            "REJECTED" -> Color(0xFFDC2626)
+                            "CANCELLED" -> Color(0xFF64748B)
+                            else -> Color(0xFFD97706)
+                        }
+                        Text(item.status.uppercase(), fontWeight = FontWeight.Bold, fontSize = 11.sp, color = badgeColor)
+                    }
+                    val durText = buildString {
+                        if (item.requestedMinutes > 0) append("Diajukan: ${formatDurationLabel(item.requestedMinutes)}")
+                        item.approvedMinutes?.let { if (it > 0) append(" · Disetujui: ${formatDurationLabel(it)}") }
+                    }
+                    if (durText.isNotBlank()) Text(durText, fontSize = 11.5.sp, color = AttendanceColors.Navy)
+                    item.reason?.let { Text(it, fontSize = 11.5.sp, color = AttendanceColors.Muted) }
+                    item.rejectionReason?.let { Text("Alasan tolak: $it", fontSize = 11.sp, color = Color(0xFFDC2626)) }
+                    if (item.canCancel) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    val res = withContext(Dispatchers.IO) {
+                                        runtime.auth.authorized(accountReference) {
+                                            runtime.api.employeeRequest("POST", "/overtime/authorizations/${item.id}/cancel", JSONObject(), it.accessToken, it.deviceSessionId)
+                                        }
+                                    }
+                                    if (res is MobileResult.Success) onReload()
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                         ) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    val kindTitle = when {
-                                        item.authorizationType == "duty" && item.approvalTiming == "post_checkout" -> "Duty Darurat"
-                                        item.authorizationType == "duty" -> "1 Hari Duty"
-                                        item.approvalTiming == "post_checkout" -> "Lembur Aktual"
-                                        else -> "Tambahan Jam"
-                                    }
-                                    Text("${item.workDate} · $kindTitle", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = AttendanceColors.Navy)
-                                    val badgeColor = when (item.status.uppercase()) {
-                                        "APPROVED" -> Color(0xFF059669)
-                                        "REJECTED" -> Color(0xFFDC2626)
-                                        "CANCELLED" -> Color(0xFF64748B)
-                                        else -> Color(0xFFD97706)
-                                    }
-                                    Text(item.status.uppercase(), fontWeight = FontWeight.Bold, fontSize = 11.sp, color = badgeColor)
-                                }
-                                val durText = buildString {
-                                    if (item.requestedMinutes > 0) append("Diajukan: ${formatDurationLabel(item.requestedMinutes)}")
-                                    item.approvedMinutes?.let { if (it > 0) append(" · Disetujui: ${formatDurationLabel(it)}") }
-                                }
-                                if (durText.isNotBlank()) Text(durText, fontSize = 11.5.sp, color = AttendanceColors.Navy)
-                                item.reason?.let { Text(it, fontSize = 11.5.sp, color = AttendanceColors.Muted) }
-                                item.rejectionReason?.let { Text("Alasan tolak: $it", fontSize = 11.sp, color = Color(0xFFDC2626)) }
-                                if (item.canCancel) {
-                                    TextButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val res = withContext(Dispatchers.IO) {
-                                                    runtime.auth.authorized(accountReference) {
-                                                        runtime.api.employeeRequest("POST", "/overtime/authorizations/${item.id}/cancel", JSONObject(), it.accessToken, it.deviceSessionId)
-                                                    }
-                                                }
-                                                if (res is MobileResult.Success) loadAll()
-                                            }
-                                        },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    ) {
-                                        Text("Batalkan Pengajuan", fontSize = 11.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
+                            Text("Batalkan Pengajuan", fontSize = 11.5.sp, color = Color(0xFFDC2626), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
