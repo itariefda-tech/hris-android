@@ -144,18 +144,18 @@ fun HrisLoginScreen(
                         Column(Modifier.authFormPattern(dark)) {
                             Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    SingleLineAuthText("HRIS MOBILE CLIENT", style = TextStyle(
+                                    SingleLineAuthText("One-HR HRIS Mobile", style = TextStyle(
                                         brush = Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF0D9488))),
                                         fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.ExtraBold,
                                     ), modifier = Modifier.semantics { heading() })
                                     Spacer(Modifier.height(8.dp))
                                     Box(Modifier.width(42.dp).height(2.dp).background(
                                         Brush.horizontalGradient(listOf(AuthColors.Gold, AuthColors.Green, AuthColors.Blue))))
-                                    SingleLineAuthText("Dashboard Client • PT. Group Mitra Indonesia",
+                                    SingleLineAuthText("PT. Group Mitra Indonesia",
                                         modifier = Modifier.padding(top = 10.dp, bottom = 3.dp),
                                         style = MaterialTheme.typography.bodyMedium.copy(color = palette.onSurfaceVariant))
                                     Text(
-                                        "Login khusus PIC / Client dari tenant PT. Group Mitra Indonesia. Gunakan email PIC yang terdaftar.",
+                                        "Masuk menggunakan akun HRIS PT. Group Mitra Indonesia yang terdaftar.",
                                         style = MaterialTheme.typography.bodySmall.copy(color = palette.onSurfaceVariant),
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(top = 4.dp),
@@ -182,8 +182,8 @@ fun HrisLoginScreen(
                                             if (usePhone) phone = it.take(40) else email = it.take(254)
                                             localError = null
                                         },
-                                        label = if (usePhone) "Nomor telepon" else "Email PIC / Username Client",
-                                        placeholder = if (usePhone) "08xx-xxxx-xxxx" else "pic@perusahaan.com",
+                                        label = if (usePhone) "Nomor telepon" else "Email / Username",
+                                        placeholder = if (usePhone) "08xx-xxxx-xxxx" else "nama@perusahaan.com",
                                         icon = if (usePhone) R.drawable.auth_phone else R.drawable.auth_email,
                                         enabled = available && !busy,
                                         error = attempted && identifier.isBlank(),
@@ -317,10 +317,56 @@ internal fun SingleLineAuthText(
 }
 
 @Composable
+internal fun OneHrBrandMark(modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.size(74.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(0xFF0F2942), Color(0xFF1D4ED8), Color(0xFF0D9488)),
+                        start = Offset(0f, 0f),
+                        end = Offset(180f, 180f),
+                    )
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val r = size.minDimension * 0.38f
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.16f),
+                    radius = r,
+                    style = Stroke(width = 2.dp.toPx()),
+                )
+                drawLine(
+                    color = Color(0xFF5EEAD4).copy(alpha = 0.55f),
+                    start = Offset(size.width * 0.18f, size.height * 0.78f),
+                    end = Offset(size.width * 0.82f, size.height * 0.22f),
+                    strokeWidth = 1.6.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+            Text(
+                text = "1H",
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.5).sp,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun CompanyIdentity() {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.gmi_logo), contentDescription = "Logo Group Mitra Indonesia",
-            modifier = Modifier.size(80.dp))
+        OneHrBrandMark()
         val shimmerTransition = rememberInfiniteTransition(label = "company-name-shimmer")
         val shimmerPosition by shimmerTransition.animateFloat(
             initialValue = 0f,
@@ -336,13 +382,13 @@ internal fun CompanyIdentity() {
             start = Offset(-360f + shimmerPosition * 720f, 0f),
             end = Offset(-20f + shimmerPosition * 720f, 0f),
         )
-        Text("PT. GROUP MITRA INDONESIA", modifier = Modifier.padding(top = 8.dp),
+        Text("PT. GROUP MITRA INDONESIA", modifier = Modifier.padding(top = 10.dp),
             textAlign = TextAlign.Center, fontSize = 21.sp, lineHeight = 26.sp,
             fontWeight = FontWeight.Bold, style = TextStyle(brush = shimmerBrush))
-        Text("PEOPLE  •  PROCESS  •  A BETTER TOMORROW", modifier = Modifier.padding(top = 5.dp),
+        Text("ONE-HR  •  PEOPLE  •  PROCESS  •  PERFORMANCE", modifier = Modifier.padding(top = 5.dp),
             textAlign = TextAlign.Center, fontSize = 8.sp, letterSpacing = 1.2.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SingleLineAuthText("People Empower Business Forward",
+        SingleLineAuthText("One-HR Enterprise Workforce Platform",
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
             style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp,
                 fontStyle = FontStyle.Italic, color = MaterialTheme.colorScheme.onSurfaceVariant))
@@ -427,9 +473,19 @@ internal fun Modifier.authFormPattern(dark: Boolean): Modifier = drawWithCache {
     }
 }
 
-/** Static vector facets; no bitmap or animation dependency. */
+/** Animated vector facets + flowing silhouette lines backdrop. */
 @Composable
 internal fun AuthBackdrop(modifier: Modifier, dark: Boolean) {
+    val lineTransition = rememberInfiniteTransition(label = "auth-silhouette-lines")
+    val drift by lineTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "auth-silhouette-drift",
+    )
     Canvas(modifier) {
         val w = size.width
         val h = size.height
@@ -478,6 +534,46 @@ internal fun AuthBackdrop(modifier: Modifier, dark: Boolean) {
         drawRect(Brush.radialGradient(listOf(Color.White.copy(alpha = .72f), Color.Transparent),
             center = Offset(w * .5f, h * .35f), radius = h * .62f))
         if (dark) drawRect(Color(0xFF07182D).copy(alpha = .85f))
+
+        // Animated flowing silhouette lines across the login backdrop.
+        val wavePhase = drift * (2.0 * Math.PI).toFloat()
+        val lineColors = if (dark) {
+            listOf(Color(0xFF38BDF8), Color(0xFF2DD4BF), Color(0xFF818CF8))
+        } else {
+            listOf(Color(0xFF1D4ED8), Color(0xFF0D9488), Color(0xFF0F2942))
+        }
+        for (i in 0 until 7) {
+            val ratio = i / 6f
+            val baseY = h * (0.12f + ratio * 0.78f)
+            val amp = (18f + (i % 3) * 10f).dp.toPx()
+            val shift = kotlin.math.sin(wavePhase + ratio * 2.4f) * amp
+            val shift2 = kotlin.math.cos(wavePhase * 0.85f + ratio * 1.9f) * amp
+            val path = Path().apply {
+                moveTo(-w * 0.1f, baseY + shift)
+                cubicTo(
+                    w * 0.28f, baseY - shift2 * 1.4f,
+                    w * 0.68f, baseY + shift * 1.3f,
+                    w * 1.1f, baseY - shift2 * 0.8f,
+                )
+            }
+            val color = lineColors[i % lineColors.size].copy(alpha = if (dark) 0.16f else 0.10f)
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = (1.1f + (i % 2) * 0.7f).dp.toPx(), cap = StrokeCap.Round),
+            )
+        }
+        val diagShift = drift * w * 0.45f
+        for (j in 0 until 4) {
+            val startX = ((j * w * 0.34f + diagShift) % (w * 1.35f)) - w * 0.2f
+            drawLine(
+                color = lineColors[j % lineColors.size].copy(alpha = if (dark) 0.14f else 0.08f),
+                start = Offset(startX, 0f),
+                end = Offset(startX - w * 0.28f, h),
+                strokeWidth = 1.2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
     }
 }
 

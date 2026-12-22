@@ -175,6 +175,8 @@ internal fun AttendanceDashboard(
             ).show()
         }
         var lastHandledReceiptId by remember { mutableStateOf<String?>(null) }
+        var showAttendanceMap by remember { mutableStateOf(false) }
+        var showMapModal by remember { mutableStateOf(false) }
 
         LaunchedEffect(receipt) {
             val currentReceipt = receipt
@@ -330,6 +332,10 @@ internal fun AttendanceDashboard(
                     jobTitle = resolvedJobTitle,
                     today = today,
                     isWorking = isWorking,
+                    loading = loading,
+                    error = error,
+                    emergencyDutyChecked = emergencyDutyChecked,
+                    onToggleEmergencyDuty = onToggleEmergencyDuty,
                     profilePhotoContent = profilePhotoContent,
                     onDirectCheckin = onDirectCheckin,
                     onDirectCheckout = onDirectCheckout,
@@ -524,6 +530,47 @@ internal fun AttendanceDashboard(
                         }
                         AttendancePanel(warm = true) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                // Toggle Selfie | Peta (Opsi B)
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFF1F5F9),
+                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                ) {
+                                    Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        listOf(false to "Selfie", true to "Peta Lokasi").forEach { (isMapTab, label) ->
+                                            val selected = showAttendanceMap == isMapTab
+                                            Surface(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clickable { showAttendanceMap = isMapTab },
+                                                shape = RoundedCornerShape(9.dp),
+                                                color = if (selected) AttendanceColors.Navy else Color.Transparent,
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    modifier = Modifier.padding(vertical = 8.dp),
+                                                    textAlign = TextAlign.Center,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (selected) Color.White else AttendanceColors.Muted,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                if (showAttendanceMap) {
+                                    AttendanceMapPanel(
+                                        today = today,
+                                        gpsLatitude = gpsLatitude,
+                                        gpsLongitude = gpsLongitude,
+                                        gpsAccuracyMeters = gpsAccuracyMeters,
+                                        radiusDistanceMeters = radiusDistanceMeters,
+                                        gpsBusy = gpsBusy,
+                                        onRefreshGps = onCaptureGps,
+                                        onExpandModal = { showMapModal = true },
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1134,6 +1181,18 @@ internal fun AttendanceDashboard(
             text = { Text("Gunakan Keluar untuk mengakhiri sesi pada perangkat ini.") },
             dismissButton = { TextButton(onClick = { showLogout = false }) { Text("Batal") } },
             confirmButton = { TextButton(onClick = { showLogout = false; onLogout() }) { Text("Keluar") } })
+        if (showMapModal) {
+            AttendanceMapModal(
+                today = today,
+                gpsLatitude = gpsLatitude,
+                gpsLongitude = gpsLongitude,
+                gpsAccuracyMeters = gpsAccuracyMeters,
+                radiusDistanceMeters = radiusDistanceMeters,
+                gpsBusy = gpsBusy,
+                onRefreshGps = onCaptureGps,
+                onDismiss = { showMapModal = false },
+            )
+        }
         if (showSelfie) ModernSelfieModal(
             hasSelfie = hasSelfie,
             selfieBitmap = selfieBitmap,
@@ -2793,6 +2852,10 @@ internal fun AwamDashboardPage(
     jobTitle: String = "",
     today: AttendanceTodayContext?,
     isWorking: Boolean,
+    loading: Boolean = false,
+    error: String? = null,
+    emergencyDutyChecked: Boolean = false,
+    onToggleEmergencyDuty: (Boolean) -> Unit = {},
     profilePhotoContent: @Composable () -> Unit = {},
     onDirectCheckin: () -> Unit,
     onDirectCheckout: () -> Unit,
@@ -2843,6 +2906,57 @@ internal fun AwamDashboardPage(
                 profilePhotoContent = profilePhotoContent,
                 height = dynamicHeaderHeight,
             )
+
+            if (!error.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFFEF2F2),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = error,
+                        color = Color(0xFF991B1B),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            if (today?.overtimePolicy?.emergencyCheckinAvailable == true && today.dutyStatus == DutyStatus.OFF_DUTY) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (emergencyDutyChecked) Color(0xFFFFFBEB) else Color(0xFF1E293B),
+                    border = BorderStroke(1.dp, if (emergencyDutyChecked) Color(0xFFF59E0B) else Color(0xFF334155)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Switch(
+                            checked = emergencyDutyChecked,
+                            onCheckedChange = onToggleEmergencyDuty,
+                            enabled = !loading
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Check-in Penebalan / Darurat",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.5.sp,
+                                color = if (emergencyDutyChecked) Color(0xFF0F172A) else Color.White,
+                            )
+                            Text(
+                                "Hari Off / tanpa roster. Aktifkan bila bertugas atas perintah darurat PIC Client.",
+                                fontSize = 11.sp,
+                                color = if (emergencyDutyChecked) Color(0xFF475569) else Color(0xFFCBD5E1),
+                            )
+                        }
+                    }
+                }
+            }
 
             // 10 Tombol dalam 5 baris x 2 kolom
             rows.forEachIndexed { rowIndex, rowItems ->

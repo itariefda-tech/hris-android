@@ -59,11 +59,22 @@ fun AttendanceScreen(
     commChatEnabled: Boolean = true,
     commAnnouncementEnabled: Boolean = true,
     commIncidentEnabled: Boolean = true,
+    qrCapabilityEnabled: Boolean = true,
     onOpenSection: (String) -> Unit = {},
 ) {
+    val effectiveTodayContext = remember(todayContext, qrCapabilityEnabled) {
+        if (todayContext == null || qrCapabilityEnabled) todayContext
+        else todayContext.copy(policy = todayContext.policy.copy(allowQr = false))
+    }
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var selectedMethod by remember { mutableStateOf("gps") }
     var qrValue by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(qrCapabilityEnabled, effectiveTodayContext?.policy?.allowQr) {
+        if (!qrCapabilityEnabled || effectiveTodayContext?.policy?.allowQr == false) {
+            if (selectedMethod == "qr") selectedMethod = "gps"
+            qrValue = null
+        }
+    }
     var isSubmitting by remember { mutableStateOf(false) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var qrError by remember { mutableStateOf<String?>(null) }
@@ -217,12 +228,21 @@ fun AttendanceScreen(
             val directAction = pendingDirectAction
             if (directAction != null) {
                 pendingDirectAction = null
-                if (directAction == "checkin") {
-                    awamDutyOverride = true
-                } else if (directAction == "checkout") {
-                    awamDutyOverride = false
-                }
                 val fix = gpsFix?.takeIf { it.isFresh() && hasPreciseLocation(context) }
+                if (selectedMethod != "qr" && fix == null) {
+                    gpsError = "Lokasi GPS belum siap atau sudah kedaluwarsa. Coba lagi."
+                    return@rememberLauncherForActivityResult
+                }
+                val site = todayContext?.site
+                val radiusMeters = site?.radiusMeters
+                if (selectedMethod != "qr" && todayContext?.isVisitMode != true && radiusMeters != null && fix != null && site.lat != null && site.lng != null) {
+                    val distResult = FloatArray(1)
+                    Location.distanceBetween(fix.latitude, fix.longitude, site.lat, site.lng, distResult)
+                    if (distResult[0] > radiusMeters) {
+                        gpsError = "Anda berada di luar radius lokasi (${kotlin.math.ceil(distResult[0].toDouble()).toInt()} m, batas ${radiusMeters.toInt()} m)."
+                        return@rememberLauncherForActivityResult
+                    }
+                }
                 val visitCtx = if (todayContext?.isVisitMode == true) {
                     val noteStr = if (visitNotes.isNotBlank()) " - $visitNotes" else ""
                     "Kunjungan Klien (Lat: ${fix?.latitude ?: "-"}, Lng: ${fix?.longitude ?: "-"}, Akurasi: ±${fix?.accuracyMeters?.toInt() ?: "-"}m)$noteStr"
@@ -285,7 +305,7 @@ fun AttendanceScreen(
         } else cameraPermission.launch(Manifest.permission.CAMERA)
     }
     fun scanQr() {
-        if (loading || isSubmitting || todayContext?.policy?.allowQr != true) return
+        if (loading || isSubmitting || effectiveTodayContext?.policy?.allowQr != true) return
         val activity = context as? Activity ?: run { qrError = "Scanner QR tidak tersedia pada perangkat ini."; return }
         scanner.launch(IntentIntegrator(activity).apply {
             setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
@@ -296,15 +316,6 @@ fun AttendanceScreen(
         }.createScanIntent())
     }
 
-    val captureReady = if (selectedMethod == "qr") todayContext?.policy?.allowQr == true && !qrValue.isNullOrBlank()
-        else todayContext?.policy?.allowGps == true && gpsFix?.isFresh() == true && hasPreciseLocation(context)
-    val canStartNormalOrEmergency = todayContext?.ready == true ||
-        (todayContext?.overtimePolicy?.emergencyCheckinAvailable == true && emergencyDutyChecked)
-    val eligible = canStartNormalOrEmergency && !loading && !isSubmitting && captureReady &&
-        (todayContext?.policy?.requireSelfie != true || capturedBitmap != null)
-    val canCheckin = eligible && todayContext?.dutyStatus == DutyStatus.OFF_DUTY
-    val canCheckout = todayContext?.ready == true && !loading && !isSubmitting && captureReady &&
-        (todayContext.policy.requireSelfie != true || capturedBitmap != null) && todayContext.dutyStatus == DutyStatus.ON_DUTY
     val radiusDistanceMeters = remember(gpsFix, todayContext?.site) {
         val fix = gpsFix
         val site = todayContext?.site
@@ -313,6 +324,60 @@ fun AttendanceScreen(
             Location.distanceBetween(fix.latitude, fix.longitude, site.lat, site.lng, result)
             result[0]
         }
+    }
+    val siteRadiusMeters = todayContext?.site?.radiusMeters
+    val radiusOk = selectedMethod == "qr" ||
+        todayContext?.isVisitMode == true ||
+        siteRadiusMeters == null ||
+        (radiusDistanceMeters != null && radiusDistanceMeters <= siteRadiusMeters)
+    val captureReady = if (selectedMethod == "qr") effectiveTodayContext?.policy?.allowQr == true && !qrValue.isNullOrBlank()
+        else todayContext?.policy?.allowGps == true && gpsFix?.isFresh() == true && hasPreciseLocation(context)
+    val canStartNormalOrEmergency = todayContext?.ready == true ||
+        (todayContext?.overtimePolicy?.emergencyCheckinAvailable == true && emergencyDutyChecked)
+    val canEndNormalOrEmergency = todayContext?.ready == true ||
+        todayContext?.overtimePolicy?.allowEmergencyUnscheduledCheckin == true
+    val eligible = canStartNormalOrEmergency && !loading && !isSubmitting && captureReady && radiusOk &&
+        (todayContext?.policy?.requireSelfie != true || capturedBitmap != null)
+    val canCheckin = eligible && todayContext?.dutyStatus == DutyStatus.OFF_DUTY
+    val canCheckout = canEndNormalOrEmergency && !loading && !isSubmitting && captureReady && radiusOk &&
+        (todayContext?.policy?.requireSelfie != true || capturedBitmap != null) && todayContext?.dutyStatus == DutyStatus.ON_DUTY
+    fun validateActionBeforeCapture(action: String): String? {
+        val today = todayContext ?: return "Data jadwal belum termuat. Tekan segarkan terlebih dahulu."
+        if (loading || isSubmitting) return "Proses presensi sedang berjalan."
+        if (action == "checkin" && today.dutyStatus != DutyStatus.OFF_DUTY) {
+            return "Check-in hanya tersedia saat status Off Duty."
+        }
+        if (action == "checkout" && today.dutyStatus != DutyStatus.ON_DUTY) {
+            return "Check-out hanya tersedia saat status On Duty."
+        }
+        if (action == "checkin" && !canStartNormalOrEmergency) {
+            return if (today.overtimePolicy?.emergencyCheckinAvailable == true && !emergencyDutyChecked) {
+                "Jadwal/shift tidak tersedia. Aktifkan toggle Penebalan / Darurat untuk check-in indikasi lembur."
+            } else {
+                "Presensi belum siap: tidak ada jadwal/shift aktif atau kebijakan lokasi belum memenuhi."
+            }
+        }
+        if (action == "checkout" && !canEndNormalOrEmergency) {
+            return "Presensi belum siap untuk check-out."
+        }
+        if (selectedMethod == "qr") {
+            if (effectiveTodayContext?.policy?.allowQr != true || qrValue.isNullOrBlank()) {
+                return "Pindai QR lokasi terlebih dahulu."
+            }
+        } else {
+            if (!today.policy.allowGps) {
+                return "Metode GPS tidak diizinkan oleh kebijakan site."
+            }
+            if (gpsFix == null || !gpsFix!!.isFresh() || !hasPreciseLocation(context)) {
+                requestGps()
+                return "Lokasi GPS belum siap atau belum akurat. Tunggu sinyal GPS."
+            }
+            if (!radiusOk && siteRadiusMeters != null) {
+                val distText = radiusDistanceMeters?.let { "${kotlin.math.ceil(it.toDouble()).toInt()} m" } ?: "belum terukur"
+                return "Anda berada di luar radius lokasi ($distText, batas ${siteRadiusMeters.toInt()} m)."
+            }
+        }
+        return null
     }
     fun submit(action: String) {
         if (action == "checkin" && !canCheckin || action == "checkout" && !canCheckout) return
@@ -359,10 +424,12 @@ fun AttendanceScreen(
     }
 
     fun takeSelfieForDirectAction(action: String) {
-        isSubmitting = false
-        if (gpsFix == null || !gpsFix!!.isFresh()) {
-            if (hasPreciseLocation(context)) captureGps()
+        val validationError = validateActionBeforeCapture(action)
+        if (validationError != null) {
+            gpsError = validationError
+            return
         }
+        gpsError = null
         pendingDirectAction = action
         takeSelfie()
     }
@@ -372,7 +439,7 @@ fun AttendanceScreen(
         accountReference = accountReference,
         jobTitle = jobTitle.ifBlank { todayContext?.jobTitle.orEmpty() },
         profilePhotoContent = { AccountProfilePhoto(accountReference, displayName) },
-        today = todayContext, loading = loading || isSubmitting,
+        today = effectiveTodayContext, loading = loading || isSubmitting,
         error = listOfNotNull(errorMessage, qrError, gpsError).joinToString("\n").takeIf { it.isNotBlank() },
         receipt = latestReceipt, selectedMethod = selectedMethod, hasSelfie = capturedBitmap != null,
         selfieBitmap = capturedBitmap,

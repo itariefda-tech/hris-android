@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
                         val commChatEnabled = snapshot.capabilities["communication.chat"]?.enabled == true
                         val commAnnouncementEnabled = snapshot.capabilities["communication.announcement"]?.enabled == true
                         val commIncidentEnabled = snapshot.capabilities["communication.incident"]?.enabled == true
+                        val qrCapabilityEnabled = snapshot.capabilities["attendance.qr"]?.enabled != false
                         AttendanceScreen(
                         displayName = snapshot.displayName,
                         accountReference = snapshot.accountReference,
@@ -151,6 +152,7 @@ class MainActivity : ComponentActivity() {
                         commChatEnabled = commChatEnabled,
                         commAnnouncementEnabled = commAnnouncementEnabled,
                         commIncidentEnabled = commIncidentEnabled,
+                        qrCapabilityEnabled = qrCapabilityEnabled,
                         onOpenSection = openSection,
                     ) }
                     }
