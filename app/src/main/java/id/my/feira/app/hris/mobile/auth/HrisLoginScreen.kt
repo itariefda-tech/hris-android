@@ -151,11 +151,11 @@ fun HrisLoginScreen(
                                     Spacer(Modifier.height(8.dp))
                                     Box(Modifier.width(42.dp).height(2.dp).background(
                                         Brush.horizontalGradient(listOf(AuthColors.Gold, AuthColors.Green, AuthColors.Blue))))
-                                    SingleLineAuthText("PT. Group Mitra Indonesia",
+                                    SingleLineAuthText("Portal Terpadu Karyawan & Klien",
                                         modifier = Modifier.padding(top = 10.dp, bottom = 3.dp),
                                         style = MaterialTheme.typography.bodyMedium.copy(color = palette.onSurfaceVariant))
                                     Text(
-                                        "Masuk menggunakan akun HRIS PT. Group Mitra Indonesia yang terdaftar.",
+                                        "Masuk menggunakan akun HRIS yang terdaftar.",
                                         style = MaterialTheme.typography.bodySmall.copy(color = palette.onSurfaceVariant),
                                         textAlign = TextAlign.Center,
                                         modifier = Modifier.padding(top = 4.dp),
@@ -272,7 +272,7 @@ fun HrisLoginScreen(
                                     Icon(painterResource(R.drawable.auth_lock), null, Modifier.size(13.dp), tint = palette.onSurfaceVariant)
                                     Spacer(Modifier.width(6.dp))
                                     SingleLineAuthText(
-                                        "Take the right solution for your business with GROUP MITRA INDONESIA",
+                                        "People Empower Business Forward",
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontSize = 14.sp, lineHeight = 17.sp, color = palette.onSurfaceVariant),
                                         maxLines = 2,
@@ -317,56 +317,13 @@ internal fun SingleLineAuthText(
 }
 
 @Composable
-internal fun OneHrBrandMark(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier.size(74.dp),
-        shape = RoundedCornerShape(22.dp),
-        color = Color.Transparent,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(Color(0xFF0F2942), Color(0xFF1D4ED8), Color(0xFF0D9488)),
-                        start = Offset(0f, 0f),
-                        end = Offset(180f, 180f),
-                    )
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(Modifier.fillMaxSize()) {
-                val r = size.minDimension * 0.38f
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.16f),
-                    radius = r,
-                    style = Stroke(width = 2.dp.toPx()),
-                )
-                drawLine(
-                    color = Color(0xFF5EEAD4).copy(alpha = 0.55f),
-                    start = Offset(size.width * 0.18f, size.height * 0.78f),
-                    end = Offset(size.width * 0.82f, size.height * 0.22f),
-                    strokeWidth = 1.6.dp.toPx(),
-                    cap = StrokeCap.Round,
-                )
-            }
-            Text(
-                text = "1H",
-                color = Color.White,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-0.5).sp,
-            )
-        }
-    }
-}
-
-@Composable
 internal fun CompanyIdentity() {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        OneHrBrandMark()
+        Image(
+            painterResource(R.drawable.gmi_logo),
+            contentDescription = "Logo Group Mitra Indonesia",
+            modifier = Modifier.size(84.dp),
+        )
         val shimmerTransition = rememberInfiniteTransition(label = "company-name-shimmer")
         val shimmerPosition by shimmerTransition.animateFloat(
             initialValue = 0f,

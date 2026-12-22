@@ -175,8 +175,6 @@ internal fun AttendanceDashboard(
             ).show()
         }
         var lastHandledReceiptId by remember { mutableStateOf<String?>(null) }
-        var showAttendanceMap by remember { mutableStateOf(false) }
-        var showMapModal by remember { mutableStateOf(false) }
 
         LaunchedEffect(receipt) {
             val currentReceipt = receipt
@@ -530,47 +528,6 @@ internal fun AttendanceDashboard(
                         }
                         AttendancePanel(warm = true) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                // Toggle Selfie | Peta (Opsi B)
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color(0xFFF1F5F9),
-                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                                ) {
-                                    Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        listOf(false to "Selfie", true to "Peta Lokasi").forEach { (isMapTab, label) ->
-                                            val selected = showAttendanceMap == isMapTab
-                                            Surface(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clickable { showAttendanceMap = isMapTab },
-                                                shape = RoundedCornerShape(9.dp),
-                                                color = if (selected) AttendanceColors.Navy else Color.Transparent,
-                                            ) {
-                                                Text(
-                                                    text = label,
-                                                    modifier = Modifier.padding(vertical = 8.dp),
-                                                    textAlign = TextAlign.Center,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (selected) Color.White else AttendanceColors.Muted,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                if (showAttendanceMap) {
-                                    AttendanceMapPanel(
-                                        today = today,
-                                        gpsLatitude = gpsLatitude,
-                                        gpsLongitude = gpsLongitude,
-                                        gpsAccuracyMeters = gpsAccuracyMeters,
-                                        radiusDistanceMeters = radiusDistanceMeters,
-                                        gpsBusy = gpsBusy,
-                                        onRefreshGps = onCaptureGps,
-                                        onExpandModal = { showMapModal = true },
-                                    )
-                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1181,24 +1138,16 @@ internal fun AttendanceDashboard(
             text = { Text("Gunakan Keluar untuk mengakhiri sesi pada perangkat ini.") },
             dismissButton = { TextButton(onClick = { showLogout = false }) { Text("Batal") } },
             confirmButton = { TextButton(onClick = { showLogout = false; onLogout() }) { Text("Keluar") } })
-        if (showMapModal) {
-            AttendanceMapModal(
-                today = today,
-                gpsLatitude = gpsLatitude,
-                gpsLongitude = gpsLongitude,
-                gpsAccuracyMeters = gpsAccuracyMeters,
-                radiusDistanceMeters = radiusDistanceMeters,
-                gpsBusy = gpsBusy,
-                onRefreshGps = onCaptureGps,
-                onDismiss = { showMapModal = false },
-            )
-        }
         if (showSelfie) ModernSelfieModal(
             hasSelfie = hasSelfie,
             selfieBitmap = selfieBitmap,
             today = today,
             displayName = displayName,
             deviceTime = deviceTime,
+            gpsLatitude = gpsLatitude,
+            gpsLongitude = gpsLongitude,
+            gpsAccuracyMeters = gpsAccuracyMeters,
+            radiusDistanceMeters = radiusDistanceMeters,
             loading = loading,
             onDismiss = { showSelfie = false },
             onTakeSelfie = onSelfie,
@@ -1757,11 +1706,16 @@ private fun ModernSelfieModal(
     today: AttendanceTodayContext?,
     displayName: String,
     deviceTime: String,
+    gpsLatitude: Double?,
+    gpsLongitude: Double?,
+    gpsAccuracyMeters: Float?,
+    radiusDistanceMeters: Float?,
     loading: Boolean,
     onDismiss: () -> Unit,
     onTakeSelfie: () -> Unit
 ) {
     var isRecorded by remember { mutableStateOf(false) }
+    var showMapStage by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1836,24 +1790,117 @@ private fun ModernSelfieModal(
                     }
                 }
 
-                // Viewfinder / Photo Frame
+                // Segmented Toggle: Selfie | Peta Lokasi (1 paket syarat kehadiran)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFE2E8F0).copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                ) {
+                    Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(false to "Selfie", true to "Peta Lokasi").forEach { (isMapTab, label) ->
+                            val selected = showMapStage == isMapTab
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { showMapStage = isMapTab },
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (selected) AttendanceColors.Navy else Color.Transparent,
+                            ) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                    textAlign = TextAlign.Center,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) Color.White else AttendanceColors.Muted,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Viewfinder / Photo / Map Stage (sama ukuran 230.dp)
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(230.dp)
                         .then(
-                            if (selfieBitmap == null) Modifier.clickable(enabled = !loading) { onTakeSelfie() }
+                            if (!showMapStage && selfieBitmap == null) Modifier.clickable(enabled = !loading) { onTakeSelfie() }
                             else Modifier
                         ),
                     shape = RoundedCornerShape(20.dp),
                     color = Color(0xFF0F172A),
                     border = BorderStroke(
                         1.5.dp,
-                        if (selfieBitmap != null) AttendanceColors.Teal else Color(0xFFCBD5E1)
+                        if (showMapStage) AttendanceColors.Blue.copy(alpha = 0.45f)
+                        else if (selfieBitmap != null) AttendanceColors.Teal else Color(0xFFCBD5E1)
                     )
                 ) {
                     Box(Modifier.fillMaxSize()) {
-                        if (selfieBitmap != null) {
+                        if (showMapStage) {
+                            val site = today?.site
+                            val radius = site?.radiusMeters
+                            val isVisit = today?.isVisitMode == true
+                            val withinRadius = isVisit || (radiusDistanceMeters != null && radius != null && radiusDistanceMeters <= radius)
+                            val badgeColor = when {
+                                isVisit -> Color(0xFF0284C7)
+                                gpsLatitude == null || gpsLongitude == null -> Color(0xFF64748B)
+                                withinRadius -> Color(0xFF10B981)
+                                else -> Color(0xFFEF4444)
+                            }
+                            val statusText = when {
+                                isVisit -> "Kunjungan Klien"
+                                gpsLatitude == null || gpsLongitude == null -> "GPS Belum Tersedia"
+                                withinRadius -> "Dalam Radius"
+                                else -> "Di Luar Radius"
+                            }
+                            val distText = when {
+                                isVisit -> site?.name ?: "Lokasi Kunjungan"
+                                radiusDistanceMeters != null && radius != null ->
+                                    "${kotlin.math.ceil(radiusDistanceMeters.toDouble()).toInt()} m / ${radius.toInt()} m"
+                                radius != null -> "Batas ${radius.toInt()} m"
+                                else -> site?.name ?: "Lokasi Site"
+                            }
+                            AttendanceLeafletMap(
+                                gpsLatitude = gpsLatitude,
+                                gpsLongitude = gpsLongitude,
+                                gpsAccuracyMeters = gpsAccuracyMeters,
+                                siteLatitude = site?.lat,
+                                siteLongitude = site?.lng,
+                                siteName = site?.name,
+                                radiusMeters = radius,
+                                withinRadius = withinRadius,
+                                isVisitMode = isVisit,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF0F172A).copy(alpha = 0.82f),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(badgeColor),
+                                    )
+                                    Text(
+                                        text = "$statusText · $distText",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        } else if (selfieBitmap != null) {
                             Image(
                                 bitmap = selfieBitmap.asImageBitmap(),
                                 contentDescription = "Pratinjau Selfie",
