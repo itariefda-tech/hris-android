@@ -24,11 +24,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -123,17 +127,25 @@ fun HrisLoginScreen(
             if (dark) listOf(AuthColors.DarkBackground, AuthColors.DarkBackgroundEnd)
             else listOf(AuthColors.LightBackground, AuthColors.LightBackgroundEnd),
         )
-        Box(Modifier.fillMaxSize().background(background)) {
+        BoxWithConstraints(Modifier.fillMaxSize().background(background)) {
+            val compactHeight = maxHeight < 700.dp
+            val mediumHeight = maxHeight < 780.dp
+            val outerVerticalPad = if (compactHeight) 6.dp else if (mediumHeight) 10.dp else 14.dp
+            val logoToCardGap = if (compactHeight) 8.dp else if (mediumHeight) 12.dp else 18.dp
+            val cardVerticalPad = if (compactHeight) 12.dp else if (mediumHeight) 16.dp else 20.dp
+            val cardItemGap = if (compactHeight) 8.dp else if (mediumHeight) 10.dp else 12.dp
+            val logoSize = if (compactHeight) 132.dp else if (mediumHeight) 150.dp else 168.dp
+
             AuthBackdrop(Modifier.matchParentSize(), dark)
             Column(
                 modifier = Modifier.fillMaxSize().safeDrawingPadding().imePadding()
-                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = outerVerticalPad),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
-                    CompanyIdentity()
-                    Spacer(Modifier.height(18.dp))
+                    CompanyIdentity(logoSize = logoSize)
+                    Spacer(Modifier.height(logoToCardGap))
                     Surface(
                         shape = RoundedCornerShape(28.dp),
                         color = if (dark) Color(0xFF112438).copy(alpha = .88f)
@@ -142,7 +154,7 @@ fun HrisLoginScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.authFormPattern(dark)) {
-                            Column(Modifier.padding(horizontal = 18.dp, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.padding(horizontal = 18.dp, vertical = cardVerticalPad), verticalArrangement = Arrangement.spacedBy(cardItemGap)) {
                                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                     SingleLineAuthText("One-HR HRIS Mobile", style = TextStyle(
                                         brush = Brush.linearGradient(listOf(Color(0xFF1D4ED8), Color(0xFF0D9488))),
@@ -317,12 +329,42 @@ internal fun SingleLineAuthText(
 }
 
 @Composable
-internal fun CompanyIdentity() {
+internal fun CompanyIdentity(logoSize: androidx.compose.ui.unit.Dp = 168.dp) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val logoShimmer = rememberInfiniteTransition(label = "auth-logo-shimmer")
+        val logoSweep by logoShimmer.animateFloat(
+            initialValue = -0.6f,
+            targetValue = 1.6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "auth-logo-sweep",
+        )
         Image(
             painterResource(R.drawable.gmi_logo),
             contentDescription = "Logo Group Mitra Indonesia",
-            modifier = Modifier.size(84.dp),
+            modifier = Modifier
+                .size(logoSize)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    val w = size.width
+                    val h = size.height
+                    val startX = logoSweep * w
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = 0.65f),
+                                Color.Transparent,
+                            ),
+                            start = Offset(startX - w * 0.35f, 0f),
+                            end = Offset(startX + w * 0.35f, h),
+                        ),
+                        blendMode = BlendMode.SrcAtop,
+                    )
+                },
         )
         val shimmerTransition = rememberInfiniteTransition(label = "company-name-shimmer")
         val shimmerPosition by shimmerTransition.animateFloat(

@@ -29,6 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.window.DialogProperties
@@ -375,7 +376,41 @@ internal fun AttendanceDashboard(
                                 colors = listOf(Color(0xFFFFFFFF), Color(0xFFFFF5D6))
                             ))) {
                                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Image(painterResource(R.drawable.gmi_logo), "Logo Group Mitra Indonesia", Modifier.size(42.dp))
+                                    val headerLogoShimmer = rememberInfiniteTransition(label = "header-logo-shimmer")
+                                    val headerLogoSweep by headerLogoShimmer.animateFloat(
+                                        initialValue = -0.6f,
+                                        targetValue = 1.6f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(durationMillis = 2800, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Restart,
+                                        ),
+                                        label = "header-logo-sweep",
+                                    )
+                                    Image(
+                                        painterResource(R.drawable.gmi_logo),
+                                        "Logo Group Mitra Indonesia",
+                                        Modifier
+                                            .size(84.dp)
+                                            .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+                                            .drawWithContent {
+                                                drawContent()
+                                                val w = size.width
+                                                val h = size.height
+                                                val startX = headerLogoSweep * w
+                                                drawRect(
+                                                    brush = Brush.linearGradient(
+                                                        colors = listOf(
+                                                            Color.Transparent,
+                                                            Color.White.copy(alpha = 0.65f),
+                                                            Color.Transparent,
+                                                        ),
+                                                        start = Offset(startX - w * 0.35f, 0f),
+                                                        end = Offset(startX + w * 0.35f, h),
+                                                    ),
+                                                    blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop,
+                                                )
+                                            },
+                                    )
                                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
                                         Text("PT. Group Mitra Indonesia", fontWeight = FontWeight.Bold, fontSize = 15.sp,
                                             color = AttendanceColors.Navy)

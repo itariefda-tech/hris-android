@@ -210,12 +210,13 @@ internal fun OvertimeSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Pengajuan Overtime", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy)
-                        Text("Otorisasi lembur & duty tambahan diteruskan ke PIC Client.", fontSize = 12.sp, color = AttendanceColors.Muted)
-                    }
-                    TextButton(onClick = { loadAll() }, enabled = !isLoading) {
-                        Text(if (isLoading) "Memuat..." else "Refresh", fontWeight = FontWeight.Bold)
+                    Text("Pengajuan Overtime", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AttendanceColors.Navy, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { loadAll() }, enabled = !isLoading) {
+                        AttendanceIcon(
+                            AttendanceGlyph.Refresh,
+                            Modifier.size(20.dp),
+                            if (isLoading) AttendanceColors.Muted else AttendanceColors.Navy,
+                        )
                     }
                 }
 

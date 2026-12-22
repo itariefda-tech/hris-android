@@ -1,6 +1,8 @@
 package id.my.feira.app.hris.mobile.attendance
 
 import android.annotation.SuppressLint
+import android.view.ViewGroup
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
@@ -10,17 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import id.my.feira.app.hris.mobile.BuildConfig
 import java.util.Locale
 import kotlin.math.ceil
 
@@ -54,6 +54,9 @@ internal fun AttendanceLeafletMap(
     isVisitMode: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val baseOrigin = remember {
+        BuildConfig.HRIS_BASE_URL.trim().ifBlank { "https://app.feira.my.id" }.trimEnd('/') + "/"
+    }
     val html = remember(
         gpsLatitude,
         gpsLongitude,
@@ -81,12 +84,12 @@ internal fun AttendanceLeafletMap(
     if (gpsLatitude == null && siteLatitude == null) {
         Box(
             modifier = modifier
-                .background(Color(0xFF0F172A), RoundedCornerShape(14.dp)),
+                .background(Color(0xFFE2E8F0), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = "Menunggu koordinat GPS atau lokasi site…",
-                color = Color(0xFF94A3B8),
+                color = Color(0xFF475569),
                 fontSize = 12.sp,
             )
         }
@@ -97,18 +100,25 @@ internal fun AttendanceLeafletMap(
         modifier = modifier.clip(RoundedCornerShape(14.dp)),
         factory = { ctx ->
             WebView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 settings.loadsImagesAutomatically = true
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                settings.userAgentString = "OneHR-HRIS-Mobile/1.0 (Linux; Android)"
                 webViewClient = WebViewClient()
-                setBackgroundColor(android.graphics.Color.parseColor("#0F172A"))
-                loadDataWithBaseURL("https://tile.openstreetmap.org/", html, "text/html", "UTF-8", null)
+                setBackgroundColor(android.graphics.Color.parseColor("#E2E8F0"))
+                tag = html
+                loadDataWithBaseURL(baseOrigin, html, "text/html", "UTF-8", null)
             }
         },
         update = { webView ->
             if (webView.tag != html) {
                 webView.tag = html
-                webView.loadDataWithBaseURL("https://tile.openstreetmap.org/", html, "text/html", "UTF-8", null)
+                webView.loadDataWithBaseURL(baseOrigin, html, "text/html", "UTF-8", null)
             }
         },
     )
@@ -312,7 +322,7 @@ private fun buildLeafletHtml(
     val gpsJs = if (gpsLat != null && gpsLng != null) {
         val acc = (gpsAcc ?: 15f).coerceIn(5f, 300f)
         """
-        var userMarker = L.circleMarker([$gpsLat, $gpsLng], {
+        L.circleMarker([$gpsLat, $gpsLng], {
             radius: 7, color: '#FFFFFF', weight: 2.5, fillColor: '#2563EB', fillOpacity: 1
         }).addTo(map).bindPopup('Posisi Anda');
         L.circle([$gpsLat, $gpsLng], {
@@ -339,18 +349,22 @@ private fun buildLeafletHtml(
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
 <style>
-  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #0f172a; }
-  .fallback { color: #cbd5e1; font-family: sans-serif; font-size: 12px; display: flex; align-items: center; justify-content: center; height: 100%; text-align: center; padding: 12px; }
+  html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #e2e8f0; }
+  .fallback { color: #334155; font-family: sans-serif; font-size: 12px; display: flex; align-items: center; justify-content: center; height: 100%; text-align: center; padding: 12px; }
 </style>
 </head>
 <body>
 <div id="map"><div class="fallback">Memuat peta lokasi…</div></div>
 <script>
-try {
+function initAttendanceMap() {
+  if (typeof L === 'undefined') {
+    document.getElementById('map').innerHTML = '<div class="fallback">Gagal memuat peta. Koordinat: $centerLat, $centerLng</div>';
+    return;
+  }
   var map = L.map('map', { zoomControl: true, attributionControl: false }).setView([$centerLat, $centerLng], 17);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
   var bounds = [];
   $siteJs
   $gpsJs
@@ -359,9 +373,21 @@ try {
   } else if (bounds.length === 1) {
     map.setView(bounds[0], 17);
   }
-} catch (e) {
-  document.getElementById('map').innerHTML = '<div class="fallback">Peta offline. Koordinat: $centerLat, $centerLng</div>';
+  setTimeout(function() { map.invalidateSize(); }, 150);
+  setTimeout(function() { map.invalidateSize(); }, 450);
 }
+function loadScript(src, onFail) {
+  var s = document.createElement('script');
+  s.src = src;
+  s.onload = initAttendanceMap;
+  s.onerror = onFail;
+  document.head.appendChild(s);
+}
+loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', function() {
+  loadScript('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', function() {
+    loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js', initAttendanceMap);
+  });
+});
 </script>
 </body>
 </html>
