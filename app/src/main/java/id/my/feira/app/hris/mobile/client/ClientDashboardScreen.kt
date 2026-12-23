@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.my.feira.app.hris.mobile.R
+import id.my.feira.app.hris.mobile.attendance.AttendanceGlyph
+import id.my.feira.app.hris.mobile.attendance.AttendanceIcon
 import id.my.feira.app.hris.mobile.auth.BootstrapSnapshot
 import id.my.feira.app.hris.mobile.auth.MobileResult
 import id.my.feira.app.hris.mobile.auth.MobileRuntime
@@ -167,11 +169,11 @@ fun ClientDashboardScreen(
     val tabs = remember(state.policy) {
         buildList {
             add(0 to "Utama")
-            if (state.policy.izinKehadiran || state.policy.izinOvertime || state.policy.editPolicy) {
-                add(1 to "Info Hadir")
+            if (state.policy.izinOvertime || state.policy.izinKehadiran) {
+                add(1 to "Approval")
             }
             add(2 to "Pegawai")
-            add(3 to "Kehadiran")
+            add(3 to "Reports")
             if (state.policy.guardTour || state.policy.patrolOps) {
                 add(4 to "Patroli")
             }
@@ -199,21 +201,21 @@ fun ClientDashboardScreen(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(if (selected) ClientThemeTokens.Navy else Color(0xFFEEF3F1))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
                                 ) {
-                                    Text(
-                                        text = when (tabId) {
-                                            0 -> "UT"
-                                            1 -> "IH"
-                                            2 -> "PG"
-                                            3 -> "KH"
-                                            4 -> "PT"
-                                            5 -> "PR"
-                                            else -> "ST"
-                                        },
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (selected) Color.White else ClientThemeTokens.Navy,
+                                    val glyph = when (tabId) {
+                                        0 -> AttendanceGlyph.Apps
+                                        1 -> AttendanceGlyph.Clock
+                                        2 -> AttendanceGlyph.Person
+                                        3 -> AttendanceGlyph.Chart
+                                        4 -> AttendanceGlyph.Shield
+                                        5 -> AttendanceGlyph.Records
+                                        else -> AttendanceGlyph.Document
+                                    }
+                                    AttendanceIcon(
+                                        icon = glyph,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = if (selected) Color.White else ClientThemeTokens.Navy,
                                     )
                                 }
                             },
@@ -287,8 +289,8 @@ fun ClientDashboardScreen(
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SmallHeaderPill("Sync") { load(selectedSiteId) }
-                                    SmallHeaderPill("Keluar", isDanger = true, onClick = onLogout)
+                                    SmallHeaderIconPill(AttendanceGlyph.Refresh, "Sinkronkan") { load(selectedSiteId) }
+                                    SmallHeaderIconPill(AttendanceGlyph.Exit, "Keluar", isDanger = true, onClick = onLogout)
                                 }
                             }
                         }
@@ -568,38 +570,8 @@ fun ClientDashboardScreen(
                         }
 
                         1 -> {
-                            if (state.policy.izinKehadiran) {
-                                item {
-                                    SectionHeader("Informasi Kehadiran", "Ringkasan sakit, izin, dan pegawai belum check-in")
-                                }
-                                item {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ClientKpiCard("SAKIT", state.kpis.leaveSakit.toString(), "Hari ini", ClientThemeTokens.Blue, Modifier.weight(1f))
-                                        ClientKpiCard("IZIN", state.kpis.leaveIzin.toString(), "Hari ini", ClientThemeTokens.Green, Modifier.weight(1f))
-                                        ClientKpiCard("PENDING", state.kpis.leavePending.toString(), "Approval", ClientThemeTokens.Amber, Modifier.weight(1f))
-                                    }
-                                }
-                                if (state.absentEmployees.isNotEmpty()) {
-                                    item {
-                                        Text(
-                                            "Belum Check-in Hari Ini (${state.absentEmployees.size})",
-                                            fontWeight = FontWeight.Bold,
-                                            color = ClientThemeTokens.Navy,
-                                        )
-                                    }
-                                    items(state.absentEmployees) { abs ->
-                                        ClientCard {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(abs.employee, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
-                                                StatusTag(abs.note, abs.note == "izin" || abs.note == "sakit")
-                                            }
-                                        }
-                                    }
-                                }
+                            item {
+                                SectionHeader("Approval Client", "Persetujuan lembur & delegasi izin")
                             }
                             if (state.policy.izinOvertime) {
                                 item {
@@ -613,57 +585,23 @@ fun ClientDashboardScreen(
                                     )
                                 }
                             }
-                            if (state.policy.editPolicy) {
+                            if (state.policy.izinKehadiran) {
                                 item {
-                                    SectionHeader("Employee Capability (Site Policy)", "Multi-entrypoint pengaturan fasilitas site")
-                                }
-                                items(state.capabilities, key = { it.key }) { cap ->
                                     ClientCard {
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
+                                            Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(cap.label, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
-                                                Text(cap.domain, fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
-                                            }
-                                            Switch(
-                                                checked = capDraft[cap.key] ?: cap.enabled,
-                                                enabled = state.canManagePolicies,
-                                                onCheckedChange = { checked -> capDraft[cap.key] = checked },
-                                                colors = SwitchDefaults.colors(checkedTrackColor = ClientThemeTokens.Teal),
-                                            )
+                                            Text("Approval Izin / Cuti (Mock)", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                            StatusTag("Delegasi Client", true)
                                         }
-                                    }
-                                }
-                                if (state.canManagePolicies) {
-                                    item {
-                                        Button(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
-                                            onClick = {
-                                                val siteId = state.site?.id ?: return@Button
-                                                scope.launch {
-                                                    val res = withContext(Dispatchers.IO) {
-                                                        runtime.auth.authorized(snapshot.accountReference) { session ->
-                                                            clientApi.saveCapabilities(
-                                                                session.accessToken, session.deviceSessionId,
-                                                                siteId, state.today, capDraft.toMap(), state.capabilityRevision,
-                                                            )
-                                                        }
-                                                    }
-                                                    when (res) {
-                                                        is MobileResult.Success -> {
-                                                            val (msg, rev) = res.value
-                                                            notify(msg)
-                                                            state = state.copy(capabilityRevision = rev ?: state.capabilityRevision)
-                                                        }
-                                                        is MobileResult.Failure -> notify(res.error.message, true)
-                                                    }
-                                                }
-                                            },
-                                        ) { Text("Simpan Employee Capability") }
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            "Saat toggle delegasi approval izin ke Client diaktifkan (bukan Danru atau Admin), pengajuan izin/cuti employee akan muncul di sini untuk disetujui Client.",
+                                            fontSize = 12.sp,
+                                            color = ClientThemeTokens.Muted,
+                                        )
                                     }
                                 }
                             }
@@ -727,7 +665,16 @@ fun ClientDashboardScreen(
 
                         3 -> {
                             item {
-                                SectionHeader("Report Kehadiran", "Monitoring presensi live & rentang tanggal")
+                                SectionHeader("Reports Kehadiran", "Monitoring presensi live, izin/sakit & rentang tanggal")
+                            }
+                            if (state.policy.izinKehadiran) {
+                                item {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ClientKpiCard("SAKIT", state.kpis.leaveSakit.toString(), "Hari ini", ClientThemeTokens.Blue, Modifier.weight(1f))
+                                        ClientKpiCard("IZIN", state.kpis.leaveIzin.toString(), "Hari ini", ClientThemeTokens.Green, Modifier.weight(1f))
+                                        ClientKpiCard("PENDING", state.kpis.leavePending.toString(), "Approval", ClientThemeTokens.Amber, Modifier.weight(1f))
+                                    }
+                                }
                             }
                             item {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1051,6 +998,60 @@ fun ClientDashboardScreen(
                                     ) { Text("Ganti Password") }
                                 }
                             }
+                            if (state.policy.editPolicy) {
+                                item {
+                                    SectionHeader("Employee Capability (Site Policy)", "Pengaturan fasilitas Employee untuk site aktif")
+                                }
+                                items(state.capabilities, key = { it.key }) { cap ->
+                                    ClientCard {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(cap.label, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
+                                                Text(cap.domain, fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
+                                            }
+                                            Switch(
+                                                checked = capDraft[cap.key] ?: cap.enabled,
+                                                enabled = state.canManagePolicies,
+                                                onCheckedChange = { checked -> capDraft[cap.key] = checked },
+                                                colors = SwitchDefaults.colors(checkedTrackColor = ClientThemeTokens.Teal),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (state.canManagePolicies) {
+                                    item {
+                                        Button(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
+                                            onClick = {
+                                                val siteId = state.site?.id ?: return@Button
+                                                scope.launch {
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                            clientApi.saveCapabilities(
+                                                                session.accessToken, session.deviceSessionId,
+                                                                siteId, state.today, capDraft.toMap(), state.capabilityRevision,
+                                                            )
+                                                        }
+                                                    }
+                                                    when (res) {
+                                                        is MobileResult.Success -> {
+                                                            val (msg, rev) = res.value
+                                                            notify(msg)
+                                                            state = state.copy(capabilityRevision = rev ?: state.capabilityRevision)
+                                                        }
+                                                        is MobileResult.Failure -> notify(res.error.message, true)
+                                                    }
+                                                }
+                                            },
+                                        ) { Text("Simpan Employee Capability") }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1334,20 +1335,28 @@ fun ClientDashboardScreen(
 }
 
 @Composable
-private fun SmallHeaderPill(label: String, isDanger: Boolean = false, onClick: () -> Unit) {
+private fun SmallHeaderIconPill(
+    glyph: AttendanceGlyph,
+    contentDescription: String,
+    isDanger: Boolean = false,
+    onClick: () -> Unit,
+) {
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = if (isDanger) Color(0xFFFEE2E2) else Color(0xFFE0F2FE),
         border = BorderStroke(1.dp, if (isDanger) Color(0xFFFCA5A5) else Color(0xFFBAE6FD)),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isDanger) Color(0xFF991B1B) else ClientThemeTokens.Navy,
-        )
+        Box(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            AttendanceIcon(
+                icon = glyph,
+                modifier = Modifier.size(16.dp),
+                tint = if (isDanger) Color(0xFF991B1B) else ClientThemeTokens.Navy,
+            )
+        }
     }
 }
 
