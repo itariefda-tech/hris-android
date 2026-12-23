@@ -80,6 +80,16 @@ private fun parseGuardTourStatus(data: JSONObject): GuardTourStatusState {
     val cpArr = data.optJSONArray("checkpoints") ?: JSONArray()
     val checkpoints = (0 until cpArr.length()).mapNotNull { i ->
         val obj = cpArr.optJSONObject(i) ?: return@mapNotNull null
+        val checklistArr = obj.optJSONArray("checklist")
+        val checklist = if (checklistArr != null) {
+            (0 until checklistArr.length()).mapNotNull { idx ->
+                val raw = checklistArr.opt(idx)
+                when (raw) {
+                    is JSONObject -> raw.optString("label").ifBlank { raw.optString("name") }.takeIf { it.isNotBlank() }
+                    else -> raw?.toString()?.trim()?.takeIf { it.isNotBlank() && it != "null" }
+                }
+            }
+        } else emptyList()
         GuardTourCheckpoint(
             id = obj.optLong("id"),
             sequenceNo = obj.optInt("sequence_no", i + 1),
@@ -89,6 +99,10 @@ private fun parseGuardTourStatus(data: JSONObject): GuardTourStatusState {
             latitude = obj.optDouble("latitude").takeIf { !it.isNaN() },
             longitude = obj.optDouble("longitude").takeIf { !it.isNaN() },
             scannedAt = obj.optString("scanned_at").takeIf { it.isNotBlank() && it != "null" },
+            markerType = obj.optString("marker_type", "qr").ifBlank { "qr" },
+            markerValue = obj.optString("marker_value", "").takeIf { it != "null" }.orEmpty(),
+            markerReady = obj.optBoolean("marker_ready", false),
+            checklist = checklist,
         )
     }
     val scanArr = data.optJSONArray("recent_scans") ?: JSONArray()
@@ -181,6 +195,7 @@ internal fun GuardTourPage(
     gpsLng: Double? = null,
     gpsAccuracy: Float? = null,
     onRequestGps: () -> Unit = {},
+    officerName: String = "",
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -443,6 +458,23 @@ internal fun GuardTourPage(
                 } else if (patrol != null && patrol.checkoutExists) {
                     Text("Shift sudah check-out; ronde ditutup.", fontSize = 11.5.sp, color = AttendanceColors.Muted)
                 }
+
+                // 1 Stage Peta & Simulator Video Patroli (Simulasi default open, Map Asli secondary tab)
+                GuardTourPatrolStage(
+                    checkpoints = patrol?.checkpoints.orEmpty(),
+                    siteName = patrol?.siteName?.ifBlank { null } ?: today?.site?.name.orEmpty(),
+                    routeName = activeRoute?.name.orEmpty(),
+                    scanMode = activeRoute?.scanMode ?: "qr",
+                    requireGps = activeRoute?.requireGps ?: false,
+                    requireSelfie = activeRoute?.requireSelfie ?: false,
+                    strictMode = activeRoute?.strictMode ?: false,
+                    siteLatitude = today?.site?.lat,
+                    siteLongitude = today?.site?.lng,
+                    gpsLatitude = gpsLat,
+                    gpsLongitude = gpsLng,
+                    gpsAccuracyMeters = gpsAccuracy,
+                    officerNames = listOfNotNull(officerName.takeIf { it.isNotBlank() }),
+                )
             }
         }
 

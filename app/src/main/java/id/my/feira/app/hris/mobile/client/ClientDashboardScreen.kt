@@ -81,6 +81,9 @@ import androidx.core.content.ContextCompat
 import id.my.feira.app.hris.mobile.R
 import id.my.feira.app.hris.mobile.attendance.AttendanceGlyph
 import id.my.feira.app.hris.mobile.attendance.AttendanceIcon
+import id.my.feira.app.hris.mobile.attendance.GuardTourCheckpoint
+import id.my.feira.app.hris.mobile.attendance.GuardTourPatrolStage
+import id.my.feira.app.hris.mobile.attendance.GuardTourSimTheme
 import id.my.feira.app.hris.mobile.attendance.captureForegroundLocation
 import id.my.feira.app.hris.mobile.attendance.hasPreciseLocation
 import id.my.feira.app.hris.mobile.auth.BootstrapSnapshot
@@ -1503,6 +1506,42 @@ fun ClientDashboardScreen(
                                                 StatusTag("Strict", po.strictMode)
                                                 StatusTag("${po.roundsPerShift} Ronde/Shift", true)
                                             }
+                                            GuardTourPatrolStage(
+                                                checkpoints = po.checkpoints.map { cp ->
+                                                    GuardTourCheckpoint(
+                                                        id = cp.id.toLong(),
+                                                        sequenceNo = cp.sequenceOrder,
+                                                        name = cp.name,
+                                                        status = cp.status,
+                                                        radiusMeters = cp.radiusMeters ?: 15,
+                                                        latitude = cp.latitude,
+                                                        longitude = cp.longitude,
+                                                        markerType = cp.scanMode,
+                                                        markerValue = cp.markerValue,
+                                                        markerReady = cp.markerValue.isNotBlank(),
+                                                    )
+                                                },
+                                                siteName = state.site?.name.orEmpty(),
+                                                routeName = po.routeName.orEmpty(),
+                                                scanMode = po.scanMode,
+                                                requireGps = po.requireGps,
+                                                requireSelfie = po.requireSelfie,
+                                                strictMode = po.strictMode,
+                                                siteLatitude = state.site?.latitude,
+                                                siteLongitude = state.site?.longitude,
+                                                officerNames = po.monitoringRows.map { it.employeeName },
+                                                theme = GuardTourSimTheme(
+                                                    cardBg = palette.surface,
+                                                    surfaceMuted = palette.surfaceAlt,
+                                                    border = palette.border,
+                                                    ink = palette.ink,
+                                                    muted = palette.muted,
+                                                    accent = palette.navy,
+                                                    accentText = Color.White,
+                                                    warnText = palette.amber,
+                                                ),
+                                                testScanLabel = "Uji Simulasi Scan Checkpoint",
+                                            )
                                             if (po.checkpoints.isEmpty()) {
                                                 Text("Belum ada checkpoint Guard Tour pada rute ini.", fontSize = 12.sp, color = palette.muted)
                                             } else {

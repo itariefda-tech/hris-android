@@ -412,6 +412,10 @@ data class GuardTourCheckpoint(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val scannedAt: String? = null,
+    val markerType: String = "qr",
+    val markerValue: String = "",
+    val markerReady: Boolean = false,
+    val checklist: List<String> = emptyList(),
 )
 
 data class GuardTourScanItem(

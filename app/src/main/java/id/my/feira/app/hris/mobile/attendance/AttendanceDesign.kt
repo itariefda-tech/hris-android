@@ -1040,6 +1040,7 @@ internal fun AttendanceDashboard(
                         gpsLng = gpsLongitude,
                         gpsAccuracy = gpsAccuracyMeters,
                         onRequestGps = onCaptureGps,
+                        officerName = displayName,
                     )
                     "Patroli Ops" -> PatrolOpsPage(
                         accountReference = accountReference,
