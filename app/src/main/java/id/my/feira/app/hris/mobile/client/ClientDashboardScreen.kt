@@ -65,10 +65,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.my.feira.app.hris.mobile.R
 import id.my.feira.app.hris.mobile.auth.BootstrapSnapshot
-import id.my.feira.app.hris.mobile.auth.SecureSessionStore
+import id.my.feira.app.hris.mobile.auth.MobileResult
+import id.my.feira.app.hris.mobile.auth.MobileRuntime
 import id.my.feira.app.hris.mobile.ui.EmployeeV2Palette
 import id.my.feira.app.hris.mobile.ui.HrisEmployeeV2Theme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private object ClientThemeTokens {
     val Navy = Color(0xFF102D51)
@@ -90,6 +93,7 @@ fun ClientDashboardScreen(
     onLogout: () -> Unit,
 ) {
     val context = LocalContext.current
+    val runtime = remember { MobileRuntime.from(context.applicationContext) }
     val clientApi = remember { ClientDashboardApi() }
     val scope = rememberCoroutineScope()
 
@@ -105,6 +109,11 @@ fun ClientDashboardScreen(
     var showAddUserDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
     var selectedEmployee by remember { mutableStateOf<ClientEmployeeItem?>(null) }
+    var editingEmployee by remember { mutableStateOf<ClientEmployeeItem?>(null) }
+    var patrolOverview by remember(selectedSiteId) { mutableStateOf<ClientPatrolOverview?>(null) }
+    var patrolLoading by remember(selectedSiteId) { mutableStateOf(false) }
+    var payrollPeriods by remember(selectedSiteId) { mutableStateOf<List<ClientPayrollPeriodItem>?>(null) }
+    var payrollLoading by remember(selectedSiteId) { mutableStateOf(false) }
     var employeeQuery by remember { mutableStateOf("") }
     var employeeActiveFilter by remember { mutableStateOf(true) }
     var attendanceMode by remember { mutableIntStateOf(0) } // 0=Live, 1=Tidak Hadir, 2=Rentang
@@ -122,28 +131,30 @@ fun ClientDashboardScreen(
     fun load(siteId: Int? = selectedSiteId) {
         scope.launch {
             loading = true
-            val creds = SecureSessionStore(context).load()
-            if (creds == null) {
-                notify("Sesi login tidak ditemukan. Silakan login ulang.", true)
-                loading = false
-                return@launch
+            val result = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(snapshot.accountReference) { session ->
+                    clientApi.fetchDashboard(
+                        accessToken = session.accessToken,
+                        deviceSessionId = session.deviceSessionId,
+                        siteId = siteId,
+                    )
+                }
             }
-            val result = clientApi.fetchDashboard(
-                accessToken = creds.accessToken,
-                deviceSessionId = creds.deviceSessionId,
-                siteId = siteId,
-            )
-            result.onSuccess { loaded ->
-                state = loaded
-                selectedSiteId = loaded.site?.id
-                if (rangeFrom.isBlank()) rangeFrom = loaded.today
-                if (rangeTo.isBlank()) rangeTo = loaded.today
-                capDraft.clear()
-                loaded.capabilities.forEach { capDraft[it.key] = it.enabled }
-                feedback = null
-                feedbackIsError = false
-            }.onFailure { err ->
-                notify(err.message ?: "Gagal memuat Dashboard Client.", true)
+            when (result) {
+                is MobileResult.Success -> {
+                    val loaded = result.value
+                    state = loaded
+                    selectedSiteId = loaded.site?.id
+                    if (rangeFrom.isBlank()) rangeFrom = loaded.today
+                    if (rangeTo.isBlank()) rangeTo = loaded.today
+                    capDraft.clear()
+                    loaded.capabilities.forEach { capDraft[it.key] = it.enabled }
+                    feedback = null
+                    feedbackIsError = false
+                }
+                is MobileResult.Failure -> {
+                    notify(result.error.message, true)
+                }
             }
             loading = false
         }
@@ -438,6 +449,23 @@ fun ClientDashboardScreen(
                             CircularProgressIndicator(color = ClientThemeTokens.Navy)
                         }
                     }
+                } else if (state.site == null) {
+                    item {
+                        ClientCard(backgroundColor = Color(0xFFFEF2F2), borderColor = Color(0xFFFCA5A5)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Gagal Memuat Data Client", fontWeight = FontWeight.Bold, color = Color(0xFF991B1B))
+                                Text(
+                                    feedback ?: "Pastikan koneksi internet aktif dan coba muat ulang.",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF7F1D1D),
+                                )
+                                Button(
+                                    onClick = { load(selectedSiteId) },
+                                    colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
+                                ) { Text("Muat Ulang") }
+                            }
+                        }
+                    }
                 } else {
                     when (activeTab) {
                         0 -> {
@@ -575,15 +603,14 @@ fun ClientDashboardScreen(
                             }
                             if (state.policy.izinOvertime) {
                                 item {
-                                    ClientCard {
-                                        Text("Izin Overtime & Report Overtime", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            "Paket modul Overtime aktif sesuai Policy Dashboard Client (modul sedang dirancang).",
-                                            fontSize = 12.5.sp,
-                                            color = ClientThemeTokens.Muted,
-                                        )
-                                    }
+                                    ClientOvertimeApprovalCard(
+                                        accountReference = snapshot.accountReference,
+                                        siteId = state.site?.id ?: 0,
+                                        auth = runtime.auth,
+                                        clientApi = clientApi,
+                                        onFeedback = { msg, err -> notify(msg, err) },
+                                        onChanged = { load(selectedSiteId) },
+                                    )
                                 }
                             }
                             if (state.policy.editPolicy) {
@@ -617,15 +644,23 @@ fun ClientDashboardScreen(
                                             colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
                                             onClick = {
                                                 val siteId = state.site?.id ?: return@Button
-                                                val creds = SecureSessionStore(context).load() ?: return@Button
                                                 scope.launch {
-                                                    clientApi.saveCapabilities(
-                                                        creds.accessToken, creds.deviceSessionId,
-                                                        siteId, state.today, capDraft.toMap(), state.capabilityRevision,
-                                                    ).onSuccess { (msg, rev) ->
-                                                        notify(msg)
-                                                        state = state.copy(capabilityRevision = rev ?: state.capabilityRevision)
-                                                    }.onFailure { err -> notify(err.message ?: "Gagal menyimpan capability.", true) }
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                            clientApi.saveCapabilities(
+                                                                session.accessToken, session.deviceSessionId,
+                                                                siteId, state.today, capDraft.toMap(), state.capabilityRevision,
+                                                            )
+                                                        }
+                                                    }
+                                                    when (res) {
+                                                        is MobileResult.Success -> {
+                                                            val (msg, rev) = res.value
+                                                            notify(msg)
+                                                            state = state.copy(capabilityRevision = rev ?: state.capabilityRevision)
+                                                        }
+                                                        is MobileResult.Failure -> notify(res.error.message, true)
+                                                    }
                                                 }
                                             },
                                         ) { Text("Simpan Employee Capability") }
@@ -744,12 +779,17 @@ fun ClientDashboardScreen(
                                                 colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
                                                 onClick = {
                                                     val siteId = state.site?.id ?: return@Button
-                                                    val creds = SecureSessionStore(context).load() ?: return@Button
                                                     scope.launch {
                                                         rangeLoading = true
-                                                        clientApi.fetchAttendanceRange(creds.accessToken, creds.deviceSessionId, siteId, rangeFrom.trim(), rangeTo.trim())
-                                                            .onSuccess { rangeItems = it }
-                                                            .onFailure { err -> notify(err.message ?: "Gagal memuat rentang.", true) }
+                                                        val res = withContext(Dispatchers.IO) {
+                                                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                                clientApi.fetchAttendanceRange(session.accessToken, session.deviceSessionId, siteId, rangeFrom.trim(), rangeTo.trim())
+                                                            }
+                                                        }
+                                                        when (res) {
+                                                            is MobileResult.Success -> rangeItems = res.value
+                                                            is MobileResult.Failure -> notify(res.error.message, true)
+                                                        }
                                                         rangeLoading = false
                                                     }
                                                 },
@@ -767,35 +807,185 @@ fun ClientDashboardScreen(
                         }
 
                         4 -> {
+                            val currentSiteId = state.site?.id ?: 0
                             item {
-                                SectionHeader("Patroli", "Guard Tour & Patrol Ops")
+                                LaunchedEffect(activeTab, currentSiteId) {
+                                    if (currentSiteId > 0 && patrolOverview == null && !patrolLoading) {
+                                        patrolLoading = true
+                                        val res = withContext(Dispatchers.IO) {
+                                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                clientApi.fetchPatrolOverview(session.accessToken, session.deviceSessionId, currentSiteId)
+                                            }
+                                        }
+                                        when (res) {
+                                            is MobileResult.Success -> patrolOverview = res.value
+                                            is MobileResult.Failure -> notify(res.error.message, true)
+                                        }
+                                        patrolLoading = false
+                                    }
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SectionHeader("Patroli", "Guard Tour & Patrol Ops")
+                                    OutlinedButton(
+                                        enabled = !patrolLoading && currentSiteId > 0,
+                                        onClick = {
+                                            scope.launch {
+                                                patrolLoading = true
+                                                val res = withContext(Dispatchers.IO) {
+                                                    runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                        clientApi.fetchPatrolOverview(session.accessToken, session.deviceSessionId, currentSiteId)
+                                                    }
+                                                }
+                                                when (res) {
+                                                    is MobileResult.Success -> patrolOverview = res.value
+                                                    is MobileResult.Failure -> notify(res.error.message, true)
+                                                }
+                                                patrolLoading = false
+                                            }
+                                        },
+                                    ) { Text(if (patrolLoading) "..." else "Refresh", fontSize = 11.5.sp) }
+                                }
                             }
-                            if (state.policy.guardTour) {
+                            if (patrolLoading && patrolOverview == null) {
                                 item {
-                                    ClientCard {
-                                        Text("Guard Tour Control Center", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                        Text("Modul Guard Tour diaktifkan sesuai Policy Dashboard Client (mode preview).", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
+                                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(color = ClientThemeTokens.Navy)
                                     }
                                 }
                             }
-                            if (state.policy.patrolOps) {
+                            val po = patrolOverview
+                            if (state.policy.guardTour && po != null) {
                                 item {
                                     ClientCard {
-                                        Text("Patrol Ops Notes & Report", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                        Text("Modul Patrol Ops diaktifkan sesuai Policy Dashboard Client (mode preview).", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
+                                        Text("Guard Tour", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                        Text(
+                                            "Rute: ${po.routeName ?: "Default Site"} • ${po.checkpointsCount} titik • ${po.scansToday} scan hari ini",
+                                            fontSize = 12.sp,
+                                            color = ClientThemeTokens.Teal,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                        if (po.checkpoints.isEmpty()) {
+                                            Spacer(Modifier.height(6.dp))
+                                            Text("Belum ada checkpoint Guard Tour pada site ini.", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                        } else {
+                                            Spacer(Modifier.height(8.dp))
+                                            po.checkpoints.forEach { cp ->
+                                                Row(
+                                                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
+                                                    Text("${cp.sequenceOrder}. ${cp.name}", fontSize = 12.sp, color = ClientThemeTokens.Navy)
+                                                    StatusTag(cp.status.uppercase(), cp.status.equals("scanned", true))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if (state.policy.patrolOps && po != null) {
+                                item {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ClientKpiCard("TOTAL LOG", po.totalEvents.toString(), "Patrol Ops", ClientThemeTokens.Blue, Modifier.weight(1f))
+                                        ClientKpiCard("OPEN", po.openEvents.toString(), "Aktif", ClientThemeTokens.Amber, Modifier.weight(1f))
+                                        ClientKpiCard("CRITICAL", po.criticalEvents.toString(), "Eskalasi", ClientThemeTokens.Red, Modifier.weight(1f))
+                                    }
+                                }
+                                if (po.events.isEmpty()) {
+                                    item {
+                                        ClientCard {
+                                            Text("Belum ada log Patroli Ops pada site ini.", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                        }
+                                    }
+                                } else {
+                                    items(po.events, key = { it.id }) { ev ->
+                                        ClientCard {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("${ev.category.uppercase()} · ${ev.employeeName}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = ClientThemeTokens.Navy)
+                                                StatusTag(ev.status.uppercase(), ev.status.equals("resolved", true) || ev.status.equals("closed", true))
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(ev.note, fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                            if (ev.createdAt.isNotBlank()) {
+                                                Text("${ev.severity.uppercase()} • ${ev.createdAt}", fontSize = 10.5.sp, color = ClientThemeTokens.Muted)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
 
                         5 -> {
+                            val currentSiteId = state.site?.id ?: 0
                             item {
-                                SectionHeader("Payroll (Mock)", "Ringkasan payroll site (preview)")
+                                LaunchedEffect(activeTab, currentSiteId) {
+                                    if (currentSiteId > 0 && payrollPeriods == null && !payrollLoading) {
+                                        payrollLoading = true
+                                        val res = withContext(Dispatchers.IO) {
+                                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                clientApi.fetchPayrollStatus(session.accessToken, session.deviceSessionId, currentSiteId)
+                                            }
+                                        }
+                                        when (res) {
+                                            is MobileResult.Success -> payrollPeriods = res.value
+                                            is MobileResult.Failure -> notify(res.error.message, true)
+                                        }
+                                        payrollLoading = false
+                                    }
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    SectionHeader("Payroll Project", "Kesiapan periode Attendance → Timesheet → Overtime")
+                                    OutlinedButton(
+                                        enabled = !payrollLoading && currentSiteId > 0,
+                                        onClick = {
+                                            scope.launch {
+                                                payrollLoading = true
+                                                val res = withContext(Dispatchers.IO) {
+                                                    runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                        clientApi.fetchPayrollStatus(session.accessToken, session.deviceSessionId, currentSiteId)
+                                                    }
+                                                }
+                                                when (res) {
+                                                    is MobileResult.Success -> payrollPeriods = res.value
+                                                    is MobileResult.Failure -> notify(res.error.message, true)
+                                                }
+                                                payrollLoading = false
+                                            }
+                                        },
+                                    ) { Text(if (payrollLoading) "..." else "Refresh", fontSize = 11.5.sp) }
+                                }
                             }
-                            item {
-                                ClientCard {
-                                    Text("Payroll Portal", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                    Text("Tab Payroll aktif dalam mode mock/preview sesuai Policy Dashboard Client.", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
+                            if (payrollLoading && payrollPeriods == null) {
+                                item {
+                                    Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(color = ClientThemeTokens.Navy)
+                                    }
+                                }
+                            } else if (payrollPeriods.orEmpty().isEmpty()) {
+                                item {
+                                    ClientCard {
+                                        Text("Belum ada periode timesheet/payroll untuk site ini.", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
+                                    }
+                                }
+                            } else {
+                                items(payrollPeriods.orEmpty(), key = { it.id }) { p ->
+                                    ClientCard {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${p.periodStart} s/d ${p.periodEnd}", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                            StatusTag(p.timesheetStatus.uppercase(), p.timesheetStatus.equals("locked", true) || p.timesheetStatus.equals("approved", true))
+                                        }
+                                        Spacer(Modifier.height(6.dp))
+                                        InfoRow("Status Timesheet", p.timesheetStatus)
+                                        InfoRow("Status Overtime", p.overtimeStatus)
+                                        if (!p.lockedAt.isNullOrBlank()) InfoRow("Dikunci Pada", p.lockedAt)
+                                    }
                                 }
                             }
                         }
@@ -831,11 +1021,16 @@ fun ClientDashboardScreen(
                                             OutlinedButton(
                                                 onClick = {
                                                     val siteId = state.site?.id ?: return@OutlinedButton
-                                                    val creds = SecureSessionStore(context).load() ?: return@OutlinedButton
                                                     scope.launch {
-                                                        clientApi.toggleClientUser(creds.accessToken, creds.deviceSessionId, siteId, cu.id)
-                                                            .onSuccess { msg -> notify(msg); load(siteId) }
-                                                            .onFailure { err -> notify(err.message ?: "Gagal mengubah status.", true) }
+                                                        val res = withContext(Dispatchers.IO) {
+                                                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                                clientApi.toggleClientUser(session.accessToken, session.deviceSessionId, siteId, cu.id)
+                                                            }
+                                                        }
+                                                        when (res) {
+                                                            is MobileResult.Success -> { notify(res.value); load(siteId) }
+                                                            is MobileResult.Failure -> notify(res.error.message, true)
+                                                        }
                                                     }
                                                 },
                                             ) { Text(if (cu.isActive) "Aktif" else "Nonaktif") }
@@ -895,13 +1090,19 @@ fun ClientDashboardScreen(
                         return@Button
                     }
                     showEditSiteDialog = false
-                    val creds = SecureSessionStore(context).load() ?: return@Button
                     scope.launch {
-                        clientApi.updateSite(
-                            creds.accessToken, creds.deviceSessionId, activeSite.id,
-                            name.trim(), timezone.trim().ifBlank { "Asia/Jakarta" }, latNum, lonNum, radNum, notes.trim(),
-                        ).onSuccess { msg -> notify(msg); load(activeSite.id) }
-                            .onFailure { err -> notify(err.message ?: "Gagal memperbarui site.", true) }
+                        val res = withContext(Dispatchers.IO) {
+                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                clientApi.updateSite(
+                                    session.accessToken, session.deviceSessionId, activeSite.id,
+                                    name.trim(), timezone.trim().ifBlank { "Asia/Jakarta" }, latNum, lonNum, radNum, notes.trim(),
+                                )
+                            }
+                        }
+                        when (res) {
+                            is MobileResult.Success -> { notify(res.value); load(activeSite.id) }
+                            is MobileResult.Failure -> notify(res.error.message, true)
+                        }
                     }
                 }) { Text("Simpan") }
             },
@@ -939,14 +1140,20 @@ fun ClientDashboardScreen(
             confirmButton = {
                 Button(onClick = {
                     showAddEmployeeDialog = false
-                    val creds = SecureSessionStore(context).load() ?: return@Button
                     scope.launch {
-                        clientApi.createEmployee(
-                            creds.accessToken, creds.deviceSessionId, activeSite.id,
-                            nip.trim(), name.trim(), email.trim(), hp.trim(), addr.trim(),
-                            gender.trim(), marital.trim(), startDate.trim(), jobTitle.trim(),
-                        ).onSuccess { msg -> notify(msg); load(activeSite.id) }
-                            .onFailure { err -> notify(err.message ?: "Gagal menambah pegawai.", true) }
+                        val res = withContext(Dispatchers.IO) {
+                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                clientApi.createEmployee(
+                                    session.accessToken, session.deviceSessionId, activeSite.id,
+                                    nip.trim(), name.trim(), email.trim(), hp.trim(), addr.trim(),
+                                    gender.trim(), marital.trim(), startDate.trim(), jobTitle.trim(),
+                                )
+                            }
+                        }
+                        when (res) {
+                            is MobileResult.Success -> { notify(res.value); load(activeSite.id) }
+                            is MobileResult.Failure -> notify(res.error.message, true)
+                        }
                     }
                 }) { Text("Simpan") }
             },
@@ -982,11 +1189,16 @@ fun ClientDashboardScreen(
             confirmButton = {
                 Button(onClick = {
                     showAddUserDialog = false
-                    val creds = SecureSessionStore(context).load() ?: return@Button
                     scope.launch {
-                        clientApi.createClientUser(creds.accessToken, creds.deviceSessionId, activeSite.id, name.trim(), email.trim(), role, password)
-                            .onSuccess { msg -> notify(msg); load(activeSite.id) }
-                            .onFailure { err -> notify(err.message ?: "Gagal menambah user client.", true) }
+                        val res = withContext(Dispatchers.IO) {
+                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                clientApi.createClientUser(session.accessToken, session.deviceSessionId, activeSite.id, name.trim(), email.trim(), role, password)
+                            }
+                        }
+                        when (res) {
+                            is MobileResult.Success -> { notify(res.value); load(activeSite.id) }
+                            is MobileResult.Failure -> notify(res.error.message, true)
+                        }
                     }
                 }) { Text("Simpan") }
             },
@@ -1017,14 +1229,19 @@ fun ClientDashboardScreen(
             confirmButton = {
                 Button(onClick = {
                     showChangePasswordDialog = false
-                    val creds = SecureSessionStore(context).load() ?: return@Button
                     scope.launch {
-                        clientApi.changePassword(creds.accessToken, creds.deviceSessionId, curPw, newPw)
-                            .onSuccess { msg ->
-                                notify(msg)
+                        val res = withContext(Dispatchers.IO) {
+                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                clientApi.changePassword(session.accessToken, session.deviceSessionId, curPw, newPw)
+                            }
+                        }
+                        when (res) {
+                            is MobileResult.Success -> {
+                                notify(res.value)
                                 state = state.copy(mustChangePassword = false)
                             }
-                            .onFailure { err -> notify(err.message ?: "Gagal mengganti password.", true) }
+                            is MobileResult.Failure -> notify(res.error.message, true)
+                        }
                     }
                 }) { Text("Simpan") }
             },
@@ -1046,7 +1263,72 @@ fun ClientDashboardScreen(
                     Text("Status Nikah: ${emp.statusNikah.ifBlank { "-" }}")
                 }
             },
-            confirmButton = { TextButton(onClick = { selectedEmployee = null }) { Text("Tutup") } },
+            confirmButton = {
+                if (state.canAddEmployees) {
+                    Button(
+                        onClick = {
+                            editingEmployee = emp
+                            selectedEmployee = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
+                    ) { Text("Edit") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { selectedEmployee = null }) { Text("Tutup") } },
+        )
+    }
+
+    editingEmployee?.let { emp ->
+        val siteId = state.site?.id
+        var nip by remember(emp.id) { mutableStateOf(emp.employeeNumber) }
+        var name by remember(emp.id) { mutableStateOf(emp.name) }
+        var email by remember(emp.id) { mutableStateOf(emp.email) }
+        var hp by remember(emp.id) { mutableStateOf(emp.noHp) }
+        var addr by remember(emp.id) { mutableStateOf(emp.address) }
+        var gender by remember(emp.id) { mutableStateOf(emp.gender.ifBlank { "Laki-laki" }) }
+        var marital by remember(emp.id) { mutableStateOf(emp.statusNikah.ifBlank { "Belum menikah" }) }
+        var notes by remember(emp.id) { mutableStateOf(emp.notes) }
+
+        AlertDialog(
+            onDismissRequest = { editingEmployee = null },
+            title = { Text("Edit Pegawai") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = nip, onValueChange = { nip = it }, label = { Text("NIP") })
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nama") })
+                    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") })
+                    OutlinedTextField(value = hp, onValueChange = { hp = it }, label = { Text("No HP") })
+                    OutlinedTextField(value = addr, onValueChange = { addr = it }, label = { Text("Alamat") })
+                    OutlinedTextField(value = gender, onValueChange = { gender = it }, label = { Text("Jenis Kelamin") })
+                    OutlinedTextField(value = marital, onValueChange = { marital = it }, label = { Text("Status Nikah") })
+                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Catatan") })
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = siteId != null,
+                    onClick = {
+                        val sId = siteId ?: return@Button
+                        editingEmployee = null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                runtime.auth.authorized(snapshot.accountReference) { session ->
+                                    clientApi.updateEmployee(
+                                        session.accessToken, session.deviceSessionId, sId, emp.id,
+                                        nip.trim(), name.trim(), email.trim(), hp.trim(), addr.trim(),
+                                        gender.trim(), marital.trim(), notes.trim(),
+                                    )
+                                }
+                            }
+                            when (res) {
+                                is MobileResult.Success -> { notify(res.value); load(sId) }
+                                is MobileResult.Failure -> notify(res.error.message, true)
+                            }
+                        }
+                    },
+                ) { Text("Simpan") }
+            },
+            dismissButton = { TextButton(onClick = { editingEmployee = null }) { Text("Batal") } },
         )
     }
 }

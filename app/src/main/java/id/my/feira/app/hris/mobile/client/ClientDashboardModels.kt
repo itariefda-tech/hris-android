@@ -30,6 +30,7 @@ data class ClientKpis(
     val leaveSakit: Int = 0,
     val leaveIzin: Int = 0,
     val leavePending: Int = 0,
+    val overtimePending: Int = 0,
     val onTimeRate: Int = 0,
 )
 
@@ -111,4 +112,88 @@ data class ClientDashboardState(
     val contract: ClientContractInfo? = null,
     val capabilities: List<ClientCapabilityItem> = emptyList(),
     val capabilityRevision: Int? = null,
+)
+
+data class ClientOvertimeSummary(
+    val pendingCount: Int = 0,
+    val approvedCount: Int = 0,
+    val rejectedCount: Int = 0,
+    val totalMinutes: Int = 0,
+)
+
+data class ClientOvertimeDutyOption(
+    val id: Int,
+    val label: String,
+)
+
+data class ClientOvertimeItem(
+    val id: Int,
+    val kind: String, // "authorization" | "request"
+    val employeeName: String,
+    val employeeEmail: String,
+    val workDate: String,
+    val authorizationType: String,
+    val approvalTiming: String,
+    val dutyMode: String?,
+    val requestedMinutes: Int,
+    val observedMinutes: Int,
+    val approvedMinutes: Int?,
+    val status: String,
+    val reason: String?,
+    val rejectionReason: String?,
+    val checkinTime: String?,
+    val checkoutTime: String?,
+    val scheduleStart: String?,
+    val scheduleEnd: String?,
+    val instructedByName: String?,
+    val instructedByRole: String?,
+    val instructionChannel: String?,
+    val canApprove: Boolean,
+    val canReject: Boolean,
+    val dutyReplacementOptions: List<ClientOvertimeDutyOption> = emptyList(),
+    val dutyShiftOptions: List<ClientOvertimeDutyOption> = emptyList(),
+)
+
+data class ClientOvertimeInbox(
+    val summary: ClientOvertimeSummary = ClientOvertimeSummary(),
+    val items: List<ClientOvertimeItem> = emptyList(),
+)
+
+data class ClientPatrolCheckpoint(
+    val id: Int,
+    val name: String,
+    val sequenceOrder: Int,
+    val status: String,
+)
+
+data class ClientPatrolOpsEvent(
+    val id: Int,
+    val category: String,
+    val severity: String,
+    val status: String,
+    val employeeName: String,
+    val note: String,
+    val createdAt: String,
+)
+
+data class ClientPatrolOverview(
+    val guardTourEnabled: Boolean = false,
+    val patrolOpsEnabled: Boolean = false,
+    val routeName: String? = null,
+    val checkpointsCount: Int = 0,
+    val scansToday: Int = 0,
+    val checkpoints: List<ClientPatrolCheckpoint> = emptyList(),
+    val totalEvents: Int = 0,
+    val openEvents: Int = 0,
+    val criticalEvents: Int = 0,
+    val events: List<ClientPatrolOpsEvent> = emptyList(),
+)
+
+data class ClientPayrollPeriodItem(
+    val id: Int,
+    val periodStart: String,
+    val periodEnd: String,
+    val timesheetStatus: String,
+    val overtimeStatus: String,
+    val lockedAt: String?,
 )

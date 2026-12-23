@@ -1,8 +1,9 @@
 package id.my.feira.app.hris.mobile.client
 
 import id.my.feira.app.hris.mobile.BuildConfig
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import id.my.feira.app.hris.mobile.auth.MobileApiError
+import id.my.feira.app.hris.mobile.auth.MobileResult
+import id.my.feira.app.hris.mobile.auth.flatMap
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -12,38 +13,35 @@ import java.net.URLEncoder
 class ClientDashboardApi {
     private val baseUrl = BuildConfig.HRIS_BASE_URL.trimEnd('/') + "/api/v1/mobile"
 
-    suspend fun fetchDashboard(
+    fun fetchDashboard(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int? = null,
-    ): Result<ClientDashboardState> = withContext(Dispatchers.IO) {
-        runCatching {
-            val query = if (siteId != null && siteId > 0) "?site_id=$siteId" else ""
-            val root = requestJson("GET", "/client/dashboard$query", accessToken, deviceSessionId, null)
-            val data = root.optJSONObject("data") ?: JSONObject()
-            parseDashboardState(data)
+    ): MobileResult<ClientDashboardState> {
+        val query = if (siteId != null && siteId > 0) "?site_id=$siteId" else ""
+        return requestJson("GET", "/client/dashboard$query", accessToken, deviceSessionId, null).flatMap { root ->
+            MobileResult.Success(parseDashboardState(root.optJSONObject("data") ?: JSONObject()))
         }
     }
 
-    suspend fun fetchAttendanceRange(
+    fun fetchAttendanceRange(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int,
         fromDate: String,
         toDate: String,
-    ): Result<List<ClientAttendanceRangeItem>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val f = URLEncoder.encode(fromDate, "UTF-8")
-            val t = URLEncoder.encode(toDate, "UTF-8")
-            val root = requestJson(
-                "GET",
-                "/client/attendance/range?site_id=$siteId&from=$f&to=$t",
-                accessToken,
-                deviceSessionId,
-                null,
-            )
+    ): MobileResult<List<ClientAttendanceRangeItem>> {
+        val f = URLEncoder.encode(fromDate, "UTF-8")
+        val t = URLEncoder.encode(toDate, "UTF-8")
+        return requestJson(
+            "GET",
+            "/client/attendance/range?site_id=$siteId&from=$f&to=$t",
+            accessToken,
+            deviceSessionId,
+            null,
+        ).flatMap { root ->
             val arr = root.optJSONObject("data")?.optJSONArray("items") ?: JSONArray()
-            (0 until arr.length()).mapNotNull { i ->
+            MobileResult.Success((0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 ClientAttendanceRangeItem(
                     employee = o.optString("employee", o.optString("name", "-")),
@@ -53,11 +51,11 @@ class ClientDashboardApi {
                     method = o.optString("method", "-"),
                     riskLevel = o.optString("risk_level", "low"),
                 )
-            }
+            })
         }
     }
 
-    suspend fun updateSite(
+    fun updateSite(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int,
@@ -67,23 +65,22 @@ class ClientDashboardApi {
         longitude: Double,
         radiusMeters: Int,
         notes: String,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = JSONObject().apply {
-                put("site_id", siteId)
-                put("name", name)
-                put("timezone", timezone)
-                put("latitude", latitude)
-                put("longitude", longitude)
-                put("radius_meters", radiusMeters)
-                put("notes", notes)
-            }
-            val root = requestJson("POST", "/client/site/update", accessToken, deviceSessionId, body)
-            root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Site berhasil diperbarui." }
+    ): MobileResult<String> {
+        val body = JSONObject().apply {
+            put("site_id", siteId)
+            put("name", name)
+            put("timezone", timezone)
+            put("latitude", latitude)
+            put("longitude", longitude)
+            put("radius_meters", radiusMeters)
+            put("notes", notes)
+        }
+        return requestJson("POST", "/client/site/update", accessToken, deviceSessionId, body).flatMap { root ->
+            MobileResult.Success(root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Site berhasil diperbarui." })
         }
     }
 
-    suspend fun createEmployee(
+    fun createEmployee(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int,
@@ -96,27 +93,26 @@ class ClientDashboardApi {
         statusNikah: String,
         startDate: String,
         jobTitle: String,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = JSONObject().apply {
-                put("site_id", siteId)
-                put("employee_number", employeeNumber)
-                put("name", name)
-                put("email", email)
-                put("no_hp", noHp)
-                put("address", address)
-                put("gender", gender)
-                put("status_nikah", statusNikah)
-                put("start_date", startDate)
-                put("job_title", jobTitle)
-                put("status", "ACTIVE")
-            }
-            val root = requestJson("POST", "/client/employees/create", accessToken, deviceSessionId, body)
-            root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Pegawai berhasil ditambahkan." }
+    ): MobileResult<String> {
+        val body = JSONObject().apply {
+            put("site_id", siteId)
+            put("employee_number", employeeNumber)
+            put("name", name)
+            put("email", email)
+            put("no_hp", noHp)
+            put("address", address)
+            put("gender", gender)
+            put("status_nikah", statusNikah)
+            put("start_date", startDate)
+            put("job_title", jobTitle)
+            put("status", "ACTIVE")
+        }
+        return requestJson("POST", "/client/employees/create", accessToken, deviceSessionId, body).flatMap { root ->
+            MobileResult.Success(root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Pegawai berhasil ditambahkan." })
         }
     }
 
-    suspend fun createClientUser(
+    fun createClientUser(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int,
@@ -124,74 +120,222 @@ class ClientDashboardApi {
         email: String,
         role: String,
         password: String,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = JSONObject().apply {
-                put("site_id", siteId)
-                put("name", name)
-                put("email", email)
-                put("role", role)
-                put("password", password)
-            }
-            val root = requestJson("POST", "/client/users/create", accessToken, deviceSessionId, body)
-            root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "User client berhasil ditambahkan." }
+    ): MobileResult<String> {
+        val body = JSONObject().apply {
+            put("site_id", siteId)
+            put("name", name)
+            put("email", email)
+            put("role", role)
+            put("password", password)
+        }
+        return requestJson("POST", "/client/users/create", accessToken, deviceSessionId, body).flatMap { root ->
+            MobileResult.Success(root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "User client berhasil ditambahkan." })
         }
     }
 
-    suspend fun toggleClientUser(
+    fun toggleClientUser(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int,
         userId: Int,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = JSONObject().apply { put("site_id", siteId) }
-            val root = requestJson("POST", "/client/users/$userId/toggle", accessToken, deviceSessionId, body)
-            root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Status user diperbarui." }
+    ): MobileResult<String> {
+        val body = JSONObject().apply { put("site_id", siteId) }
+        return requestJson("POST", "/client/users/$userId/toggle", accessToken, deviceSessionId, body).flatMap { root ->
+            MobileResult.Success(root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Status user diperbarui." })
         }
     }
 
-    suspend fun changePassword(
+    fun changePassword(
         accessToken: String,
         deviceSessionId: String,
         currentPassword: String,
         newPassword: String,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val body = JSONObject().apply {
-                put("current_password", currentPassword)
-                put("new_password", newPassword)
-            }
-            val root = requestJson("POST", "/client/password/change", accessToken, deviceSessionId, body)
-            root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Password berhasil diperbarui." }
+    ): MobileResult<String> {
+        val body = JSONObject().apply {
+            put("current_password", currentPassword)
+            put("new_password", newPassword)
+        }
+        return requestJson("POST", "/client/password/change", accessToken, deviceSessionId, body).flatMap { root ->
+            MobileResult.Success(root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Password berhasil diperbarui." })
         }
     }
 
-    suspend fun saveCapabilities(
+    fun saveCapabilities(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int,
         effectiveFrom: String,
         capabilities: Map<String, Boolean>,
         expectedRevision: Int?,
-    ): Result<Pair<String, Int?>> = withContext(Dispatchers.IO) {
-        runCatching {
-            val capsJson = JSONObject()
-            capabilities.forEach { (k, v) -> capsJson.put(k, v) }
-            val body = JSONObject().apply {
-                put("scope_type", "SITE")
-                put("site_id", siteId)
-                put("effective_from", effectiveFrom)
-                put("capabilities", capsJson)
-                if (expectedRevision != null) {
-                    put("expected_revision", expectedRevision)
-                }
+    ): MobileResult<Pair<String, Int?>> {
+        val capsJson = JSONObject()
+        capabilities.forEach { (k, v) -> capsJson.put(k, v) }
+        val body = JSONObject().apply {
+            put("scope_type", "SITE")
+            put("site_id", siteId)
+            put("effective_from", effectiveFrom)
+            put("capabilities", capsJson)
+            if (expectedRevision != null) {
+                put("expected_revision", expectedRevision)
             }
-            val root = requestJson("POST", "/client/capabilities", accessToken, deviceSessionId, body)
+        }
+        return requestJson("POST", "/client/capabilities", accessToken, deviceSessionId, body).flatMap { root ->
             val data = root.optJSONObject("data") ?: JSONObject()
             val msg = data.optString("message").ifBlank { "Employee Capability site berhasil diperbarui." }
             val rev = if (data.has("revision") && !data.isNull("revision")) data.optInt("revision") else null
-            msg to rev
+            MobileResult.Success(msg to rev)
+        }
+    }
+
+    fun fetchOvertimeInbox(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        statusFilter: String? = null,
+    ): MobileResult<ClientOvertimeInbox> {
+        val statusPart = if (!statusFilter.isNullOrBlank()) "&status=${URLEncoder.encode(statusFilter, "UTF-8")}" else ""
+        return requestJson("GET", "/client/overtime/inbox?site_id=$siteId$statusPart", accessToken, deviceSessionId, null).flatMap { root ->
+            val data = root.optJSONObject("data") ?: JSONObject()
+            val sumObj = data.optJSONObject("summary") ?: JSONObject()
+            val summary = ClientOvertimeSummary(
+                pendingCount = sumObj.optInt("pending_count", 0),
+                approvedCount = sumObj.optInt("approved_count", 0),
+                rejectedCount = sumObj.optInt("rejected_count", 0),
+                totalMinutes = sumObj.optInt("total_minutes", 0),
+            )
+            val items = mutableListOf<ClientOvertimeItem>()
+            val authArr = data.optJSONArray("authorizations") ?: JSONArray()
+            for (i in 0 until authArr.length()) {
+                authArr.optJSONObject(i)?.let { items.add(parseOvertimeAuthorization(it)) }
+            }
+            val reqArr = data.optJSONArray("requests") ?: JSONArray()
+            for (i in 0 until reqArr.length()) {
+                reqArr.optJSONObject(i)?.let { items.add(parseOvertimeRequest(it)) }
+            }
+            MobileResult.Success(ClientOvertimeInbox(summary = summary, items = items))
+        }
+    }
+
+    fun decideOvertime(
+        accessToken: String,
+        deviceSessionId: String,
+        kind: String,
+        itemId: Int,
+        decision: String,
+        note: String? = null,
+        dutyTargetEmployeeId: Int? = null,
+        dutyShiftId: Int? = null,
+    ): MobileResult<String> {
+        val body = JSONObject().apply {
+            put("decision", decision)
+            if (!note.isNullOrBlank()) put("note", note.trim())
+            if (dutyTargetEmployeeId != null && dutyTargetEmployeeId > 0) put("duty_target_employee_id", dutyTargetEmployeeId)
+            if (dutyShiftId != null && dutyShiftId > 0) put("duty_shift_id", dutyShiftId)
+        }
+        return requestJson("POST", "/client/overtime/$kind/$itemId/decision", accessToken, deviceSessionId, body).flatMap { root ->
+            val data = root.optJSONObject("data") ?: JSONObject()
+            MobileResult.Success(data.optString("message").ifBlank { "Keputusan lembur berhasil disimpan." })
+        }
+    }
+
+    fun updateEmployee(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        employeeId: Int,
+        employeeNumber: String,
+        name: String,
+        email: String,
+        noHp: String,
+        address: String,
+        gender: String,
+        statusNikah: String,
+        notes: String,
+    ): MobileResult<String> {
+        val body = JSONObject().apply {
+            put("site_id", siteId)
+            put("employee_number", employeeNumber)
+            put("name", name)
+            put("email", email)
+            put("no_hp", noHp)
+            put("address", address)
+            put("gender", gender)
+            put("status_nikah", statusNikah)
+            put("notes", notes)
+        }
+        return requestJson("POST", "/client/employees/$employeeId/update", accessToken, deviceSessionId, body).flatMap { root ->
+            MobileResult.Success(root.optJSONObject("data")?.optString("message").orEmpty().ifBlank { "Data pegawai berhasil diperbarui." })
+        }
+    }
+
+    fun fetchPatrolOverview(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+    ): MobileResult<ClientPatrolOverview> {
+        return requestJson("GET", "/client/patrol/overview?site_id=$siteId", accessToken, deviceSessionId, null).flatMap { root ->
+            val data = root.optJSONObject("data") ?: JSONObject()
+            val gt = data.optJSONObject("guard_tour")
+            val routeObj = gt?.optJSONObject("route") ?: gt?.optJSONObject("active_route")
+            val cpArr = gt?.optJSONArray("checkpoints") ?: JSONArray()
+            val checkpoints = (0 until cpArr.length()).mapNotNull { i ->
+                val c = cpArr.optJSONObject(i) ?: return@mapNotNull null
+                ClientPatrolCheckpoint(
+                    id = c.optInt("id"),
+                    name = c.optString("name", "Checkpoint"),
+                    sequenceOrder = c.optInt("sequence_order", i + 1),
+                    status = c.optString("status", if (c.optBoolean("scanned_today", false)) "scanned" else "pending"),
+                )
+            }
+            val poSum = data.optJSONObject("patrol_ops_summary") ?: JSONObject()
+            val evArr = data.optJSONArray("patrol_ops_events") ?: JSONArray()
+            val events = (0 until evArr.length()).mapNotNull { i ->
+                val e = evArr.optJSONObject(i) ?: return@mapNotNull null
+                ClientPatrolOpsEvent(
+                    id = e.optInt("id"),
+                    category = e.optString("category", "activity"),
+                    severity = e.optString("severity", "info"),
+                    status = e.optString("status", "open"),
+                    employeeName = e.optString("employee_name", "-"),
+                    note = e.optString("note", "-"),
+                    createdAt = e.optString("created_at", ""),
+                )
+            }
+            MobileResult.Success(
+                ClientPatrolOverview(
+                    guardTourEnabled = data.optBoolean("guard_tour_enabled", false),
+                    patrolOpsEnabled = data.optBoolean("patrol_ops_enabled", false),
+                    routeName = routeObj?.optCleanStr("name"),
+                    checkpointsCount = checkpoints.size,
+                    scansToday = gt?.optInt("scans_today", 0) ?: 0,
+                    checkpoints = checkpoints,
+                    totalEvents = poSum.optInt("total", events.size),
+                    openEvents = poSum.optInt("open", 0),
+                    criticalEvents = poSum.optInt("critical_open", 0),
+                    events = events,
+                ),
+            )
+        }
+    }
+
+    fun fetchPayrollStatus(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+    ): MobileResult<List<ClientPayrollPeriodItem>> {
+        return requestJson("GET", "/client/payroll/status?site_id=$siteId", accessToken, deviceSessionId, null).flatMap { root ->
+            val arr = root.optJSONObject("data")?.optJSONArray("periods") ?: JSONArray()
+            MobileResult.Success((0 until arr.length()).mapNotNull { i ->
+                val p = arr.optJSONObject(i) ?: return@mapNotNull null
+                ClientPayrollPeriodItem(
+                    id = p.optInt("id"),
+                    periodStart = p.optString("period_start", "-"),
+                    periodEnd = p.optString("period_end", "-"),
+                    timesheetStatus = p.optString("timesheet_status", "open"),
+                    overtimeStatus = p.optString("overtime_status", "open"),
+                    lockedAt = p.optCleanStr("locked_at"),
+                )
+            })
         }
     }
 
@@ -201,7 +345,7 @@ class ClientDashboardApi {
         accessToken: String,
         deviceSessionId: String,
         body: JSONObject?,
-    ): JSONObject {
+    ): MobileResult<JSONObject> = try {
         val conn = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 15_000
@@ -227,14 +371,25 @@ class ClientDashboardApi {
             conn.disconnect()
         }
         val json = runCatching { JSONObject(text) }.getOrNull() ?: JSONObject()
-        if (code !in 200..299 || !json.optBoolean("ok", code in 200..299)) {
-            val errMsg = json.optJSONObject("error")?.optString("message")
-                ?.takeIf { it.isNotBlank() }
+        if (code in 200..299 && json.optBoolean("ok", true)) {
+            MobileResult.Success(json)
+        } else {
+            val errObj = json.optJSONObject("error")
+            val errCode = errObj?.optString("code")?.takeIf { it.isNotBlank() }
+                ?: if (code == 401) "INVALID_ACCESS_TOKEN" else "HTTP_$code"
+            val errMsg = errObj?.optString("message")?.takeIf { it.isNotBlank() }
                 ?: json.optString("message").takeIf { it.isNotBlank() }
                 ?: "Permintaan gagal ($code)."
-            error(errMsg)
+            MobileResult.Failure(MobileApiError(errCode, errMsg, retryable = code in 500..599))
         }
-        return json
+    } catch (e: Exception) {
+        MobileResult.Failure(
+            MobileApiError(
+                code = "NETWORK_ERROR",
+                message = e.message?.takeIf { it.isNotBlank() } ?: "Gagal terhubung ke server.",
+                retryable = true,
+            ),
+        )
     }
 
     private fun parseDashboardState(data: JSONObject): ClientDashboardState {
@@ -277,6 +432,7 @@ class ClientDashboardApi {
                 leaveSakit = kpiObj.optInt("leave_sakit"),
                 leaveIzin = kpiObj.optInt("leave_izin"),
                 leavePending = kpiObj.optInt("leave_pending"),
+                overtimePending = kpiObj.optInt("overtime_pending"),
                 onTimeRate = kpiObj.optInt("on_time_rate"),
             ),
             absentEmployees = parseAbsentEmployees(data.optJSONArray("absent_employees")),
@@ -382,5 +538,90 @@ class ClientDashboardApi {
                 enabled = if (values.has(key)) values.optBoolean(key, def) else def,
             )
         }
+    }
+
+    private fun JSONObject.optCleanStr(key: String): String? {
+        if (isNull(key)) return null
+        return optString(key).takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    private fun parseOvertimeAuthorization(o: JSONObject): ClientOvertimeItem {
+        val actions = o.optJSONObject("allowed_actions")
+        val snap = o.optJSONObject("source_snapshot")
+        val dutyOpts = o.optJSONObject("duty_options")
+        val repArr = dutyOpts?.optJSONArray("replacement_candidates") ?: JSONArray()
+        val shiftArr = dutyOpts?.optJSONArray("site_shifts") ?: JSONArray()
+        val repList = (0 until repArr.length()).mapNotNull { idx ->
+            val r = repArr.optJSONObject(idx) ?: return@mapNotNull null
+            val id = r.optInt("employee_id", r.optInt("id", 0))
+            if (id <= 0) return@mapNotNull null
+            val name = r.optString("name", r.optString("employee_name", "-"))
+            val shift = r.optCleanStr("shift_name")?.let { " · $it" } ?: ""
+            ClientOvertimeDutyOption(id = id, label = "$name$shift")
+        }
+        val shiftList = (0 until shiftArr.length()).mapNotNull { idx ->
+            val s = shiftArr.optJSONObject(idx) ?: return@mapNotNull null
+            val id = s.optInt("id", s.optInt("shift_id", 0))
+            if (id <= 0) return@mapNotNull null
+            val name = s.optString("name", "Shift")
+            val time = listOfNotNull(s.optCleanStr("start_time"), s.optCleanStr("end_time")).joinToString("-")
+            ClientOvertimeDutyOption(id = id, label = if (time.isNotBlank()) "$name ($time)" else name)
+        }
+        return ClientOvertimeItem(
+            id = o.optInt("id"),
+            kind = "authorization",
+            employeeName = o.optString("employee_name", o.optString("employee_email", "-")),
+            employeeEmail = o.optString("employee_email", ""),
+            workDate = o.optString("work_date", "-"),
+            authorizationType = o.optString("authorization_type", "hours"),
+            approvalTiming = o.optString("approval_timing", "pre_checkout"),
+            dutyMode = o.optCleanStr("duty_mode"),
+            requestedMinutes = o.optInt("requested_minutes", 0),
+            observedMinutes = o.optInt("observed_minutes", 0),
+            approvedMinutes = if (o.has("approved_minutes") && !o.isNull("approved_minutes")) o.optInt("approved_minutes") else null,
+            status = o.optString("status", "submitted"),
+            reason = o.optCleanStr("reason"),
+            rejectionReason = o.optCleanStr("rejection_reason") ?: o.optCleanStr("decision_note"),
+            checkinTime = snap?.optCleanStr("checkin_time") ?: o.optCleanStr("checkin_at"),
+            checkoutTime = snap?.optCleanStr("checkout_time") ?: o.optCleanStr("checkout_at"),
+            scheduleStart = snap?.optCleanStr("schedule_start"),
+            scheduleEnd = snap?.optCleanStr("schedule_end"),
+            instructedByName = o.optCleanStr("instructed_by_name"),
+            instructedByRole = o.optCleanStr("instructed_by_role"),
+            instructionChannel = o.optCleanStr("instruction_channel"),
+            canApprove = actions?.optBoolean("approve", false) ?: false,
+            canReject = actions?.optBoolean("reject", false) ?: false,
+            dutyReplacementOptions = repList,
+            dutyShiftOptions = shiftList,
+        )
+    }
+
+    private fun parseOvertimeRequest(o: JSONObject): ClientOvertimeItem {
+        val actions = o.optJSONObject("allowed_actions")
+        return ClientOvertimeItem(
+            id = o.optInt("id"),
+            kind = "request",
+            employeeName = o.optString("employee_name", o.optString("employee_email", "-")),
+            employeeEmail = o.optString("employee_email", ""),
+            workDate = o.optString("work_date", "-"),
+            authorizationType = "hours",
+            approvalTiming = "post_checkout",
+            dutyMode = null,
+            requestedMinutes = o.optInt("requested_minutes", 0),
+            observedMinutes = o.optInt("actual_minutes", o.optInt("requested_minutes", 0)),
+            approvedMinutes = if (o.has("approved_minutes") && !o.isNull("approved_minutes")) o.optInt("approved_minutes") else null,
+            status = o.optString("status", "submitted"),
+            reason = o.optCleanStr("reason"),
+            rejectionReason = o.optCleanStr("rejection_reason") ?: o.optCleanStr("decision_note"),
+            checkinTime = null,
+            checkoutTime = null,
+            scheduleStart = null,
+            scheduleEnd = null,
+            instructedByName = null,
+            instructedByRole = null,
+            instructionChannel = null,
+            canApprove = actions?.optBoolean("approve", false) ?: false,
+            canReject = actions?.optBoolean("reject", false) ?: false,
+        )
     }
 }
