@@ -50,6 +50,7 @@ class ClientDashboardApi {
                     action = o.optString("action", o.optString("event_type", "-")),
                     method = o.optString("method", "-"),
                     riskLevel = o.optString("risk_level", "low"),
+                    riskScore = o.optInt("risk_score", 0),
                 )
             })
         }
@@ -93,6 +94,8 @@ class ClientDashboardApi {
         statusNikah: String,
         startDate: String,
         jobTitle: String,
+        endDate: String = "",
+        notes: String = "",
     ): MobileResult<String> {
         val body = JSONObject().apply {
             put("site_id", siteId)
@@ -105,6 +108,8 @@ class ClientDashboardApi {
             put("status_nikah", statusNikah)
             put("start_date", startDate)
             put("job_title", jobTitle)
+            if (endDate.isNotBlank()) put("end_date", endDate)
+            if (notes.isNotBlank()) put("notes", notes)
             put("status", "ACTIVE")
         }
         return requestJson("POST", "/client/employees/create", accessToken, deviceSessionId, body).flatMap { root ->
@@ -270,23 +275,96 @@ class ClientDashboardApi {
         }
     }
 
+    fun saveTheme(
+        accessToken: String,
+        deviceSessionId: String,
+        theme: String,
+    ): MobileResult<String> {
+        val body = JSONObject().apply { put("theme", theme) }
+        return requestJson("POST", "/client/theme", accessToken, deviceSessionId, body).flatMap { root ->
+            MobileResult.Success(root.optJSONObject("data")?.optCleanStr("theme") ?: theme)
+        }
+    }
+
+    fun downloadAttendanceCsv(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        mode: String,
+        fromDate: String = "",
+        toDate: String = "",
+        month: String = "",
+    ): MobileResult<Pair<String, ByteArray>> {
+        val sb = StringBuilder("/client/attendance/csv?site_id=$siteId&mode=${URLEncoder.encode(mode, "UTF-8")}")
+        if (fromDate.isNotBlank()) sb.append("&from=${URLEncoder.encode(fromDate, "UTF-8")}")
+        if (toDate.isNotBlank()) sb.append("&to=${URLEncoder.encode(toDate, "UTF-8")}")
+        if (month.isNotBlank()) sb.append("&month=${URLEncoder.encode(month, "UTF-8")}")
+        return requestBinaryGet(sb.toString(), accessToken, deviceSessionId, "attendance-$siteId.csv")
+    }
+
     fun fetchPatrolOverview(
         accessToken: String,
         deviceSessionId: String,
         siteId: Int,
+        routeId: Int? = null,
+        dateStart: String = "",
+        dateEnd: String = "",
+        category: String = "all",
+        scope: String = "all",
     ): MobileResult<ClientPatrolOverview> {
-        return requestJson("GET", "/client/patrol/overview?site_id=$siteId", accessToken, deviceSessionId, null).flatMap { root ->
+        val sb = StringBuilder("/client/patrol/overview?site_id=$siteId")
+        if (routeId != null && routeId > 0) sb.append("&route_id=$routeId")
+        if (dateStart.isNotBlank()) sb.append("&date_start=${URLEncoder.encode(dateStart, "UTF-8")}")
+        if (dateEnd.isNotBlank()) sb.append("&date_end=${URLEncoder.encode(dateEnd, "UTF-8")}")
+        if (category.isNotBlank() && category != "all") sb.append("&category=${URLEncoder.encode(category, "UTF-8")}")
+        if (scope.isNotBlank() && scope != "all") sb.append("&scope=${URLEncoder.encode(scope, "UTF-8")}")
+        return requestJson("GET", sb.toString(), accessToken, deviceSessionId, null).flatMap { root ->
             val data = root.optJSONObject("data") ?: JSONObject()
             val gt = data.optJSONObject("guard_tour")
-            val routeObj = gt?.optJSONObject("route") ?: gt?.optJSONObject("active_route")
-            val cpArr = gt?.optJSONArray("checkpoints") ?: JSONArray()
+            val setup = gt?.optJSONObject("setup")
+            val routeObj = setup?.optJSONObject("route") ?: gt?.optJSONObject("route") ?: gt?.optJSONObject("active_route")
+            val routesArr = setup?.optJSONArray("routes") ?: gt?.optJSONArray("routes") ?: JSONArray()
+            val routes = (0 until routesArr.length()).mapNotNull { i ->
+                val r = routesArr.optJSONObject(i) ?: return@mapNotNull null
+                val id = r.optInt("id", 0)
+                if (id <= 0) return@mapNotNull null
+                ClientPatrolRouteOption(
+                    id = id,
+                    name = r.optCleanStr("name") ?: "Guard Tour Route",
+                    scanMode = r.optCleanStr("scan_mode") ?: "qr",
+                    requireGps = r.optBoolean("require_gps", false),
+                    requireSelfie = r.optBoolean("require_selfie", false),
+                    strictMode = r.optBoolean("strict_mode", false),
+                    roundsPerShift = r.optInt("rounds_per_shift", 1),
+                    checkpointCount = r.optInt("checkpoint_count", 0),
+                )
+            }
+            val cpArr = setup?.optJSONArray("checkpoints") ?: gt?.optJSONArray("checkpoints") ?: JSONArray()
             val checkpoints = (0 until cpArr.length()).mapNotNull { i ->
                 val c = cpArr.optJSONObject(i) ?: return@mapNotNull null
                 ClientPatrolCheckpoint(
                     id = c.optInt("id"),
-                    name = c.optString("name", "Checkpoint"),
-                    sequenceOrder = c.optInt("sequence_order", i + 1),
-                    status = c.optString("status", if (c.optBoolean("scanned_today", false)) "scanned" else "pending"),
+                    name = c.optCleanStr("nama") ?: c.optString("name", "Checkpoint"),
+                    sequenceOrder = c.optInt("urutan", c.optInt("sequence_order", i + 1)),
+                    status = c.optString("status", if (c.optBoolean("scanned_today", false)) "scanned" else "ready"),
+                    scanMode = c.optCleanStr("scan_mode") ?: "qr",
+                    markerValue = c.optCleanStr("marker_value") ?: c.optCleanStr("qr_code") ?: c.optCleanStr("nfc_tag") ?: "",
+                    latitude = if (c.has("latitude") && !c.isNull("latitude")) c.optDouble("latitude") else null,
+                    longitude = if (c.has("longitude") && !c.isNull("longitude")) c.optDouble("longitude") else null,
+                    radiusMeters = if (c.has("radius_meters") && !c.isNull("radius_meters")) c.optInt("radius_meters") else null,
+                )
+            }
+            val monArr = gt?.optJSONObject("monitoring")?.optJSONArray("rows") ?: JSONArray()
+            val monitoringRows = (0 until monArr.length()).mapNotNull { i ->
+                val m = monArr.optJSONObject(i) ?: return@mapNotNull null
+                ClientPatrolMonitoringItem(
+                    sessionId = m.optInt("session_id"),
+                    employeeName = m.optCleanStr("employee_name") ?: m.optString("employee_email", "-"),
+                    status = m.optCleanStr("status") ?: "incomplete",
+                    statusLabel = m.optCleanStr("status_label") ?: "Terhenti",
+                    completedCheckpoints = m.optInt("completed_checkpoints", 0),
+                    totalCheckpoints = m.optInt("total_checkpoints", 0),
+                    startedAt = m.optCleanStr("started_at") ?: "",
                 )
             }
             val poSum = data.optJSONObject("patrol_ops_summary") ?: JSONObject()
@@ -296,29 +374,83 @@ class ClientDashboardApi {
                 ClientPatrolOpsEvent(
                     id = e.optInt("id"),
                     category = e.optString("category", "activity"),
-                    severity = e.optString("severity", "info"),
+                    severity = e.optString("severity", "low"),
                     status = e.optString("status", "open"),
                     employeeName = e.optString("employee_name", "-"),
                     note = e.optString("note", "-"),
                     createdAt = e.optString("created_at", ""),
+                    eventType = e.optCleanStr("event_type") ?: "",
+                    isEmergency = e.optBoolean("is_emergency", false),
+                    slaStatus = e.optCleanStr("sla_status") ?: "",
+                    direction = e.optCleanStr("direction") ?: "",
+                    vehiclePlate = e.optCleanStr("vehicle_plate") ?: "",
+                    vehicleType = e.optCleanStr("vehicle_type") ?: "",
+                    gpsAccuracy = e.optCleanStr("gps_accuracy") ?: "",
+                    acknowledgedAt = e.optCleanStr("acknowledged_at") ?: "",
+                    resolvedAt = e.optCleanStr("resolved_at") ?: "",
+                    responseMinutes = if (e.has("response_minutes") && !e.isNull("response_minutes")) e.optDouble("response_minutes") else null,
+                    resolutionMinutes = if (e.has("resolution_minutes") && !e.isNull("resolution_minutes")) e.optDouble("resolution_minutes") else null,
+                    supervisorNote = e.optCleanStr("supervisor_note") ?: "",
                 )
             }
             MobileResult.Success(
                 ClientPatrolOverview(
                     guardTourEnabled = data.optBoolean("guard_tour_enabled", false),
                     patrolOpsEnabled = data.optBoolean("patrol_ops_enabled", false),
+                    routeId = if (routeObj != null && routeObj.has("id") && !routeObj.isNull("id")) routeObj.optInt("id").takeIf { it > 0 } else null,
                     routeName = routeObj?.optCleanStr("name"),
-                    checkpointsCount = checkpoints.size,
-                    scansToday = gt?.optInt("scans_today", 0) ?: 0,
+                    scanMode = routeObj?.optCleanStr("scan_mode") ?: "qr",
+                    requireGps = routeObj?.optBoolean("require_gps", false) ?: false,
+                    requireSelfie = routeObj?.optBoolean("require_selfie", false) ?: false,
+                    strictMode = routeObj?.optBoolean("strict_mode", false) ?: false,
+                    roundsPerShift = routeObj?.optInt("rounds_per_shift", 1) ?: 1,
+                    checkpointsCount = setup?.optInt("checkpoint_count", checkpoints.size) ?: checkpoints.size,
+                    checkpointLimit = setup?.optInt("checkpoint_limit", 0) ?: 0,
+                    scansToday = gt?.optInt("scans_today", monitoringRows.sumOf { it.completedCheckpoints }) ?: 0,
+                    routes = routes,
                     checkpoints = checkpoints,
+                    monitoringRows = monitoringRows,
                     totalEvents = poSum.optInt("total", events.size),
                     openEvents = poSum.optInt("open", 0),
                     criticalEvents = poSum.optInt("critical_open", 0),
+                    lateSlaCount = poSum.optInt("late_sla_count", 0),
+                    inProgressEvents = poSum.optInt("in_progress", 0),
+                    resolvedEvents = poSum.optInt("resolved", 0),
                     events = events,
                 ),
             )
         }
     }
+
+    fun downloadPatrolCsv(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        dateStart: String = "",
+        dateEnd: String = "",
+        category: String = "all",
+        scope: String = "all",
+    ): MobileResult<Pair<String, ByteArray>> {
+        val sb = StringBuilder("/client/patrol/overview?site_id=$siteId&format=csv")
+        if (dateStart.isNotBlank()) sb.append("&date_start=${URLEncoder.encode(dateStart, "UTF-8")}")
+        if (dateEnd.isNotBlank()) sb.append("&date_end=${URLEncoder.encode(dateEnd, "UTF-8")}")
+        if (category.isNotBlank() && category != "all") sb.append("&category=${URLEncoder.encode(category, "UTF-8")}")
+        if (scope.isNotBlank() && scope != "all") sb.append("&scope=${URLEncoder.encode(scope, "UTF-8")}")
+        return requestBinaryGet(sb.toString(), accessToken, deviceSessionId, "patrol-ops-$siteId.csv")
+    }
+
+    fun downloadPatrolQrPdf(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        routeId: Int,
+    ): MobileResult<Pair<String, ByteArray>> =
+        requestBinaryGet(
+            "/client/patrol/routes/$routeId/qr-pdf?site_id=$siteId",
+            accessToken,
+            deviceSessionId,
+            "guard-tour-qr-route-$routeId.pdf",
+        )
 
     fun fetchPayrollStatus(
         accessToken: String,
@@ -336,9 +468,70 @@ class ClientDashboardApi {
                     timesheetStatus = p.optString("timesheet_status", "open"),
                     overtimeStatus = p.optString("overtime_status", "open"),
                     lockedAt = p.optCleanStr("locked_at"),
+                    employeeCount = p.optInt("employee_count", 0),
+                    approvedTimesheetCount = p.optInt("approved_timesheet_count", 0),
+                    approvedOvertimeMinutes = p.optInt("approved_overtime_minutes", 0),
+                    pendingOvertimeCount = p.optInt("pending_overtime_count", 0),
+                    payrollReady = p.optBoolean("payroll_ready", false),
                 )
             })
         }
+    }
+
+    private fun requestBinaryGet(
+        path: String,
+        accessToken: String,
+        deviceSessionId: String,
+        defaultFilename: String,
+    ): MobileResult<Pair<String, ByteArray>> = try {
+        val conn = (URL(baseUrl + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15_000
+            readTimeout = 25_000
+            setRequestProperty("Accept", "*/*")
+            setRequestProperty("X-Mobile-API-Version", "1")
+            setRequestProperty("X-Mobile-Platform", "android")
+            setRequestProperty("X-Mobile-App-Version", BuildConfig.VERSION_NAME)
+            setRequestProperty("X-Mobile-Build", BuildConfig.VERSION_CODE.toString())
+            setRequestProperty("Authorization", "Bearer $accessToken")
+            setRequestProperty("X-Mobile-Device-Session-ID", deviceSessionId)
+        }
+        val code = conn.responseCode
+        if (code in 200..299) {
+            val disposition = conn.getHeaderField("Content-Disposition").orEmpty()
+            val extracted = Regex("""filename="?([^";]+)"?""", RegexOption.IGNORE_CASE)
+                .find(disposition)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: defaultFilename
+            val bytes = conn.inputStream?.use { it.readBytes() } ?: ByteArray(0)
+            conn.disconnect()
+            MobileResult.Success(extracted to bytes)
+        } else {
+            val text = try {
+                conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            } finally {
+                conn.disconnect()
+            }
+            val json = runCatching { JSONObject(text) }.getOrNull() ?: JSONObject()
+            val errObj = json.optJSONObject("error")
+            val errCode = errObj?.optString("code")?.takeIf { it.isNotBlank() }
+                ?: if (code == 401) "INVALID_ACCESS_TOKEN" else "HTTP_$code"
+            val errMsg = errObj?.optString("message")?.takeIf { it.isNotBlank() }
+                ?: json.optString("message").takeIf { it.isNotBlank() }
+                ?: "Gagal mengunduh file ($code)."
+            MobileResult.Failure(MobileApiError(errCode, errMsg, retryable = code in 500..599))
+        }
+    } catch (e: Exception) {
+        MobileResult.Failure(
+            MobileApiError(
+                code = "NETWORK_ERROR",
+                message = e.message?.takeIf { it.isNotBlank() } ?: "Gagal terhubung ke server.",
+                retryable = true,
+            ),
+        )
     }
 
     private fun requestJson(
@@ -396,6 +589,7 @@ class ClientDashboardApi {
 
     private fun parseDashboardState(data: JSONObject): ClientDashboardState {
         val clientObj = data.optJSONObject("client") ?: JSONObject()
+        val picObj = data.optJSONObject("client_pic")
         val siteObj = data.optJSONObject("site")
         val policyObj = data.optJSONObject("dashboard_policy") ?: JSONObject()
         val kpiObj = data.optJSONObject("kpis") ?: JSONObject()
@@ -407,6 +601,15 @@ class ClientDashboardApi {
             today = data.optString("today"),
             tenantName = data.optString("tenant_name", "PT. Group Mitra Indonesia").ifBlank { "PT. Group Mitra Indonesia" },
             mustChangePassword = data.optBoolean("must_change_password", false),
+            clientTheme = data.optCleanStr("client_theme") ?: "light",
+            clientPic = picObj?.let {
+                ClientPicInfo(
+                    name = it.optString("name", "").trim(),
+                    title = it.optString("title", "Client PIC").ifBlank { "Client PIC" },
+                    email = it.optString("email", "").trim(),
+                    phone = it.optString("phone", "").trim(),
+                )
+            },
             clientName = clientObj.optString("name", "Client"),
             clientLegalName = clientObj.optString("legal_name", ""),
             clientAddress = clientObj.optString("address", ""),
@@ -509,6 +712,7 @@ class ClientDashboardApi {
                 checkOut = o.optString("check_out", "-"),
                 method = o.optString("method", "-"),
                 riskLevel = o.optString("risk_level", "low"),
+                riskScore = o.optInt("risk_score", 0),
             )
         }
     }
@@ -612,6 +816,7 @@ class ClientDashboardApi {
             slaHours = o.optInt("sla_hours", 48),
             isOverdue = o.optBoolean("is_overdue", false),
             isOvernight = o.optBoolean("is_overnight", false),
+            overtimePeriodStatus = o.optCleanStr("overtime_period_status"),
             approvalRoutingActive = actions?.optBoolean("approval_routing_active", false) ?: false,
             status = o.optString("status", "submitted"),
             reason = o.optCleanStr("reason"),
@@ -650,6 +855,7 @@ class ClientDashboardApi {
             approvedMinutes = if (o.has("approved_minutes") && !o.isNull("approved_minutes")) o.optInt("approved_minutes") else null,
             timesheetId = if (o.has("timesheet_id") && !o.isNull("timesheet_id")) o.optInt("timesheet_id").takeIf { it > 0 } else null,
             eligibleMinutes = if (calc != null && calc.has("eligible_minutes") && !calc.isNull("eligible_minutes")) calc.optInt("eligible_minutes") else null,
+            overtimePeriodStatus = o.optCleanStr("overtime_period_status"),
             approvalRoutingActive = actions?.optBoolean("approval_routing_active", false) ?: false,
             status = o.optString("status", "submitted"),
             reason = o.optCleanStr("reason"),

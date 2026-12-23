@@ -58,6 +58,7 @@ data class ClientAttendanceItem(
     val checkOut: String,
     val method: String,
     val riskLevel: String,
+    val riskScore: Int = 0,
 )
 
 data class ClientAttendanceRangeItem(
@@ -67,6 +68,7 @@ data class ClientAttendanceRangeItem(
     val action: String,
     val method: String,
     val riskLevel: String,
+    val riskScore: Int = 0,
 )
 
 data class ClientUserItem(
@@ -91,10 +93,19 @@ data class ClientCapabilityItem(
     val enabled: Boolean,
 )
 
+data class ClientPicInfo(
+    val name: String = "",
+    val title: String = "Client PIC",
+    val email: String = "",
+    val phone: String = "",
+)
+
 data class ClientDashboardState(
     val today: String = "",
     val tenantName: String = "PT. Group Mitra Indonesia",
     val mustChangePassword: Boolean = false,
+    val clientTheme: String = "light",
+    val clientPic: ClientPicInfo? = null,
     val clientName: String = "Client",
     val clientLegalName: String = "",
     val clientAddress: String = "",
@@ -162,6 +173,7 @@ data class ClientOvertimeItem(
     val isOvernight: Boolean = false,
     val timesheetId: Int? = null,
     val eligibleMinutes: Int? = null,
+    val overtimePeriodStatus: String? = null,
     val approvalRoutingActive: Boolean = false,
     val status: String,
     val reason: String?,
@@ -185,11 +197,37 @@ data class ClientOvertimeInbox(
     val items: List<ClientOvertimeItem> = emptyList(),
 )
 
+data class ClientPatrolRouteOption(
+    val id: Int,
+    val name: String,
+    val scanMode: String = "qr",
+    val requireGps: Boolean = false,
+    val requireSelfie: Boolean = false,
+    val strictMode: Boolean = false,
+    val roundsPerShift: Int = 1,
+    val checkpointCount: Int = 0,
+)
+
 data class ClientPatrolCheckpoint(
     val id: Int,
     val name: String,
     val sequenceOrder: Int,
     val status: String,
+    val scanMode: String = "qr",
+    val markerValue: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val radiusMeters: Int? = null,
+)
+
+data class ClientPatrolMonitoringItem(
+    val sessionId: Int,
+    val employeeName: String,
+    val status: String,
+    val statusLabel: String,
+    val completedCheckpoints: Int,
+    val totalCheckpoints: Int,
+    val startedAt: String = "",
 )
 
 data class ClientPatrolOpsEvent(
@@ -200,18 +238,42 @@ data class ClientPatrolOpsEvent(
     val employeeName: String,
     val note: String,
     val createdAt: String,
+    val eventType: String = "",
+    val isEmergency: Boolean = false,
+    val slaStatus: String = "",
+    val direction: String = "",
+    val vehiclePlate: String = "",
+    val vehicleType: String = "",
+    val gpsAccuracy: String = "",
+    val acknowledgedAt: String = "",
+    val resolvedAt: String = "",
+    val responseMinutes: Double? = null,
+    val resolutionMinutes: Double? = null,
+    val supervisorNote: String = "",
 )
 
 data class ClientPatrolOverview(
     val guardTourEnabled: Boolean = false,
     val patrolOpsEnabled: Boolean = false,
+    val routeId: Int? = null,
     val routeName: String? = null,
+    val scanMode: String = "qr",
+    val requireGps: Boolean = false,
+    val requireSelfie: Boolean = false,
+    val strictMode: Boolean = false,
+    val roundsPerShift: Int = 1,
     val checkpointsCount: Int = 0,
+    val checkpointLimit: Int = 0,
     val scansToday: Int = 0,
+    val routes: List<ClientPatrolRouteOption> = emptyList(),
     val checkpoints: List<ClientPatrolCheckpoint> = emptyList(),
+    val monitoringRows: List<ClientPatrolMonitoringItem> = emptyList(),
     val totalEvents: Int = 0,
     val openEvents: Int = 0,
     val criticalEvents: Int = 0,
+    val lateSlaCount: Int = 0,
+    val inProgressEvents: Int = 0,
+    val resolvedEvents: Int = 0,
     val events: List<ClientPatrolOpsEvent> = emptyList(),
 )
 
@@ -222,4 +284,9 @@ data class ClientPayrollPeriodItem(
     val timesheetStatus: String,
     val overtimeStatus: String,
     val lockedAt: String?,
+    val employeeCount: Int = 0,
+    val approvedTimesheetCount: Int = 0,
+    val approvedOvertimeMinutes: Int = 0,
+    val pendingOvertimeCount: Int = 0,
+    val payrollReady: Boolean = false,
 )

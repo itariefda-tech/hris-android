@@ -1,5 +1,13 @@
 package id.my.feira.app.hris.mobile.client
 
+import android.Manifest
+import android.app.DatePickerDialog
+import android.content.Context
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,6 +32,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,7 +52,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +68,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,17 +77,27 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import id.my.feira.app.hris.mobile.R
 import id.my.feira.app.hris.mobile.attendance.AttendanceGlyph
 import id.my.feira.app.hris.mobile.attendance.AttendanceIcon
+import id.my.feira.app.hris.mobile.attendance.captureForegroundLocation
+import id.my.feira.app.hris.mobile.attendance.hasPreciseLocation
 import id.my.feira.app.hris.mobile.auth.BootstrapSnapshot
 import id.my.feira.app.hris.mobile.auth.MobileResult
 import id.my.feira.app.hris.mobile.auth.MobileRuntime
+import id.my.feira.app.hris.mobile.auth.decodeSampledBitmap
 import id.my.feira.app.hris.mobile.ui.EmployeeV2Palette
 import id.my.feira.app.hris.mobile.ui.HrisEmployeeV2Theme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private object ClientThemeTokens {
     val Navy = Color(0xFF102D51)
@@ -127,6 +151,30 @@ fun ClientDashboardScreen(
     var approvalStage by remember { mutableStateOf("overtime") } // "overtime" | "izin"
     var izinSubTab by remember { mutableStateOf("all") }
     var capabilityCardExpanded by remember { mutableStateOf(false) }
+
+    var lang by remember { mutableStateOf(ClientPrefs.getLanguage(context)) }
+    var themeOverride by remember { mutableStateOf(ClientPrefs.getTheme(context)) }
+    val isDark = (themeOverride ?: state.clientTheme).equals("dark", ignoreCase = true)
+    val palette = remember(isDark) { clientPaletteFor(isDark) }
+    val strings = remember(lang) { clientStringsFor(lang) }
+
+    var picPhoto by remember(snapshot.accountReference) { mutableStateOf<ImageBitmap?>(null) }
+    var picPhotoBusy by remember(snapshot.accountReference) { mutableStateOf(false) }
+    var showPicPhotoDialog by remember { mutableStateOf(false) }
+    var clockTimeText by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
+
+    var csvExportMode by remember { mutableStateOf("all") }
+    var csvMonthYear by remember { mutableIntStateOf(LocalDate.now().year) }
+    var csvMonthNum by remember { mutableIntStateOf(LocalDate.now().monthValue) }
+    var csvExporting by remember { mutableStateOf(false) }
+
+    var patrolRouteId by remember(selectedSiteId) { mutableStateOf<Int?>(null) }
+    var patrolDateStart by remember { mutableStateOf("") }
+    var patrolDateEnd by remember { mutableStateOf("") }
+    var patrolCategory by remember { mutableStateOf("all") }
+    var patrolScope by remember { mutableStateOf("all") }
+    var selectedPatrolEvent by remember { mutableStateOf<ClientPatrolOpsEvent?>(null) }
+    var patrolExporting by remember { mutableStateOf(false) }
     val izinFacilities = remember(state.capabilities) {
         val catalogDefaults = listOf(
             "leave.annual" to "Cuti Tahunan",
@@ -154,6 +202,121 @@ fun ClientDashboardScreen(
     fun notify(msg: String, isError: Boolean = false) {
         feedback = msg
         feedbackIsError = isError
+    }
+
+    var pendingGpsAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val gpsPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { granted ->
+        val fineGranted = granted[Manifest.permission.ACCESS_FINE_LOCATION] == true || hasPreciseLocation(context)
+        if (fineGranted) {
+            pendingGpsAction?.invoke()
+        } else {
+            notify("Izinkan lokasi presisi (Precise GPS) untuk mengambil koordinat Site.", true)
+        }
+        pendingGpsAction = null
+    }
+
+    fun uploadPicPhotoBytes(photoBytes: ByteArray, fallbackBitmap: Bitmap) {
+        scope.launch {
+            picPhotoBusy = true
+            val res = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(snapshot.accountReference) { session ->
+                    runtime.api.updateProfilePhoto(session.accessToken, session.deviceSessionId, photoBytes)
+                }
+            }
+            when (res) {
+                is MobileResult.Success -> {
+                    val bytes = res.value
+                    picPhoto = bytes?.let { b ->
+                        BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap()
+                    } ?: fallbackBitmap.asImageBitmap()
+                    showPicPhotoDialog = false
+                    notify(if (lang == "en") "Profile photo updated." else "Foto profil berhasil diperbarui.")
+                }
+                is MobileResult.Failure -> notify(res.error.message, true)
+            }
+            picPhotoBusy = false
+        }
+    }
+
+    val picCameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview(),
+    ) { bitmap ->
+        if (bitmap != null) {
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            uploadPicPhotoBytes(out.toByteArray(), bitmap)
+        }
+    }
+
+    val picCameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            picCameraLauncher.launch(null)
+        } else {
+            notify("Izin kamera diperlukan untuk mengambil foto profil.", true)
+        }
+    }
+
+    val picGalleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            val bitmap = decodeSampledBitmap(context, uri, 800, 800)
+            if (bitmap != null) {
+                val out = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                uploadPicPhotoBytes(out.toByteArray(), bitmap)
+            } else {
+                notify("Gagal membaca gambar dari perangkat.", true)
+            }
+        }
+    }
+
+    fun toggleThemeMode(nextDark: Boolean) {
+        val nextTheme = if (nextDark) "dark" else "light"
+        themeOverride = nextTheme
+        ClientPrefs.setTheme(context, nextTheme)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runtime.auth.authorized(snapshot.accountReference) { session ->
+                    clientApi.saveTheme(session.accessToken, session.deviceSessionId, nextTheme)
+                }
+            }
+        }
+    }
+
+    fun toggleLanguage(nextLang: String) {
+        lang = nextLang
+        ClientPrefs.setLanguage(context, nextLang)
+    }
+
+    fun refreshPatrol(overrideRouteId: Int? = patrolRouteId) {
+        val siteId = state.site?.id ?: return
+        scope.launch {
+            patrolLoading = true
+            val res = withContext(Dispatchers.IO) {
+                runtime.auth.authorized(snapshot.accountReference) { session ->
+                    clientApi.fetchPatrolOverview(
+                        accessToken = session.accessToken,
+                        deviceSessionId = session.deviceSessionId,
+                        siteId = siteId,
+                        routeId = overrideRouteId,
+                        dateStart = patrolDateStart,
+                        dateEnd = patrolDateEnd,
+                        category = patrolCategory,
+                        scope = patrolScope,
+                    )
+                }
+            }
+            when (res) {
+                is MobileResult.Success -> patrolOverview = res.value
+                is MobileResult.Failure -> notify(res.error.message, true)
+            }
+            patrolLoading = false
+        }
     }
 
     fun load(siteId: Int? = selectedSiteId) {
@@ -192,189 +355,339 @@ fun ClientDashboardScreen(
         load(null)
     }
 
-    val tabs = remember(state.policy) {
-        buildList {
-            add(0 to "Utama")
-            if (state.policy.izinOvertime || state.policy.izinKehadiran) {
-                add(1 to "Approval")
+    LaunchedEffect(snapshot.accountReference) {
+        picPhotoBusy = true
+        val res = withContext(Dispatchers.IO) {
+            runtime.auth.authorized(snapshot.accountReference) { session ->
+                runtime.api.getProfilePhoto(session.accessToken, session.deviceSessionId)
             }
-            add(2 to "Pegawai")
-            add(3 to "Reports")
+        }
+        if (res is MobileResult.Success && res.value != null) {
+            val bytes = res.value
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth in 1..1024 && bounds.outHeight in 1..1024) {
+                picPhoto = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }
+        }
+        picPhotoBusy = false
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockTimeText = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+            delay(15_000L)
+        }
+    }
+
+    val tabs = remember(state.policy, strings) {
+        buildList {
+            add(0 to strings.navHome)
+            if (state.policy.izinOvertime || state.policy.izinKehadiran) {
+                add(1 to strings.navApproval)
+            }
+            add(2 to strings.navEmployees)
+            add(3 to strings.navReports)
             if (state.policy.guardTour || state.policy.patrolOps) {
-                add(4 to "Patroli")
+                add(4 to strings.navPatrol)
             }
             if (state.policy.payroll) {
-                add(5 to "Payroll")
+                add(5 to strings.navPayroll)
             }
-            add(6 to "Settings")
+            add(6 to strings.navSettings)
         }
     }
 
     val isClientAdmin = snapshot.roles.contains("client_admin")
 
     HrisEmployeeV2Theme {
-        Scaffold(
-            containerColor = ClientThemeTokens.Background,
-            bottomBar = {
-                NavigationBar(containerColor = Color.White, tonalElevation = 4.dp) {
-                    tabs.forEach { (tabId, label) ->
-                        val selected = activeTab == tabId
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { activeTab = tabId },
-                            icon = {
+        CompositionLocalProvider(LocalClientPalette provides palette) {
+            val activeColorScheme = if (isDark) {
+                darkColorScheme(
+                    primary = palette.teal,
+                    onPrimary = Color.White,
+                    secondary = palette.blue,
+                    surface = palette.surface,
+                    onSurface = palette.ink,
+                    surfaceVariant = palette.surfaceAlt,
+                    onSurfaceVariant = palette.muted,
+                    background = palette.background,
+                    onBackground = palette.ink,
+                    outline = palette.border,
+                    outlineVariant = palette.border,
+                    error = palette.red,
+                )
+            } else {
+                MaterialTheme.colorScheme
+            }
+            MaterialTheme(colorScheme = activeColorScheme) {
+                Scaffold(
+                    containerColor = palette.background,
+                    bottomBar = {
+                        NavigationBar(containerColor = palette.navContainer, tonalElevation = 4.dp) {
+                            tabs.forEach { (tabId, label) ->
+                                val selected = activeTab == tabId
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { activeTab = tabId },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (tabId == 1 && state.kpis.overtimePending > 0) {
+                                                    Badge(
+                                                        containerColor = palette.red,
+                                                        contentColor = Color.White,
+                                                    ) {
+                                                        Text(
+                                                            if (state.kpis.overtimePending > 99) "99+" else state.kpis.overtimePending.toString(),
+                                                            fontSize = 9.sp,
+                                                        )
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(if (selected) palette.teal else palette.chipBg)
+                                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                            ) {
+                                                val glyph = when (tabId) {
+                                                    0 -> AttendanceGlyph.Apps
+                                                    1 -> AttendanceGlyph.Clock
+                                                    2 -> AttendanceGlyph.Person
+                                                    3 -> AttendanceGlyph.Chart
+                                                    4 -> AttendanceGlyph.Shield
+                                                    5 -> AttendanceGlyph.Records
+                                                    else -> AttendanceGlyph.Document
+                                                }
+                                                AttendanceIcon(
+                                                    icon = glyph,
+                                                    modifier = Modifier.size(18.dp),
+                                                    tint = if (selected) Color.White else palette.ink,
+                                                )
+                                            }
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            label,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = Color.White,
+                                        selectedTextColor = palette.ink,
+                                        unselectedTextColor = palette.muted,
+                                        indicatorColor = Color.Transparent,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                ) { padding ->
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        // 1. Top Brand Bar (Matches Employee AttendanceDesign.kt)
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = palette.surface,
+                                border = BorderStroke(1.dp, palette.border),
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) ClientThemeTokens.Navy else Color(0xFFEEF3F1))
-                                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                                        .fillMaxWidth()
+                                        .background(
+                                            if (isDark) Brush.linearGradient(listOf(palette.surface, palette.surfaceAlt))
+                                            else Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFF5D6))),
+                                        ),
                                 ) {
-                                    val glyph = when (tabId) {
-                                        0 -> AttendanceGlyph.Apps
-                                        1 -> AttendanceGlyph.Clock
-                                        2 -> AttendanceGlyph.Person
-                                        3 -> AttendanceGlyph.Chart
-                                        4 -> AttendanceGlyph.Shield
-                                        5 -> AttendanceGlyph.Records
-                                        else -> AttendanceGlyph.Document
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Image(
+                                            painter = painterResource(R.drawable.gmi_logo),
+                                            contentDescription = "Logo Group Mitra Indonesia",
+                                            modifier = Modifier.size(36.dp),
+                                        )
+                                        Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                            Text(
+                                                state.tenantName,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp,
+                                                color = palette.ink,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                "HRIS MOBILE CLIENT",
+                                                fontSize = 9.5.sp,
+                                                letterSpacing = 1.4.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.teal,
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = palette.chipBg,
+                                                border = BorderStroke(1.dp, palette.border),
+                                                modifier = Modifier.clickable { toggleLanguage(if (lang == "id") "en" else "id") },
+                                            ) {
+                                                Text(
+                                                    lang.uppercase(),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = palette.ink,
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = palette.chipBg,
+                                                border = BorderStroke(1.dp, palette.border),
+                                                modifier = Modifier.clickable { toggleThemeMode(!isDark) },
+                                            ) {
+                                                Text(
+                                                    if (isDark) "☀" else "☾",
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = palette.ink,
+                                                )
+                                            }
+                                            SmallHeaderIconPill(AttendanceGlyph.Refresh, "Sinkronkan") { load(selectedSiteId) }
+                                            SmallHeaderIconPill(AttendanceGlyph.Exit, "Keluar", isDanger = true, onClick = onLogout)
+                                        }
                                     }
-                                    AttendanceIcon(
-                                        icon = glyph,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = if (selected) Color.White else ClientThemeTokens.Navy,
-                                    )
-                                }
-                            },
-                            label = {
-                                Text(
-                                    label,
-                                    fontSize = 10.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Color.White,
-                                selectedTextColor = ClientThemeTokens.Navy,
-                                unselectedTextColor = ClientThemeTokens.Muted,
-                                indicatorColor = Color.Transparent,
-                            ),
-                        )
-                    }
-                }
-            },
-        ) { padding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // 1. Top Brand Bar (Matches Employee AttendanceDesign.kt)
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, ClientThemeTokens.Border),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.linearGradient(listOf(Color(0xFFFFFFFF), Color(0xFFFFF5D6))),
-                                ),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.gmi_logo),
-                                    contentDescription = "Logo Group Mitra Indonesia",
-                                    modifier = Modifier.size(38.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
-                                    Text(
-                                        state.tenantName,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp,
-                                        color = ClientThemeTokens.Navy,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        "HRIS MOBILE CLIENT",
-                                        fontSize = 10.sp,
-                                        letterSpacing = 1.6.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ClientThemeTokens.Teal,
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    SmallHeaderIconPill(AttendanceGlyph.Refresh, "Sinkronkan") { load(selectedSiteId) }
-                                    SmallHeaderIconPill(AttendanceGlyph.Exit, "Keluar", isDanger = true, onClick = onLogout)
                                 }
                             }
                         }
-                    }
-                }
 
-                // 2. Navy-to-Teal Executive Hero Banner (Matches Employee AttendanceDesign.kt)
-                item {
-                    Surface(shape = RoundedCornerShape(22.dp), color = ClientThemeTokens.Navy) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(ClientThemeTokens.Navy, ClientThemeTokens.DeepTeal, ClientThemeTokens.Teal),
-                                    ),
-                                )
-                                .padding(16.dp),
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
+                        // 2. Navy-to-Teal Executive Hero & Client PIC Identity Card
+                        item {
+                            val picName = state.clientPic?.name?.ifBlank { snapshot.displayName } ?: snapshot.displayName
+                            val picTitle = state.clientPic?.title?.ifBlank { "Client PIC" } ?: "Client PIC"
+                            val picInitials = picName.split(" ").filter { it.isNotBlank() }.take(2)
+                                .joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "PC" }
+                            Surface(shape = RoundedCornerShape(22.dp), color = ClientThemeTokens.Navy) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(ClientThemeTokens.Navy, ClientThemeTokens.DeepTeal, ClientThemeTokens.Teal),
+                                            ),
+                                        )
+                                        .padding(16.dp),
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            state.clientName,
-                                            color = Color.White,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 18.sp,
-                                        )
-                                        Text(
-                                            "PIC: ${snapshot.displayName} • ${state.today.ifBlank { "-" }}",
-                                            color = Color(0xFFCBD5E1),
-                                            fontSize = 12.sp,
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(Color.White.copy(alpha = 0.16f))
-                                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                                    ) {
-                                        Text(
-                                            "${state.kpis.presentToday}/${state.kpis.totalEmployees} Hadir",
-                                            color = Color(0xFF9EF0BF),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp,
-                                        )
-                                    }
-                                }
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            ClientPicAvatar(
+                                                photo = picPhoto,
+                                                busy = picPhotoBusy,
+                                                initials = picInitials,
+                                                sizeDp = 50,
+                                                onClick = { showPicPhotoDialog = true },
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    state.clientName,
+                                                    color = Color(0xFF93C5FD),
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    picName,
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 16.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    picTitle,
+                                                    color = Color(0xFFCBD5E1),
+                                                    fontSize = 11.5.sp,
+                                                )
+                                            }
+                                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(999.dp),
+                                                    color = Color.White.copy(alpha = 0.16f),
+                                                ) {
+                                                    Text(
+                                                        "$clockTimeText • ${state.today.ifBlank { "-" }}",
+                                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.5.sp,
+                                                    )
+                                                }
+                                                if (tabs.any { it.first == 1 }) {
+                                                    BadgedBox(
+                                                        badge = {
+                                                            if (state.kpis.overtimePending > 0) {
+                                                                Badge(containerColor = Color(0xFFEF4444), contentColor = Color.White) {
+                                                                    Text(state.kpis.overtimePending.toString(), fontSize = 8.5.sp)
+                                                                }
+                                                            }
+                                                        },
+                                                    ) {
+                                                        Surface(
+                                                            shape = RoundedCornerShape(999.dp),
+                                                            color = Color.White.copy(alpha = 0.16f),
+                                                            modifier = Modifier.clickable { activeTab = 1 },
+                                                        ) {
+                                                            Box(Modifier.padding(horizontal = 9.dp, vertical = 5.dp)) {
+                                                                AttendanceIcon(AttendanceGlyph.Bell, Modifier.size(15.dp), Color.White)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                        val contactItems = listOfNotNull(
+                                            state.clientPic?.email?.takeIf { it.isNotBlank() },
+                                            state.clientPic?.phone?.takeIf { it.isNotBlank() },
+                                        )
+                                        if (contactItems.isNotEmpty()) {
+                                            Text(
+                                                contactItems.joinToString("  •  "),
+                                                color = Color(0xFFE2E8F0),
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
                                     Box {
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
@@ -498,22 +811,22 @@ fun ClientDashboardScreen(
                     when (activeTab) {
                         0 -> {
                             item {
-                                SectionHeader("Ringkasan Operasional", "Data langsung site ${state.site?.name ?: "-"}")
+                                SectionHeader(strings.overviewTitle, "${strings.overviewSubtitle} • ${state.site?.name ?: "-"}")
                             }
                             item {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ClientKpiCard(
-                                        label = "TOTAL PEGAWAI",
+                                        label = if (lang == "en") "TOTAL STAFF" else "TOTAL PEGAWAI",
                                         value = state.kpis.totalEmployees.toString(),
-                                        meta = "Assignment aktif",
-                                        accent = ClientThemeTokens.Blue,
+                                        meta = if (lang == "en") "Active assignment" else "Assignment aktif",
+                                        accent = palette.blue,
                                         modifier = Modifier.weight(1f).clickable { activeTab = 2 },
                                     )
                                     ClientKpiCard(
-                                        label = "HADIR HARI INI",
+                                        label = if (lang == "en") "PRESENT TODAY" else "HADIR HARI INI",
                                         value = "${state.kpis.presentToday} (${state.kpis.onTimeRate}%)",
-                                        meta = "Sudah check-in",
-                                        accent = ClientThemeTokens.Green,
+                                        meta = if (lang == "en") "Checked in" else "Sudah check-in",
+                                        accent = palette.green,
                                         modifier = Modifier.weight(1f).clickable { activeTab = 3 },
                                     )
                                 }
@@ -521,21 +834,132 @@ fun ClientDashboardScreen(
                             item {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ClientKpiCard(
-                                        label = "TERLAMBAT",
+                                        label = if (lang == "en") "LATE" else "TERLAMBAT",
                                         value = state.kpis.lateToday.toString(),
-                                        meta = "Melewati batas",
-                                        accent = ClientThemeTokens.Amber,
+                                        meta = if (lang == "en") "Past shift grace" else "Melewati batas",
+                                        accent = palette.amber,
                                         modifier = Modifier.weight(1f).clickable { activeTab = 3 },
                                     )
                                     ClientKpiCard(
-                                        label = "BELUM HADIR",
+                                        label = if (lang == "en") "ABSENT" else "BELUM HADIR",
                                         value = state.kpis.absentToday.toString(),
-                                        meta = "Sakit / Izin / Alpa",
-                                        accent = ClientThemeTokens.Red,
+                                        meta = if (lang == "en") "Sick / Leave / Missing" else "Sakit / Izin / Alpa",
+                                        accent = palette.red,
                                         modifier = Modifier.weight(1f).clickable {
                                             if (tabs.any { it.first == 1 }) activeTab = 1
                                         },
                                     )
+                                }
+                            }
+                            item {
+                                ClientAttendanceRingCard(
+                                    present = state.kpis.presentToday,
+                                    total = state.kpis.totalEmployees,
+                                    rate = state.kpis.onTimeRate,
+                                    leaveIzin = state.kpis.leaveIzin,
+                                    leaveSakit = state.kpis.leaveSakit,
+                                    leavePending = state.kpis.leavePending,
+                                    strings = strings,
+                                    lang = lang,
+                                    palette = palette,
+                                    onViewDetail = { activeTab = 3 },
+                                )
+                            }
+                            item {
+                                ClientCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(strings.recentCheckinsTitle, fontWeight = FontWeight.Bold, color = palette.ink)
+                                        Text(
+                                            "${strings.viewAll} →",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.teal,
+                                            modifier = Modifier.clickable { activeTab = 3 },
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    if (state.attendanceRecords.isEmpty()) {
+                                        Text(strings.noCheckinsToday, fontSize = 12.sp, color = palette.muted)
+                                    } else {
+                                        state.attendanceRecords.take(5).forEachIndexed { idx, rec ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Surface(
+                                                        shape = CircleShape,
+                                                        color = palette.chipBg,
+                                                        modifier = Modifier.size(30.dp),
+                                                    ) {
+                                                        Box(contentAlignment = Alignment.Center) {
+                                                            Text(
+                                                                rec.employee.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                                                                fontWeight = FontWeight.Bold,
+                                                                fontSize = 12.sp,
+                                                                color = palette.ink,
+                                                            )
+                                                        }
+                                                    }
+                                                    Column {
+                                                        Text(rec.employee, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = palette.ink)
+                                                        Text("${rec.checkIn} - ${rec.checkOut}", fontSize = 11.sp, color = palette.muted)
+                                                    }
+                                                }
+                                                StatusTag(
+                                                    "${rec.method.uppercase()} (${rec.riskScore})",
+                                                    rec.riskLevel.equals("low", true),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                ClientCard {
+                                    Text(strings.quickActionsTitle, fontWeight = FontWeight.Bold, color = palette.ink)
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { activeTab = 2 },
+                                        ) { Text(strings.navEmployees, fontSize = 12.sp) }
+                                        OutlinedButton(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { activeTab = 3 },
+                                        ) { Text(strings.navReports, fontSize = 12.sp) }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (tabs.any { it.first == 1 }) {
+                                            Button(
+                                                modifier = Modifier.weight(1f),
+                                                colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
+                                                onClick = { activeTab = 1 },
+                                            ) {
+                                                Text(
+                                                    if (state.kpis.overtimePending > 0) "${strings.navApproval} (${state.kpis.overtimePending})"
+                                                    else strings.navApproval,
+                                                    fontSize = 12.sp,
+                                                )
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { activeTab = 6 },
+                                        ) { Text(strings.navSettings, fontSize = 12.sp) }
+                                    }
                                 }
                             }
                             state.site?.let { site ->
@@ -547,8 +971,8 @@ fun ClientDashboardScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text("Profil & Geofence Site", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                                Text(site.name, fontSize = 13.sp, color = ClientThemeTokens.Teal, fontWeight = FontWeight.SemiBold)
+                                                Text("Profil & Geofence Site", fontWeight = FontWeight.Bold, color = palette.ink)
+                                                Text(site.name, fontSize = 13.sp, color = palette.teal, fontWeight = FontWeight.SemiBold)
                                             }
                                             if (state.canManageSite) {
                                                 Button(
@@ -568,7 +992,7 @@ fun ClientDashboardScreen(
                             state.contract?.let { c ->
                                 item {
                                     ClientCard {
-                                        Text("Kontrak & SLA Client", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                        Text("Kontrak & SLA Client", fontWeight = FontWeight.Bold, color = palette.ink)
                                         Spacer(Modifier.height(6.dp))
                                         InfoRow("No. Kontrak", c.contractNo)
                                         InfoRow("Periode", "${c.startDate} s/d ${c.endDate}")
@@ -578,7 +1002,7 @@ fun ClientDashboardScreen(
                             }
                             item {
                                 ClientCard {
-                                    Text("Fasilitas Portal Aktif", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                    Text("Fasilitas Portal Aktif", fontWeight = FontWeight.Bold, color = palette.ink)
                                     Spacer(Modifier.height(8.dp))
                                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         StatusTag("Edit Site", state.policy.editSite)
@@ -610,8 +1034,8 @@ fun ClientDashboardScreen(
                                         Surface(
                                             onClick = { approvalStage = key },
                                             shape = RoundedCornerShape(10.dp),
-                                            color = if (active) ClientThemeTokens.Teal else Color.White,
-                                            border = BorderStroke(1.dp, if (active) ClientThemeTokens.Teal else Color(0xFFCBD5E1)),
+                                            color = if (active) palette.teal else palette.surface,
+                                            border = BorderStroke(1.dp, if (active) palette.teal else palette.border),
                                             modifier = Modifier.weight(1f),
                                         ) {
                                             Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
@@ -619,7 +1043,7 @@ fun ClientDashboardScreen(
                                                     label,
                                                     fontWeight = FontWeight.Bold,
                                                     fontSize = 12.5.sp,
-                                                    color = if (active) Color.White else ClientThemeTokens.Navy,
+                                                    color = if (active) Color.White else palette.ink,
                                                 )
                                             }
                                         }
@@ -642,12 +1066,12 @@ fun ClientDashboardScreen(
                                 } else {
                                     item {
                                         ClientCard {
-                                            Text("Approval Overtime Nonaktif", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                            Text("Approval Overtime Nonaktif", fontWeight = FontWeight.Bold, color = palette.ink)
                                             Spacer(Modifier.height(4.dp))
                                             Text(
                                                 "Fitur approval Overtime belum diaktifkan pada Policy Dashboard Client untuk client ini.",
                                                 fontSize = 12.sp,
-                                                color = ClientThemeTokens.Muted,
+                                                color = palette.muted,
                                             )
                                         }
                                     }
@@ -661,7 +1085,7 @@ fun ClientDashboardScreen(
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text("Approval Izin / Cuti", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ClientThemeTokens.Navy)
+                                                Text("Approval Izin / Cuti", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.ink)
                                                 StatusTag("Mock · Delegasi Client", true)
                                             }
                                             // Level 2 Sub-buttons (Navy): semua fasilitas izin yang tersedia
@@ -671,15 +1095,15 @@ fun ClientDashboardScreen(
                                                     Surface(
                                                         onClick = { izinSubTab = key },
                                                         shape = RoundedCornerShape(9.dp),
-                                                        color = if (active) ClientThemeTokens.Navy else Color(0xFFF8FAFC),
-                                                        border = BorderStroke(1.dp, if (active) ClientThemeTokens.Navy else Color(0xFFCBD5E1)),
+                                                        color = if (active) ClientThemeTokens.Navy else palette.surfaceAlt,
+                                                        border = BorderStroke(1.dp, if (active) ClientThemeTokens.Navy else palette.border),
                                                     ) {
                                                         Text(
                                                             label,
                                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                                             fontSize = 11.5.sp,
                                                             fontWeight = FontWeight.Bold,
-                                                            color = if (active) Color.White else ClientThemeTokens.Navy,
+                                                            color = if (active) Color.White else palette.ink,
                                                         )
                                                     }
                                                 }
@@ -687,8 +1111,8 @@ fun ClientDashboardScreen(
                                             val activeFacilityLabel = izinFacilities.firstOrNull { it.first == izinSubTab }?.second ?: "Semua"
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = Color(0xFFF8FAFC),
-                                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                color = palette.surfaceAlt,
+                                                border = BorderStroke(1.dp, palette.border),
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
                                                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -696,7 +1120,7 @@ fun ClientDashboardScreen(
                                                         "Kategori: $activeFacilityLabel",
                                                         fontWeight = FontWeight.Bold,
                                                         fontSize = 12.5.sp,
-                                                        color = ClientThemeTokens.Navy,
+                                                        color = palette.ink,
                                                     )
                                                     Text(
                                                         if (state.policy.izinKehadiran)
@@ -704,7 +1128,7 @@ fun ClientDashboardScreen(
                                                         else
                                                             "Fasilitas Izin Kehadiran belum diaktifkan pada Policy Dashboard Client.",
                                                         fontSize = 12.sp,
-                                                        color = ClientThemeTokens.Muted,
+                                                        color = palette.muted,
                                                     )
                                                 }
                                             }
@@ -761,10 +1185,20 @@ fun ClientDashboardScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(emp.name, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                            Text("${emp.employeeNumber} • ${emp.email}", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                            Text(emp.name, fontWeight = FontWeight.Bold, color = palette.ink)
+                                            Text("${emp.employeeNumber} • ${emp.email}", fontSize = 12.sp, color = palette.muted)
                                         }
-                                        StatusTag(if (emp.isActive) "Aktif" else "Nonaktif", emp.isActive)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            StatusTag(if (emp.isActive) "Aktif" else "Nonaktif", emp.isActive)
+                                            if (state.canAddEmployees) {
+                                                OutlinedButton(
+                                                    onClick = { editingEmployee = emp },
+                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                ) {
+                                                    Text("Edit", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -772,14 +1206,14 @@ fun ClientDashboardScreen(
 
                         3 -> {
                             item {
-                                SectionHeader("Reports Kehadiran", "Monitoring presensi live, izin/sakit & rentang tanggal")
+                                SectionHeader(strings.reportsTitle, strings.reportsSubtitle)
                             }
                             if (state.policy.izinKehadiran) {
                                 item {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ClientKpiCard("SAKIT", state.kpis.leaveSakit.toString(), "Hari ini", ClientThemeTokens.Blue, Modifier.weight(1f))
-                                        ClientKpiCard("IZIN", state.kpis.leaveIzin.toString(), "Hari ini", ClientThemeTokens.Green, Modifier.weight(1f))
-                                        ClientKpiCard("PENDING", state.kpis.leavePending.toString(), "Approval", ClientThemeTokens.Amber, Modifier.weight(1f))
+                                        ClientKpiCard("SAKIT", state.kpis.leaveSakit.toString(), "Hari ini", palette.blue, Modifier.weight(1f))
+                                        ClientKpiCard("IZIN", state.kpis.leaveIzin.toString(), "Hari ini", palette.green, Modifier.weight(1f))
+                                        ClientKpiCard("PENDING", state.kpis.leavePending.toString(), "Approval", palette.amber, Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -793,15 +1227,15 @@ fun ClientDashboardScreen(
                             when (attendanceMode) {
                                 0 -> {
                                     if (state.attendanceRecords.isEmpty()) {
-                                        item { ClientCard { Text("Belum ada check-in hari ini.", color = ClientThemeTokens.Muted) } }
+                                        item { ClientCard { Text("Belum ada check-in hari ini.", color = palette.muted) } }
                                     } else {
                                         items(state.attendanceRecords) { rec ->
                                             ClientCard {
-                                                Text(rec.employee, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                                Text(rec.employee, fontWeight = FontWeight.Bold, color = palette.ink)
                                                 Text(
-                                                    "In/Out: ${rec.checkIn} - ${rec.checkOut} • ${rec.method.uppercase()} (${rec.riskLevel})",
+                                                    "In/Out: ${rec.checkIn} - ${rec.checkOut} • ${rec.method.uppercase()} (${rec.riskLevel} · ${rec.riskScore})",
                                                     fontSize = 12.sp,
-                                                    color = ClientThemeTokens.Muted,
+                                                    color = palette.muted,
                                                 )
                                             }
                                         }
@@ -809,13 +1243,13 @@ fun ClientDashboardScreen(
                                 }
                                 1 -> {
                                     if (state.absentEmployees.isEmpty()) {
-                                        item { ClientCard { Text("Semua pegawai aktif sudah check-in.", color = ClientThemeTokens.Muted) } }
+                                        item { ClientCard { Text("Semua pegawai aktif sudah check-in.", color = palette.muted) } }
                                     } else {
                                         items(state.absentEmployees) { abs ->
                                             ClientCard {
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(abs.employee, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                                    Text(abs.note, fontSize = 12.sp, color = ClientThemeTokens.Red)
+                                                    Text(abs.employee, fontWeight = FontWeight.Bold, color = palette.ink)
+                                                    Text(abs.note, fontSize = 12.sp, color = palette.red)
                                                 }
                                             }
                                         }
@@ -824,9 +1258,23 @@ fun ClientDashboardScreen(
                                 else -> {
                                     item {
                                         ClientCard {
-                                            OutlinedTextField(value = rangeFrom, onValueChange = { rangeFrom = it }, label = { Text("Dari (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
-                                            Spacer(Modifier.height(8.dp))
-                                            OutlinedTextField(value = rangeTo, onValueChange = { rangeTo = it }, label = { Text("Sampai (YYYY-MM-DD)") }, modifier = Modifier.fillMaxWidth())
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                ClientDatePickerField(
+                                                    label = "Dari",
+                                                    value = rangeFrom,
+                                                    modifier = Modifier.weight(1f),
+                                                    onPick = { showIsoDatePicker(context, rangeFrom) { rangeFrom = it } },
+                                                )
+                                                ClientDatePickerField(
+                                                    label = "Sampai",
+                                                    value = rangeTo,
+                                                    modifier = Modifier.weight(1f),
+                                                    onPick = { showIsoDatePicker(context, rangeTo) { rangeTo = it } },
+                                                )
+                                            }
                                             Spacer(Modifier.height(8.dp))
                                             Button(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -852,8 +1300,107 @@ fun ClientDashboardScreen(
                                     }
                                     items(rangeItems) { item ->
                                         ClientCard {
-                                            Text(item.employee, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                            Text("${item.date} ${item.time} • ${item.action} • ${item.method} (${item.riskLevel})", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                            Text(item.employee, fontWeight = FontWeight.Bold, color = palette.ink)
+                                            Text("${item.date} ${item.time} • ${item.action} • ${item.method} (${item.riskLevel} · ${item.riskScore})", fontSize = 12.sp, color = palette.muted)
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                ClientCard {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(strings.exportCsvTitle, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.ink)
+                                        Text(
+                                            if (lang == "en") "Download and share attendance logs for audit or reconciliation." else "Unduh data presensi lengkap untuk audit atau rekonsiliasi.",
+                                            fontSize = 11.5.sp,
+                                            color = palette.muted,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            FilterChip(selected = csvExportMode == "all", onClick = { csvExportMode = "all" }, label = { Text("Semua") })
+                                            FilterChip(selected = csvExportMode == "range", onClick = { csvExportMode = "range" }, label = { Text("Rentang") })
+                                            FilterChip(selected = csvExportMode == "month", onClick = { csvExportMode = "month" }, label = { Text("Per Bulan") })
+                                        }
+                                        if (csvExportMode == "range") {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                ClientDatePickerField(
+                                                    label = "Dari",
+                                                    value = rangeFrom,
+                                                    modifier = Modifier.weight(1f),
+                                                    onPick = { showIsoDatePicker(context, rangeFrom) { rangeFrom = it } },
+                                                )
+                                                ClientDatePickerField(
+                                                    label = "Sampai",
+                                                    value = rangeTo,
+                                                    modifier = Modifier.weight(1f),
+                                                    onPick = { showIsoDatePicker(context, rangeTo) { rangeTo = it } },
+                                                )
+                                            }
+                                        } else if (csvExportMode == "month") {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text("Bulan:", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    OutlinedButton(onClick = { csvMonthYear -= 1 }) { Text("−", fontSize = 13.sp) }
+                                                    Text("$csvMonthYear", fontWeight = FontWeight.Bold, color = palette.ink)
+                                                    OutlinedButton(onClick = { csvMonthYear += 1 }) { Text("+", fontSize = 13.sp) }
+                                                }
+                                            }
+                                            Row(
+                                                Modifier.horizontalScroll(rememberScrollState()),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                val months = listOf("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+                                                months.forEachIndexed { idx, mName ->
+                                                    val mVal = idx + 1
+                                                    FilterChip(
+                                                        selected = csvMonthNum == mVal,
+                                                        onClick = { csvMonthNum = mVal },
+                                                        label = { Text(mName, fontSize = 11.sp) },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Button(
+                                            enabled = !csvExporting && state.site != null,
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
+                                            onClick = {
+                                                val siteId = state.site?.id ?: return@Button
+                                                val monthStr = String.format(Locale.US, "%04d-%02d", csvMonthYear, csvMonthNum)
+                                                scope.launch {
+                                                    csvExporting = true
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                            clientApi.downloadAttendanceCsv(
+                                                                accessToken = session.accessToken,
+                                                                deviceSessionId = session.deviceSessionId,
+                                                                siteId = siteId,
+                                                                mode = csvExportMode,
+                                                                fromDate = rangeFrom.trim(),
+                                                                toDate = rangeTo.trim(),
+                                                                month = monthStr,
+                                                            )
+                                                        }
+                                                    }
+                                                    csvExporting = false
+                                                    when (res) {
+                                                        is MobileResult.Success -> {
+                                                            val (fname, bytes) = res.value
+                                                            runCatching {
+                                                                shareExportedBytes(context, fname, bytes, "text/csv", strings.exportCsvTitle)
+                                                            }.onFailure { err ->
+                                                                notify(err.message ?: "Gagal membuka chooser CSV.", true)
+                                                            }
+                                                        }
+                                                        is MobileResult.Failure -> notify(res.error.message, true)
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            Text(if (csvExporting) "Mengunduh..." else strings.downloadShareCsv)
                                         }
                                     }
                                 }
@@ -865,17 +1412,7 @@ fun ClientDashboardScreen(
                             item {
                                 LaunchedEffect(activeTab, currentSiteId) {
                                     if (currentSiteId > 0 && patrolOverview == null && !patrolLoading) {
-                                        patrolLoading = true
-                                        val res = withContext(Dispatchers.IO) {
-                                            runtime.auth.authorized(snapshot.accountReference) { session ->
-                                                clientApi.fetchPatrolOverview(session.accessToken, session.deviceSessionId, currentSiteId)
-                                            }
-                                        }
-                                        when (res) {
-                                            is MobileResult.Success -> patrolOverview = res.value
-                                            is MobileResult.Failure -> notify(res.error.message, true)
-                                        }
-                                        patrolLoading = false
+                                        refreshPatrol(patrolRouteId)
                                     }
                                 }
                                 Row(
@@ -883,31 +1420,17 @@ fun ClientDashboardScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    SectionHeader("Patroli", "Guard Tour & Patrol Ops")
+                                    SectionHeader(strings.patrolTitle, strings.patrolSubtitle)
                                     OutlinedButton(
                                         enabled = !patrolLoading && currentSiteId > 0,
-                                        onClick = {
-                                            scope.launch {
-                                                patrolLoading = true
-                                                val res = withContext(Dispatchers.IO) {
-                                                    runtime.auth.authorized(snapshot.accountReference) { session ->
-                                                        clientApi.fetchPatrolOverview(session.accessToken, session.deviceSessionId, currentSiteId)
-                                                    }
-                                                }
-                                                when (res) {
-                                                    is MobileResult.Success -> patrolOverview = res.value
-                                                    is MobileResult.Failure -> notify(res.error.message, true)
-                                                }
-                                                patrolLoading = false
-                                            }
-                                        },
+                                        onClick = { refreshPatrol(patrolRouteId) },
                                     ) { Text(if (patrolLoading) "..." else "Refresh", fontSize = 11.5.sp) }
                                 }
                             }
                             if (patrolLoading && patrolOverview == null) {
                                 item {
                                     Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(color = ClientThemeTokens.Navy)
+                                        CircularProgressIndicator(color = palette.ink)
                                     }
                                 }
                             }
@@ -915,25 +1438,115 @@ fun ClientDashboardScreen(
                             if (state.policy.guardTour && po != null) {
                                 item {
                                     ClientCard {
-                                        Text("Guard Tour", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                        Text(
-                                            "Rute: ${po.routeName ?: "Default Site"} • ${po.checkpointsCount} titik • ${po.scansToday} scan hari ini",
-                                            fontSize = 12.sp,
-                                            color = ClientThemeTokens.Teal,
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        if (po.checkpoints.isEmpty()) {
-                                            Spacer(Modifier.height(6.dp))
-                                            Text("Belum ada checkpoint Guard Tour pada site ini.", fontSize = 12.sp, color = ClientThemeTokens.Muted)
-                                        } else {
-                                            Spacer(Modifier.height(8.dp))
-                                            po.checkpoints.forEach { cp ->
-                                                Row(
-                                                    Modifier.fillMaxWidth().padding(vertical = 3.dp),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                ) {
-                                                    Text("${cp.sequenceOrder}. ${cp.name}", fontSize = 12.sp, color = ClientThemeTokens.Navy)
-                                                    StatusTag(cp.status.uppercase(), cp.status.equals("scanned", true))
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("Guard Tour", fontWeight = FontWeight.Bold, color = palette.ink)
+                                                    Text(
+                                                        "Rute: ${po.routeName ?: "Default Site"} • ${po.checkpointsCount}${if (po.checkpointLimit > 0) "/${po.checkpointLimit}" else ""} titik • ${po.scansToday} scan",
+                                                        fontSize = 12.sp,
+                                                        color = palette.teal,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                }
+                                                if (po.routeId != null && po.checkpoints.isNotEmpty()) {
+                                                    OutlinedButton(
+                                                        enabled = !patrolExporting,
+                                                        onClick = {
+                                                            val rId = po.routeId ?: return@OutlinedButton
+                                                            scope.launch {
+                                                                patrolExporting = true
+                                                                val res = withContext(Dispatchers.IO) {
+                                                                    runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                                        clientApi.downloadPatrolQrPdf(session.accessToken, session.deviceSessionId, currentSiteId, rId)
+                                                                    }
+                                                                }
+                                                                patrolExporting = false
+                                                                when (res) {
+                                                                    is MobileResult.Success -> {
+                                                                        val (fname, bytes) = res.value
+                                                                        runCatching {
+                                                                            shareExportedBytes(context, fname, bytes, "application/pdf", "Guard Tour QR PDF")
+                                                                        }.onFailure { err ->
+                                                                            notify(err.message ?: "Gagal membuka PDF.", true)
+                                                                        }
+                                                                    }
+                                                                    is MobileResult.Failure -> notify(res.error.message, true)
+                                                                }
+                                                            }
+                                                        },
+                                                    ) { Text("QR PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                                }
+                                            }
+                                            if (po.routes.size > 1) {
+                                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    po.routes.forEach { r ->
+                                                        FilterChip(
+                                                            selected = (patrolRouteId ?: po.routeId) == r.id,
+                                                            onClick = {
+                                                                patrolRouteId = r.id
+                                                                refreshPatrol(r.id)
+                                                            },
+                                                            label = { Text("${r.name} (${r.checkpointCount})", fontSize = 11.sp) },
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                StatusTag("Scan: ${po.scanMode.uppercase()}", true)
+                                                StatusTag("GPS Wajib", po.requireGps)
+                                                StatusTag("Selfie Wajib", po.requireSelfie)
+                                                StatusTag("Strict", po.strictMode)
+                                                StatusTag("${po.roundsPerShift} Ronde/Shift", true)
+                                            }
+                                            if (po.checkpoints.isEmpty()) {
+                                                Text("Belum ada checkpoint Guard Tour pada rute ini.", fontSize = 12.sp, color = palette.muted)
+                                            } else {
+                                                po.checkpoints.forEach { cp ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = palette.surfaceAlt,
+                                                        border = BorderStroke(1.dp, palette.border),
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    ) {
+                                                        Row(
+                                                            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Column(Modifier.weight(1f)) {
+                                                                Text("${cp.sequenceOrder}. ${cp.name}", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                                                                val metaParts = listOfNotNull(
+                                                                    cp.markerValue.takeIf { it.isNotBlank() }?.let { "${cp.scanMode.uppercase()}: $it" },
+                                                                    cp.radiusMeters?.let { "Radius ${it}m" },
+                                                                )
+                                                                if (metaParts.isNotEmpty()) {
+                                                                    Text(metaParts.joinToString(" · "), fontSize = 10.5.sp, color = palette.muted)
+                                                                }
+                                                            }
+                                                            StatusTag(cp.status.uppercase(), cp.status.equals("scanned", true) || cp.status.equals("ready", true))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (po.monitoringRows.isNotEmpty()) {
+                                                Text("Monitoring Tur Hari Ini", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = palette.ink)
+                                                po.monitoringRows.forEach { mon ->
+                                                    Row(
+                                                        Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Column(Modifier.weight(1f)) {
+                                                            Text(mon.employeeName, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
+                                                            Text("${mon.completedCheckpoints}/${mon.totalCheckpoints} checkpoint", fontSize = 11.sp, color = palette.muted)
+                                                        }
+                                                        StatusTag(mon.statusLabel, mon.status.equals("completed", true) || mon.status.equals("ongoing", true))
+                                                    }
                                                 }
                                             }
                                         }
@@ -942,30 +1555,129 @@ fun ClientDashboardScreen(
                             }
                             if (state.policy.patrolOps && po != null) {
                                 item {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        ClientKpiCard("TOTAL LOG", po.totalEvents.toString(), "Patrol Ops", ClientThemeTokens.Blue, Modifier.weight(1f))
-                                        ClientKpiCard("OPEN", po.openEvents.toString(), "Aktif", ClientThemeTokens.Amber, Modifier.weight(1f))
-                                        ClientKpiCard("CRITICAL", po.criticalEvents.toString(), "Eskalasi", ClientThemeTokens.Red, Modifier.weight(1f))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        ClientKpiCard("TOTAL", po.totalEvents.toString(), "Log", palette.blue, Modifier.weight(1f))
+                                        ClientKpiCard("OPEN", po.openEvents.toString(), "Aktif", palette.amber, Modifier.weight(1f))
+                                        ClientKpiCard("CRITICAL", po.criticalEvents.toString(), "Eskalasi", palette.red, Modifier.weight(1f))
+                                        ClientKpiCard("SLA TELAT", po.lateSlaCount.toString(), "Overdue", palette.red, Modifier.weight(1f))
+                                    }
+                                }
+                                item {
+                                    ClientCard {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("Filter & Export Patroli Ops", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.ink)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                ClientDatePickerField(
+                                                    label = "Dari",
+                                                    value = patrolDateStart,
+                                                    placeholder = "Semua tanggal",
+                                                    modifier = Modifier.weight(1f),
+                                                    onPick = { showIsoDatePicker(context, patrolDateStart.ifBlank { state.today }) { patrolDateStart = it } },
+                                                    onClear = if (patrolDateStart.isNotBlank()) { { patrolDateStart = "" } } else null,
+                                                )
+                                                ClientDatePickerField(
+                                                    label = "Sampai",
+                                                    value = patrolDateEnd,
+                                                    placeholder = "Semua tanggal",
+                                                    modifier = Modifier.weight(1f),
+                                                    onPick = { showIsoDatePicker(context, patrolDateEnd.ifBlank { state.today }) { patrolDateEnd = it } },
+                                                    onClear = if (patrolDateEnd.isNotBlank()) { { patrolDateEnd = "" } } else null,
+                                                )
+                                            }
+                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                listOf(
+                                                    "all" to "Semua Kat",
+                                                    "activity" to "Aktivitas",
+                                                    "gate" to "Gerbang",
+                                                    "incident" to "Insiden",
+                                                    "handover" to "Serah Terima",
+                                                ).forEach { (k, lbl) ->
+                                                    FilterChip(selected = patrolCategory == k, onClick = { patrolCategory = k }, label = { Text(lbl, fontSize = 11.sp) })
+                                                }
+                                            }
+                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                listOf(
+                                                    "all" to "Semua Fokus",
+                                                    "open" to "Open",
+                                                    "emergency" to "Darurat",
+                                                    "late_sla" to "SLA Telat",
+                                                ).forEach { (k, lbl) ->
+                                                    FilterChip(selected = patrolScope == k, onClick = { patrolScope = k }, label = { Text(lbl, fontSize = 11.sp) })
+                                                }
+                                            }
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(
+                                                    enabled = !patrolLoading,
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
+                                                    onClick = { refreshPatrol(patrolRouteId) },
+                                                ) { Text(if (patrolLoading) "Memuat..." else "Terapkan Filter", fontSize = 12.sp) }
+                                                OutlinedButton(
+                                                    enabled = !patrolExporting && currentSiteId > 0,
+                                                    onClick = {
+                                                        scope.launch {
+                                                            patrolExporting = true
+                                                            val res = withContext(Dispatchers.IO) {
+                                                                runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                                    clientApi.downloadPatrolCsv(
+                                                                        accessToken = session.accessToken,
+                                                                        deviceSessionId = session.deviceSessionId,
+                                                                        siteId = currentSiteId,
+                                                                        dateStart = patrolDateStart,
+                                                                        dateEnd = patrolDateEnd,
+                                                                        category = patrolCategory,
+                                                                        scope = patrolScope,
+                                                                    )
+                                                                }
+                                                            }
+                                                            patrolExporting = false
+                                                            when (res) {
+                                                                is MobileResult.Success -> {
+                                                                    val (fname, bytes) = res.value
+                                                                    runCatching {
+                                                                        shareExportedBytes(context, fname, bytes, "text/csv", "Export Patroli Ops CSV")
+                                                                    }.onFailure { err ->
+                                                                        notify(err.message ?: "Gagal membuka chooser CSV.", true)
+                                                                    }
+                                                                }
+                                                                is MobileResult.Failure -> notify(res.error.message, true)
+                                                            }
+                                                        }
+                                                    },
+                                                ) { Text(if (patrolExporting) "..." else "CSV", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                            }
+                                        }
                                     }
                                 }
                                 if (po.events.isEmpty()) {
                                     item {
                                         ClientCard {
-                                            Text("Belum ada log Patroli Ops pada site ini.", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                            Text("Belum ada log Patroli Ops yang cocok dengan filter.", fontSize = 12.sp, color = palette.muted)
                                         }
                                     }
                                 } else {
                                     items(po.events, key = { it.id }) { ev ->
-                                        ClientCard {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text("${ev.category.uppercase()} · ${ev.employeeName}", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = ClientThemeTokens.Navy)
+                                        ClientCard(modifier = Modifier.clickable { selectedPatrolEvent = ev }) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "${ev.category.uppercase()} · ${ev.employeeName}",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.5.sp,
+                                                    color = palette.ink,
+                                                    modifier = Modifier.weight(1f),
+                                                )
                                                 StatusTag(ev.status.uppercase(), ev.status.equals("resolved", true) || ev.status.equals("closed", true))
                                             }
                                             Spacer(Modifier.height(4.dp))
-                                            Text(ev.note, fontSize = 12.sp, color = ClientThemeTokens.Muted)
-                                            if (ev.createdAt.isNotBlank()) {
-                                                Text("${ev.severity.uppercase()} • ${ev.createdAt}", fontSize = 10.5.sp, color = ClientThemeTokens.Muted)
+                                            Text(ev.note, fontSize = 12.sp, color = palette.muted)
+                                            val extraMeta = buildList {
+                                                if (ev.isEmergency) add("DARURAT")
+                                                if (ev.slaStatus.isNotBlank()) add("SLA: ${ev.slaStatus.uppercase()}")
+                                                if (ev.vehiclePlate.isNotBlank()) add("Nopol: ${ev.vehiclePlate}")
+                                                add(ev.severity.uppercase())
+                                                if (ev.createdAt.isNotBlank()) add(ev.createdAt)
                                             }
+                                            Text(extraMeta.joinToString(" • "), fontSize = 10.5.sp, color = if (ev.isEmergency) palette.red else palette.muted)
                                         }
                                     }
                                 }
@@ -995,7 +1707,7 @@ fun ClientDashboardScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    SectionHeader("Payroll Project", "Kesiapan periode Attendance → Timesheet → Overtime")
+                                    SectionHeader(strings.payrollTitle, strings.payrollSubtitle)
                                     OutlinedButton(
                                         enabled = !payrollLoading && currentSiteId > 0,
                                         onClick = {
@@ -1019,26 +1731,37 @@ fun ClientDashboardScreen(
                             if (payrollLoading && payrollPeriods == null) {
                                 item {
                                     Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(color = ClientThemeTokens.Navy)
+                                        CircularProgressIndicator(color = palette.ink)
                                     }
                                 }
                             } else if (payrollPeriods.orEmpty().isEmpty()) {
                                 item {
                                     ClientCard {
-                                        Text("Belum ada periode timesheet/payroll untuk site ini.", fontSize = 12.5.sp, color = ClientThemeTokens.Muted)
+                                        Text("Belum ada periode timesheet/payroll untuk site ini.", fontSize = 12.5.sp, color = palette.muted)
                                     }
                                 }
                             } else {
                                 items(payrollPeriods.orEmpty(), key = { it.id }) { p ->
                                     ClientCard {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("${p.periodStart} s/d ${p.periodEnd}", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                            StatusTag(p.timesheetStatus.uppercase(), p.timesheetStatus.equals("locked", true) || p.timesheetStatus.equals("approved", true))
+                                            Text("${p.periodStart} s/d ${p.periodEnd}", fontWeight = FontWeight.Bold, color = palette.ink)
+                                            StatusTag(
+                                                if (p.payrollReady) "SIAP PAYROLL" else p.timesheetStatus.uppercase(),
+                                                p.payrollReady || p.timesheetStatus.equals("locked", true),
+                                            )
                                         }
                                         Spacer(Modifier.height(6.dp))
+                                        InfoRow("Pegawai Timesheet", "${p.approvedTimesheetCount}/${p.employeeCount} approved")
                                         InfoRow("Status Timesheet", p.timesheetStatus)
                                         InfoRow("Status Overtime", p.overtimeStatus)
+                                        InfoRow("Lembur Disetujui", "${p.approvedOvertimeMinutes} menit")
+                                        InfoRow("Lembur Pending", "${p.pendingOvertimeCount} pengajuan")
                                         if (!p.lockedAt.isNullOrBlank()) InfoRow("Dikunci Pada", p.lockedAt)
+                                        if (p.pendingOvertimeCount > 0 && tabs.any { it.first == 1 }) {
+                                            TextButton(onClick = { activeTab = 1 }) {
+                                                Text("Review Overtime Pending di Tab Approval →", fontWeight = FontWeight.Bold)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1046,7 +1769,7 @@ fun ClientDashboardScreen(
 
                         6 -> {
                             item {
-                                SectionHeader("Settings Client", "Manajemen user, password, dan capability site")
+                                SectionHeader(strings.settingsTitle, strings.settingsSubtitle)
                             }
                             // Kartu 1 (Open): Pengaturan User & Role Client
                             item {
@@ -1058,24 +1781,24 @@ fun ClientDashboardScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Column(Modifier.weight(1f)) {
-                                                Text("Pengaturan User & Role", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = ClientThemeTokens.Navy)
-                                                Text("${state.clientUsers.size} user client terdaftar (maks. 2)", fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
+                                                Text("Pengaturan User & Role", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.ink)
+                                                Text("${state.clientUsers.size} user client terdaftar (maks. 2)", fontSize = 11.5.sp, color = palette.muted)
                                             }
                                             if (isClientAdmin) {
                                                 Button(
                                                     onClick = { showAddUserDialog = true },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Teal),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
                                                 ) { Text("+ User") }
                                             }
                                         }
                                         if (state.clientUsers.isEmpty()) {
-                                            Text("Belum ada user client.", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                            Text("Belum ada user client.", fontSize = 12.sp, color = palette.muted)
                                         } else {
                                             state.clientUsers.forEach { cu ->
                                                 Surface(
                                                     shape = RoundedCornerShape(12.dp),
-                                                    color = Color(0xFFF8FAFC),
-                                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                    color = palette.surfaceAlt,
+                                                    border = BorderStroke(1.dp, palette.border),
                                                     modifier = Modifier.fillMaxWidth(),
                                                 ) {
                                                     Row(
@@ -1084,8 +1807,8 @@ fun ClientDashboardScreen(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
                                                         Column(modifier = Modifier.weight(1f)) {
-                                                            Text(cu.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ClientThemeTokens.Navy)
-                                                            Text("${cu.email} • ${cu.role}", fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
+                                                            Text(cu.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.ink)
+                                                            Text("${cu.email} • ${cu.role}", fontSize = 11.5.sp, color = palette.muted)
                                                         }
                                                         if (isClientAdmin) {
                                                             OutlinedButton(
@@ -1118,17 +1841,76 @@ fun ClientDashboardScreen(
                             item {
                                 ClientCard {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("Pengaturan Password & Keamanan", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = ClientThemeTokens.Navy)
+                                        Text("Pengaturan Password & Keamanan", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.ink)
                                         Text(
                                             if (state.mustChangePassword) "Password akun masih default. Segera ganti untuk keamanan." else "Kelola kata sandi akses akun Client.",
                                             fontSize = 12.sp,
-                                            color = if (state.mustChangePassword) ClientThemeTokens.Amber else ClientThemeTokens.Muted,
+                                            color = if (state.mustChangePassword) palette.amber else palette.muted,
                                         )
                                         Button(
                                             modifier = Modifier.fillMaxWidth(),
                                             colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
                                             onClick = { showChangePasswordDialog = true },
                                         ) { Text("Ganti Password") }
+                                    }
+                                }
+                            }
+                            // Kartu 3 (Open): Profil PIC & Preferensi Tampilan
+                            item {
+                                val picName = state.clientPic?.name?.ifBlank { snapshot.displayName } ?: snapshot.displayName
+                                val picInitials = picName.split(" ").filter { it.isNotBlank() }.take(2)
+                                    .joinToString("") { it.first().uppercaseChar().toString() }.ifBlank { "PC" }
+                                ClientCard {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(strings.appearanceCardTitle, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.ink)
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Surface(shape = CircleShape, color = ClientThemeTokens.Navy) {
+                                                ClientPicAvatar(
+                                                    photo = picPhoto,
+                                                    busy = picPhotoBusy,
+                                                    initials = picInitials,
+                                                    sizeDp = 48,
+                                                    onClick = { showPicPhotoDialog = true },
+                                                )
+                                            }
+                                            Column(Modifier.weight(1f)) {
+                                                Text(strings.picPhotoLabel, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.ink)
+                                                Text(picName, fontSize = 11.5.sp, color = palette.muted)
+                                            }
+                                            OutlinedButton(onClick = { showPicPhotoDialog = true }) {
+                                                Text(strings.changePhotoButton, fontSize = 11.5.sp)
+                                            }
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(strings.darkModeLabel, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.ink)
+                                                Text(if (isDark) "Dark Mode" else "Light Mode", fontSize = 11.5.sp, color = palette.muted)
+                                            }
+                                            Switch(
+                                                checked = isDark,
+                                                onCheckedChange = { toggleThemeMode(it) },
+                                                colors = SwitchDefaults.colors(checkedTrackColor = palette.teal),
+                                            )
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(strings.languageLabel, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.ink)
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                FilterChip(selected = lang == "id", onClick = { toggleLanguage("id") }, label = { Text("ID") })
+                                                FilterChip(selected = lang == "en", onClick = { toggleLanguage("en") }, label = { Text("EN") })
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1146,20 +1928,20 @@ fun ClientDashboardScreen(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text("Employee Capability (Site Policy)", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = ClientThemeTokens.Navy)
-                                                    Text("$enabledCapCount/${state.capabilities.size} fasilitas aktif", fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
+                                                    Text("Employee Capability (Site Policy)", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.ink)
+                                                    Text("$enabledCapCount/${state.capabilities.size} fasilitas aktif", fontSize = 11.5.sp, color = palette.muted)
                                                 }
                                                 Surface(
                                                     shape = RoundedCornerShape(8.dp),
-                                                    color = Color(0xFFF1F5F9),
-                                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                                    color = palette.chipBg,
+                                                    border = BorderStroke(1.dp, palette.border),
                                                 ) {
                                                     Text(
                                                         if (capabilityCardExpanded) "▲ Tutup" else "▼ Buka",
                                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                                         fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = ClientThemeTokens.Navy,
+                                                        color = palette.ink,
                                                     )
                                                 }
                                             }
@@ -1167,8 +1949,8 @@ fun ClientDashboardScreen(
                                                 state.capabilities.forEach { cap ->
                                                     Surface(
                                                         shape = RoundedCornerShape(12.dp),
-                                                        color = Color(0xFFF8FAFC),
-                                                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                        color = palette.surfaceAlt,
+                                                        border = BorderStroke(1.dp, palette.border),
                                                         modifier = Modifier.fillMaxWidth(),
                                                     ) {
                                                         Row(
@@ -1177,14 +1959,14 @@ fun ClientDashboardScreen(
                                                             verticalAlignment = Alignment.CenterVertically,
                                                         ) {
                                                             Column(modifier = Modifier.weight(1f)) {
-                                                                Text(cap.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = ClientThemeTokens.Navy)
-                                                                Text(cap.domain, fontSize = 11.sp, color = ClientThemeTokens.Muted)
+                                                                Text(cap.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = palette.ink)
+                                                                Text(cap.domain, fontSize = 11.sp, color = palette.muted)
                                                             }
                                                             Switch(
                                                                 checked = capDraft[cap.key] ?: cap.enabled,
                                                                 enabled = state.canManagePolicies,
                                                                 onCheckedChange = { checked -> capDraft[cap.key] = checked },
-                                                                colors = SwitchDefaults.colors(checkedTrackColor = ClientThemeTokens.Teal),
+                                                                colors = SwitchDefaults.colors(checkedTrackColor = palette.teal),
                                                             )
                                                         }
                                                     }
@@ -1192,7 +1974,7 @@ fun ClientDashboardScreen(
                                                 if (state.canManagePolicies) {
                                                     Button(
                                                         modifier = Modifier.fillMaxWidth(),
-                                                        colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Teal),
+                                                        colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
                                                         onClick = {
                                                             val siteId = state.site?.id ?: return@Button
                                                             scope.launch {
@@ -1227,6 +2009,61 @@ fun ClientDashboardScreen(
             }
         }
     }
+    }
+    }
+
+    if (showPicPhotoDialog) {
+        ClientPicPhotoPickerDialog(
+            busy = picPhotoBusy,
+            onCamera = {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                    picCameraLauncher.launch(null)
+                } else {
+                    picCameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                }
+            },
+            onPickFile = { picGalleryLauncher.launch("image/*") },
+            onDismiss = { showPicPhotoDialog = false },
+        )
+    }
+
+    selectedPatrolEvent?.let { ev ->
+        AlertDialog(
+            onDismissRequest = { selectedPatrolEvent = null },
+            title = { Text("Detail Patroli #${ev.id}") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    InfoRow("Pelapor", ev.employeeName)
+                    InfoRow("Kategori", ev.category.uppercase())
+                    if (ev.eventType.isNotBlank()) InfoRow("Tipe", ev.eventType)
+                    InfoRow("Severity", ev.severity.uppercase())
+                    InfoRow("Status", ev.status.uppercase())
+                    if (ev.slaStatus.isNotBlank()) InfoRow("SLA", ev.slaStatus.uppercase())
+                    if (ev.isEmergency) InfoRow("Darurat", "YA")
+                    if (ev.createdAt.isNotBlank()) InfoRow("Dibuat", ev.createdAt)
+                    if (ev.acknowledgedAt.isNotBlank()) InfoRow("Direspon", ev.acknowledgedAt)
+                    if (ev.resolvedAt.isNotBlank()) InfoRow("Diselesaikan", ev.resolvedAt)
+                    ev.responseMinutes?.let { InfoRow("Respon", "${String.format(Locale.US, "%.1f", it)} mnt") }
+                    ev.resolutionMinutes?.let { InfoRow("Resolusi", "${String.format(Locale.US, "%.1f", it)} mnt") }
+                    if (ev.direction.isNotBlank()) InfoRow("Arah Gerbang", ev.direction.uppercase())
+                    if (ev.vehiclePlate.isNotBlank()) InfoRow("Kendaraan", "${ev.vehiclePlate} (${ev.vehicleType.ifBlank { "-" }})")
+                    if (ev.gpsAccuracy.isNotBlank()) InfoRow("Akurasi GPS", ev.gpsAccuracy)
+                    Spacer(Modifier.height(4.dp))
+                    Text("Catatan Lapangan:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(ev.note.ifBlank { "-" }, fontSize = 12.sp)
+                    if (ev.supervisorNote.isNotBlank()) {
+                        Text("Catatan Supervisor:", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(ev.supervisorNote, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { selectedPatrolEvent = null }) { Text("Tutup") } },
+        )
+    }
 
     val activeSite = state.site
     if (showEditSiteDialog && activeSite != null) {
@@ -1236,6 +2073,30 @@ fun ClientDashboardScreen(
         var lon by remember(activeSite.id) { mutableStateOf(activeSite.longitude?.toString().orEmpty()) }
         var radius by remember(activeSite.id) { mutableStateOf(activeSite.radiusMeters.toString()) }
         var notes by remember(activeSite.id) { mutableStateOf(activeSite.notes) }
+        var gpsBusy by remember(activeSite.id) { mutableStateOf(false) }
+        var gpsNote by remember(activeSite.id) { mutableStateOf<String?>(null) }
+        var gpsIsError by remember(activeSite.id) { mutableStateOf(false) }
+
+        fun captureSiteGps() {
+            if (gpsBusy) return
+            gpsBusy = true
+            gpsNote = "Mengambil koordinat GPS..."
+            gpsIsError = false
+            scope.launch {
+                try {
+                    val fix = captureForegroundLocation(context)
+                    lat = String.format(Locale.US, "%.6f", fix.latitude)
+                    lon = String.format(Locale.US, "%.6f", fix.longitude)
+                    gpsNote = "Koordinat diisi (akurasi ±${fix.accuracyMeters.toInt()} m)"
+                    gpsIsError = false
+                } catch (exc: Exception) {
+                    gpsNote = exc.message ?: "Gagal mengambil koordinat GPS."
+                    gpsIsError = true
+                } finally {
+                    gpsBusy = false
+                }
+            }
+        }
 
         AlertDialog(
             onDismissRequest = { showEditSiteDialog = false },
@@ -1246,6 +2107,34 @@ fun ClientDashboardScreen(
                     OutlinedTextField(value = timezone, onValueChange = { timezone = it }, label = { Text("Timezone") })
                     OutlinedTextField(value = lat, onValueChange = { lat = it }, label = { Text("Latitude") })
                     OutlinedTextField(value = lon, onValueChange = { lon = it }, label = { Text("Longitude") })
+                    OutlinedButton(
+                        enabled = !gpsBusy,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            if (hasPreciseLocation(context)) {
+                                captureSiteGps()
+                            } else {
+                                pendingGpsAction = { captureSiteGps() }
+                                gpsPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                                    ),
+                                )
+                            }
+                        },
+                    ) {
+                        AttendanceIcon(AttendanceGlyph.Gps, Modifier.size(16.dp), ClientThemeTokens.Teal)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (gpsBusy) "Mengambil GPS..." else "Ambil Koordinat GPS Sekarang", fontSize = 12.sp)
+                    }
+                    gpsNote?.let { msg ->
+                        Text(
+                            msg,
+                            fontSize = 11.sp,
+                            color = if (gpsIsError) ClientThemeTokens.Red else ClientThemeTokens.Teal,
+                        )
+                    }
                     OutlinedTextField(value = radius, onValueChange = { radius = it }, label = { Text("Radius (m)") })
                     OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Catatan") })
                 }
@@ -1290,6 +2179,8 @@ fun ClientDashboardScreen(
         var marital by remember { mutableStateOf("Belum menikah") }
         var jobTitle by remember { mutableStateOf("") }
         var startDate by remember { mutableStateOf(state.today) }
+        var endDate by remember { mutableStateOf("") }
+        var notes by remember { mutableStateOf("") }
 
         AlertDialog(
             onDismissRequest = { showAddEmployeeDialog = false },
@@ -1301,10 +2192,32 @@ fun ClientDashboardScreen(
                     OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") })
                     OutlinedTextField(value = hp, onValueChange = { hp = it }, label = { Text("No HP") })
                     OutlinedTextField(value = addr, onValueChange = { addr = it }, label = { Text("Alamat") })
-                    OutlinedTextField(value = gender, onValueChange = { gender = it }, label = { Text("Jenis Kelamin") })
-                    OutlinedTextField(value = marital, onValueChange = { marital = it }, label = { Text("Status Nikah") })
+                    ClientOptionChipGroup(
+                        label = "Jenis Kelamin",
+                        options = listOf("Laki-laki", "Perempuan"),
+                        selected = gender,
+                        onSelect = { gender = it },
+                    )
+                    ClientOptionChipGroup(
+                        label = "Status Nikah",
+                        options = listOf("Belum menikah", "Menikah", "Cerai"),
+                        selected = marital,
+                        onSelect = { marital = it },
+                    )
                     OutlinedTextField(value = jobTitle, onValueChange = { jobTitle = it }, label = { Text("Jabatan (Opsional)") })
-                    OutlinedTextField(value = startDate, onValueChange = { startDate = it }, label = { Text("Mulai (YYYY-MM-DD)") })
+                    ClientDatePickerField(
+                        label = "Mulai",
+                        value = startDate,
+                        onPick = { showIsoDatePicker(context, startDate) { startDate = it } },
+                    )
+                    ClientDatePickerField(
+                        label = "Selesai (Opsional)",
+                        value = endDate,
+                        placeholder = "Pilih tanggal (opsional)",
+                        onPick = { showIsoDatePicker(context, endDate.ifBlank { startDate }) { endDate = it } },
+                        onClear = if (endDate.isNotBlank()) { { endDate = "" } } else null,
+                    )
+                    OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Catatan (Opsional)") })
                 }
             },
             confirmButton = {
@@ -1317,6 +2230,7 @@ fun ClientDashboardScreen(
                                     session.accessToken, session.deviceSessionId, activeSite.id,
                                     nip.trim(), name.trim(), email.trim(), hp.trim(), addr.trim(),
                                     gender.trim(), marital.trim(), startDate.trim(), jobTitle.trim(),
+                                    endDate.trim(), notes.trim(),
                                 )
                             }
                         }
@@ -1379,25 +2293,49 @@ fun ClientDashboardScreen(
     if (showChangePasswordDialog) {
         var curPw by remember { mutableStateOf("") }
         var newPw by remember { mutableStateOf("") }
+        var newPw2 by remember { mutableStateOf("") }
+        var pwError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showChangePasswordDialog = false },
             title = { Text("Ganti Password") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = curPw, onValueChange = { curPw = it },
+                        value = curPw, onValueChange = { curPw = it; pwError = null },
                         label = { Text("Password Saat Ini") },
                         visualTransformation = PasswordVisualTransformation(),
                     )
                     OutlinedTextField(
-                        value = newPw, onValueChange = { newPw = it },
+                        value = newPw, onValueChange = { newPw = it; pwError = null },
                         label = { Text("Password Baru (min 6 karakter)") },
                         visualTransformation = PasswordVisualTransformation(),
                     )
+                    OutlinedTextField(
+                        value = newPw2, onValueChange = { newPw2 = it; pwError = null },
+                        label = { Text("Ulangi Password Baru") },
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    pwError?.let { err ->
+                        Text(err, fontSize = 11.5.sp, color = ClientThemeTokens.Red)
+                    }
                 }
             },
             confirmButton = {
                 Button(onClick = {
+                    when {
+                        curPw.isBlank() -> {
+                            pwError = "Password saat ini wajib diisi."
+                            return@Button
+                        }
+                        newPw.length < 6 -> {
+                            pwError = "Password baru minimal 6 karakter."
+                            return@Button
+                        }
+                        newPw != newPw2 -> {
+                            pwError = "Konfirmasi password baru tidak sama."
+                            return@Button
+                        }
+                    }
                     showChangePasswordDialog = false
                     scope.launch {
                         val res = withContext(Dispatchers.IO) {
@@ -1469,8 +2407,18 @@ fun ClientDashboardScreen(
                     OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") })
                     OutlinedTextField(value = hp, onValueChange = { hp = it }, label = { Text("No HP") })
                     OutlinedTextField(value = addr, onValueChange = { addr = it }, label = { Text("Alamat") })
-                    OutlinedTextField(value = gender, onValueChange = { gender = it }, label = { Text("Jenis Kelamin") })
-                    OutlinedTextField(value = marital, onValueChange = { marital = it }, label = { Text("Status Nikah") })
+                    ClientOptionChipGroup(
+                        label = "Jenis Kelamin",
+                        options = listOf("Laki-laki", "Perempuan"),
+                        selected = gender,
+                        onSelect = { gender = it },
+                    )
+                    ClientOptionChipGroup(
+                        label = "Status Nikah",
+                        options = listOf("Belum menikah", "Menikah", "Cerai"),
+                        selected = marital,
+                        onSelect = { marital = it },
+                    )
                     OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Catatan") })
                 }
             },
@@ -1510,10 +2458,11 @@ private fun SmallHeaderIconPill(
     isDanger: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val palette = LocalClientPalette.current
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (isDanger) Color(0xFFFEE2E2) else Color(0xFFE0F2FE),
-        border = BorderStroke(1.dp, if (isDanger) Color(0xFFFCA5A5) else Color(0xFFBAE6FD)),
+        color = if (isDanger) Color(0xFFFEE2E2) else palette.chipBg,
+        border = BorderStroke(1.dp, if (isDanger) Color(0xFFFCA5A5) else palette.border),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
         Box(
@@ -1523,7 +2472,7 @@ private fun SmallHeaderIconPill(
             AttendanceIcon(
                 icon = glyph,
                 modifier = Modifier.size(16.dp),
-                tint = if (isDanger) Color(0xFF991B1B) else ClientThemeTokens.Navy,
+                tint = if (isDanger) Color(0xFF991B1B) else palette.ink,
             )
         }
     }
@@ -1531,17 +2480,18 @@ private fun SmallHeaderIconPill(
 
 @Composable
 private fun SectionHeader(title: String, subtitle: String) {
+    val palette = LocalClientPalette.current
     Column {
-        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ClientThemeTokens.Navy)
-        Text(subtitle, fontSize = 12.sp, color = ClientThemeTokens.Muted)
+        Text(title, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = palette.ink)
+        Text(subtitle, fontSize = 12.sp, color = palette.muted)
     }
 }
 
 @Composable
 private fun ClientCard(
     modifier: Modifier = Modifier,
-    backgroundColor: Color = Color.White,
-    borderColor: Color = ClientThemeTokens.Border,
+    backgroundColor: Color = LocalClientPalette.current.surface,
+    borderColor: Color = LocalClientPalette.current.border,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -1562,10 +2512,11 @@ private fun ClientKpiCard(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalClientPalette.current
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, ClientThemeTokens.Border),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.border),
         modifier = modifier,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1576,9 +2527,9 @@ private fun ClientKpiCard(
                     .background(accent),
             )
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Muted)
-                Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ClientThemeTokens.Navy)
-                Text(meta, fontSize = 11.sp, color = ClientThemeTokens.Muted)
+                Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.muted)
+                Text(value, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = palette.ink)
+                Text(meta, fontSize = 11.sp, color = palette.muted)
             }
         }
     }
@@ -1586,28 +2537,130 @@ private fun ClientKpiCard(
 
 @Composable
 private fun InfoRow(label: String, value: String) {
+    val palette = LocalClientPalette.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(label, fontSize = 12.sp, color = ClientThemeTokens.Muted)
+        Text(label, fontSize = 12.sp, color = palette.muted)
         Spacer(Modifier.width(8.dp))
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
+        Text(value, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.ink)
     }
 }
 
 @Composable
 private fun StatusTag(label: String, enabled: Boolean) {
+    val palette = LocalClientPalette.current
     Surface(
         shape = RoundedCornerShape(999.dp),
-        color = if (enabled) Color(0xFFD1FAE5) else Color(0xFFF1F5F9),
+        color = if (enabled) {
+            if (palette.isDark) Color(0xFF064E3B) else Color(0xFFD1FAE5)
+        } else {
+            palette.chipBg
+        },
     ) {
         Text(
             label,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
-            color = if (enabled) Color(0xFF065F46) else ClientThemeTokens.Muted,
+            color = if (enabled) {
+                if (palette.isDark) Color(0xFF6EE7B7) else Color(0xFF065F46)
+            } else {
+                palette.muted
+            },
         )
+    }
+}
+
+private fun showIsoDatePicker(
+    context: Context,
+    currentIso: String,
+    onPicked: (String) -> Unit,
+) {
+    val initial = runCatching { LocalDate.parse(currentIso.trim()) }.getOrElse { LocalDate.now() }
+    DatePickerDialog(
+        context,
+        { _, year, month, dayOfMonth ->
+            onPicked(String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, dayOfMonth))
+        },
+        initial.year,
+        initial.monthValue - 1,
+        initial.dayOfMonth,
+    ).show()
+}
+
+@Composable
+private fun ClientDatePickerField(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Pilih tanggal",
+    onPick: () -> Unit,
+    onClear: (() -> Unit)? = null,
+) {
+    val palette = LocalClientPalette.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPick),
+        shape = RoundedCornerShape(10.dp),
+        color = palette.surfaceAlt,
+        border = BorderStroke(1.dp, palette.border),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = palette.muted)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = value.ifBlank { placeholder },
+                    fontSize = 13.sp,
+                    fontWeight = if (value.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (value.isNotBlank()) palette.ink else palette.muted,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onClear != null) {
+                    Text(
+                        "Hapus",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.red,
+                        modifier = Modifier.clickable(onClick = onClear),
+                    )
+                }
+                AttendanceIcon(AttendanceGlyph.Calendar, Modifier.size(16.dp), palette.ink)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClientOptionChipGroup(
+    label: String,
+    options: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val palette = LocalClientPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = palette.muted)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            options.forEach { option ->
+                val isSelected = selected.equals(option, ignoreCase = true)
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelect(option) },
+                    label = { Text(option, fontSize = 12.sp) },
+                )
+            }
+        }
     }
 }

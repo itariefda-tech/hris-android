@@ -140,10 +140,12 @@ internal fun ClientOvertimeApprovalCard(
         allItems.count { it.kind == "request" && it.status.equals("submitted", true) }
     }
 
+    val palette = LocalClientPalette.current
+
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
-        border = BorderStroke(1.dp, Color(0xFFDFE8EA)),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.border),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -153,8 +155,8 @@ internal fun ClientOvertimeApprovalCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Approval Overtime & Duty", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color(0xFF102D51))
-                    Text("Otorisasi pre-checkout, pasca check-out, duty, & request inbox.", fontSize = 11.5.sp, color = Color(0xFF6B7B8C))
+                    Text("Approval Overtime & Duty", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.ink)
+                    Text("Otorisasi pre-checkout, pasca check-out, duty, & request inbox.", fontSize = 11.5.sp, color = palette.muted)
                 }
                 IconButton(onClick = { loadInbox() }, enabled = !loading) {
                     AttendanceIcon(
@@ -261,6 +263,11 @@ internal fun ClientOvertimeApprovalCard(
                     Text("Status: ${overtimeHumanStatus(item)}", fontSize = 12.sp, color = Color(0xFF102D51))
                     item.timesheetId?.let { Text("Timesheet: #$it", fontSize = 12.sp, color = Color(0xFF475569)) }
                     item.eligibleMinutes?.let { Text("Durasi hasil kalkulasi: ${formatMinutesText(it)}", fontSize = 12.sp, color = Color(0xFF059669), fontWeight = FontWeight.SemiBold) }
+                    if (item.status.equals("approved", true) && (item.kind == "request" || item.overtimePeriodStatus != null)) {
+                        val (periodLabel, periodColor) = overtimePeriodBadge(item)
+                        Text("Periode Overtime: $periodLabel", fontSize = 12.sp, color = periodColor, fontWeight = FontWeight.SemiBold)
+                    }
+                    item.policyVersion?.let { Text("Versi Policy: $it", fontSize = 11.5.sp, color = Color(0xFF64748B)) }
                     item.generatedRosterId?.let { Text("Roster Terbuat: #$it", fontSize = 12.sp, color = Color(0xFF059669)) }
                     if (!item.checkinTime.isNullOrBlank() || !item.checkoutTime.isNullOrBlank()) {
                         Text("Check-in / Out: ${item.checkinTime ?: "-"} s/d ${item.checkoutTime ?: "-"}", fontSize = 12.sp, color = Color(0xFF475569))
@@ -432,7 +439,7 @@ internal fun ClientOvertimeApprovalCard(
                     if (isPostCheckout && decisionMode == "reject") {
                         Text("Alasan cepat:", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("Tidak ada instruksi PIC", "Durasi tidak sesuai", "Sudah selesai sebelum akhir shift").forEach { preset ->
+                            listOf("Lupa check-out", "Tidak ada instruksi lembur", "Tidak ada perintah penebalan", "Durasi tidak sesuai").forEach { preset ->
                                 Surface(
                                     onClick = { note = preset },
                                     shape = RoundedCornerShape(8.dp),
@@ -507,6 +514,7 @@ private fun OvertimeItemCard(
     onApprove: () -> Unit,
     onReject: () -> Unit,
 ) {
+    val palette = LocalClientPalette.current
     val isPostDuty = item.authorizationType == "duty" && item.approvalTiming.equals("post_checkout", true)
     val isPostCheckout = item.kind == "authorization" && item.approvalTiming.equals("post_checkout", true)
     val statusColor = when (item.status.lowercase(Locale.US)) {
@@ -517,8 +525,8 @@ private fun OvertimeItemCard(
     }
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xFFF8FAFC),
-        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        color = palette.surfaceAlt,
+        border = BorderStroke(1.dp, palette.border),
         modifier = Modifier.fillMaxWidth().clickable { onOpenDetail() },
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -528,12 +536,18 @@ private fun OvertimeItemCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(item.employeeName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFF102D51))
+                    Text(item.employeeName, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.ink)
                     if (item.employeeNip != "-") {
-                        Text("NIP: ${item.employeeNip}", fontSize = 10.5.sp, color = Color(0xFF6B7B8C))
+                        Text("NIP: ${item.employeeNip}", fontSize = 10.5.sp, color = palette.muted)
                     }
                 }
-                Text(overtimeHumanStatus(item), fontWeight = FontWeight.Bold, fontSize = 11.sp, color = statusColor)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(overtimeHumanStatus(item), fontWeight = FontWeight.Bold, fontSize = 11.sp, color = statusColor)
+                    if (item.status.equals("approved", true) && (item.kind == "request" || item.overtimePeriodStatus != null)) {
+                        val (periodLabel, periodColor) = overtimePeriodBadge(item)
+                        InlineTag(periodLabel, periodColor)
+                    }
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -657,6 +671,11 @@ private fun overtimeKindTitle(item: ClientOvertimeItem): String = when {
     item.authorizationType == "duty" -> "Hari (Duty)"
     item.approvalTiming.equals("post_checkout", true) -> "Setelah Check-out · Jam"
     else -> "Jam"
+}
+
+private fun overtimePeriodBadge(item: ClientOvertimeItem): Pair<String, Color> {
+    val locked = item.overtimePeriodStatus.equals("locked", ignoreCase = true)
+    return if (locked) "Siap Payroll" to Color(0xFF059669) else "Menunggu lock periode" to Color(0xFFD97706)
 }
 
 private fun overtimeHumanStatus(item: ClientOvertimeItem): String {
