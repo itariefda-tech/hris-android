@@ -124,6 +124,32 @@ fun ClientDashboardScreen(
     var rangeItems by remember { mutableStateOf<List<ClientAttendanceRangeItem>>(emptyList()) }
     var rangeLoading by remember { mutableStateOf(false) }
     val capDraft = remember { mutableStateMapOf<String, Boolean>() }
+    var approvalStage by remember { mutableStateOf("overtime") } // "overtime" | "izin"
+    var izinSubTab by remember { mutableStateOf("all") }
+    var capabilityCardExpanded by remember { mutableStateOf(false) }
+    val izinFacilities = remember(state.capabilities) {
+        val catalogDefaults = listOf(
+            "leave.annual" to "Cuti Tahunan",
+            "leave.sick" to "Sakit",
+            "leave.permission" to "Izin",
+            "leave.special" to "Izin Khusus",
+            "leave.unpaid" to "Cuti Tidak Dibayar",
+        )
+        val enabledCaps = state.capabilities.filter { cap ->
+            cap.key in catalogDefaults.map { it.first } && cap.enabled
+        }
+        buildList {
+            add("all" to "Semua")
+            if (enabledCaps.isNotEmpty()) {
+                enabledCaps.forEach { cap ->
+                    val idLabel = catalogDefaults.firstOrNull { it.first == cap.key }?.second ?: cap.label
+                    add(cap.key to idLabel)
+                }
+            } else {
+                addAll(catalogDefaults)
+            }
+        }
+    }
 
     fun notify(msg: String, isError: Boolean = false) {
         feedback = msg
@@ -571,37 +597,118 @@ fun ClientDashboardScreen(
 
                         1 -> {
                             item {
-                                SectionHeader("Approval Client", "Persetujuan lembur & delegasi izin")
+                                SectionHeader("Approval Client", "Persetujuan overtime & fasilitas izin")
                             }
-                            if (state.policy.izinOvertime) {
-                                item {
-                                    ClientOvertimeApprovalCard(
-                                        accountReference = snapshot.accountReference,
-                                        siteId = state.site?.id ?: 0,
-                                        auth = runtime.auth,
-                                        clientApi = clientApi,
-                                        onFeedback = { msg, err -> notify(msg, err) },
-                                        onChanged = { load(selectedSiteId) },
-                                    )
+                            // 2 main toggle buttons sharing the same stage (Teal Level 1)
+                            item {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(
+                                        "overtime" to if (state.kpis.overtimePending > 0) "Overtime (${state.kpis.overtimePending})" else "Overtime",
+                                        "izin" to "Izin Approval",
+                                    ).forEach { (key, label) ->
+                                        val active = approvalStage == key
+                                        Surface(
+                                            onClick = { approvalStage = key },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (active) ClientThemeTokens.Teal else Color.White,
+                                            border = BorderStroke(1.dp, if (active) ClientThemeTokens.Teal else Color(0xFFCBD5E1)),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    label,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.5.sp,
+                                                    color = if (active) Color.White else ClientThemeTokens.Navy,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            if (state.policy.izinKehadiran) {
+
+                            if (approvalStage == "overtime") {
+                                if (state.policy.izinOvertime) {
+                                    item {
+                                        ClientOvertimeApprovalCard(
+                                            accountReference = snapshot.accountReference,
+                                            siteId = state.site?.id ?: 0,
+                                            auth = runtime.auth,
+                                            clientApi = clientApi,
+                                            onFeedback = { msg, err -> notify(msg, err) },
+                                            onChanged = { load(selectedSiteId) },
+                                        )
+                                    }
+                                } else {
+                                    item {
+                                        ClientCard {
+                                            Text("Approval Overtime Nonaktif", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                "Fitur approval Overtime belum diaktifkan pada Policy Dashboard Client untuk client ini.",
+                                                fontSize = 12.sp,
+                                                color = ClientThemeTokens.Muted,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
                                 item {
                                     ClientCard {
-                                        Row(
-                                            Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text("Approval Izin / Cuti (Mock)", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                            StatusTag("Delegasi Client", true)
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Row(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text("Approval Izin / Cuti", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ClientThemeTokens.Navy)
+                                                StatusTag("Mock · Delegasi Client", true)
+                                            }
+                                            // Level 2 Sub-buttons (Navy): semua fasilitas izin yang tersedia
+                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                izinFacilities.forEach { (key, label) ->
+                                                    val active = izinSubTab == key
+                                                    Surface(
+                                                        onClick = { izinSubTab = key },
+                                                        shape = RoundedCornerShape(9.dp),
+                                                        color = if (active) ClientThemeTokens.Navy else Color(0xFFF8FAFC),
+                                                        border = BorderStroke(1.dp, if (active) ClientThemeTokens.Navy else Color(0xFFCBD5E1)),
+                                                    ) {
+                                                        Text(
+                                                            label,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            fontSize = 11.5.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = if (active) Color.White else ClientThemeTokens.Navy,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            val activeFacilityLabel = izinFacilities.firstOrNull { it.first == izinSubTab }?.second ?: "Semua"
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color(0xFFF8FAFC),
+                                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    Text(
+                                                        "Kategori: $activeFacilityLabel",
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 12.5.sp,
+                                                        color = ClientThemeTokens.Navy,
+                                                    )
+                                                    Text(
+                                                        if (state.policy.izinKehadiran)
+                                                            "Siap menerima delegasi approval izin dari Admin ke Client PIC (bukan Danru/Admin) saat kebijakan delegasi aktif. Saat ini masih berstatus mock/preview."
+                                                        else
+                                                            "Fasilitas Izin Kehadiran belum diaktifkan pada Policy Dashboard Client.",
+                                                        fontSize = 12.sp,
+                                                        color = ClientThemeTokens.Muted,
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Spacer(Modifier.height(6.dp))
-                                        Text(
-                                            "Saat toggle delegasi approval izin ke Client diaktifkan (bukan Danru atau Admin), pengajuan izin/cuti employee akan muncul di sini untuk disetujui Client.",
-                                            fontSize = 12.sp,
-                                            color = ClientThemeTokens.Muted,
-                                        )
                                     }
                                 }
                             }
@@ -939,116 +1046,178 @@ fun ClientDashboardScreen(
 
                         6 -> {
                             item {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    SectionHeader("Settings Client", "Manajemen akses user & keamanan akun")
-                                    if (isClientAdmin) {
-                                        Button(
-                                            onClick = { showAddUserDialog = true },
-                                            colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Teal),
-                                        ) { Text("+ User") }
-                                    }
-                                }
+                                SectionHeader("Settings Client", "Manajemen user, password, dan capability site")
                             }
-                            items(state.clientUsers, key = { it.id }) { cu ->
-                                ClientCard {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(cu.name, fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                            Text("${cu.email} • ${cu.role}", fontSize = 12.sp, color = ClientThemeTokens.Muted)
-                                        }
-                                        if (isClientAdmin) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    val siteId = state.site?.id ?: return@OutlinedButton
-                                                    scope.launch {
-                                                        val res = withContext(Dispatchers.IO) {
-                                                            runtime.auth.authorized(snapshot.accountReference) { session ->
-                                                                clientApi.toggleClientUser(session.accessToken, session.deviceSessionId, siteId, cu.id)
-                                                            }
-                                                        }
-                                                        when (res) {
-                                                            is MobileResult.Success -> { notify(res.value); load(siteId) }
-                                                            is MobileResult.Failure -> notify(res.error.message, true)
-                                                        }
-                                                    }
-                                                },
-                                            ) { Text(if (cu.isActive) "Aktif" else "Nonaktif") }
-                                        } else {
-                                            StatusTag(if (cu.isActive) "Aktif" else "Nonaktif", cu.isActive)
-                                        }
-                                    }
-                                }
-                            }
+                            // Kartu 1 (Open): Pengaturan User & Role Client
                             item {
                                 ClientCard {
-                                    Text("Keamanan Akun", fontWeight = FontWeight.Bold, color = ClientThemeTokens.Navy)
-                                    Spacer(Modifier.height(6.dp))
-                                    Button(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
-                                        onClick = { showChangePasswordDialog = true },
-                                    ) { Text("Ganti Password") }
-                                }
-                            }
-                            if (state.policy.editPolicy) {
-                                item {
-                                    SectionHeader("Employee Capability (Site Policy)", "Pengaturan fasilitas Employee untuk site aktif")
-                                }
-                                items(state.capabilities, key = { it.key }) { cap ->
-                                    ClientCard {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(cap.label, fontWeight = FontWeight.SemiBold, color = ClientThemeTokens.Navy)
-                                                Text(cap.domain, fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
+                                            Column(Modifier.weight(1f)) {
+                                                Text("Pengaturan User & Role", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = ClientThemeTokens.Navy)
+                                                Text("${state.clientUsers.size} user client terdaftar (maks. 2)", fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
                                             }
-                                            Switch(
-                                                checked = capDraft[cap.key] ?: cap.enabled,
-                                                enabled = state.canManagePolicies,
-                                                onCheckedChange = { checked -> capDraft[cap.key] = checked },
-                                                colors = SwitchDefaults.colors(checkedTrackColor = ClientThemeTokens.Teal),
-                                            )
+                                            if (isClientAdmin) {
+                                                Button(
+                                                    onClick = { showAddUserDialog = true },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Teal),
+                                                ) { Text("+ User") }
+                                            }
+                                        }
+                                        if (state.clientUsers.isEmpty()) {
+                                            Text("Belum ada user client.", fontSize = 12.sp, color = ClientThemeTokens.Muted)
+                                        } else {
+                                            state.clientUsers.forEach { cu ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    color = Color(0xFFF8FAFC),
+                                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(cu.name, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ClientThemeTokens.Navy)
+                                                            Text("${cu.email} • ${cu.role}", fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
+                                                        }
+                                                        if (isClientAdmin) {
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    val siteId = state.site?.id ?: return@OutlinedButton
+                                                                    scope.launch {
+                                                                        val res = withContext(Dispatchers.IO) {
+                                                                            runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                                                clientApi.toggleClientUser(session.accessToken, session.deviceSessionId, siteId, cu.id)
+                                                                            }
+                                                                        }
+                                                                        when (res) {
+                                                                            is MobileResult.Success -> { notify(res.value); load(siteId) }
+                                                                            is MobileResult.Failure -> notify(res.error.message, true)
+                                                                        }
+                                                                    }
+                                                                },
+                                                            ) { Text(if (cu.isActive) "Aktif" else "Nonaktif") }
+                                                        } else {
+                                                            StatusTag(if (cu.isActive) "Aktif" else "Nonaktif", cu.isActive)
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
-                                if (state.canManagePolicies) {
-                                    item {
+                            }
+                            // Kartu 2 (Open): Pengaturan Password & Keamanan
+                            item {
+                                ClientCard {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("Pengaturan Password & Keamanan", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = ClientThemeTokens.Navy)
+                                        Text(
+                                            if (state.mustChangePassword) "Password akun masih default. Segera ganti untuk keamanan." else "Kelola kata sandi akses akun Client.",
+                                            fontSize = 12.sp,
+                                            color = if (state.mustChangePassword) ClientThemeTokens.Amber else ClientThemeTokens.Muted,
+                                        )
                                         Button(
                                             modifier = Modifier.fillMaxWidth(),
                                             colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Navy),
-                                            onClick = {
-                                                val siteId = state.site?.id ?: return@Button
-                                                scope.launch {
-                                                    val res = withContext(Dispatchers.IO) {
-                                                        runtime.auth.authorized(snapshot.accountReference) { session ->
-                                                            clientApi.saveCapabilities(
-                                                                session.accessToken, session.deviceSessionId,
-                                                                siteId, state.today, capDraft.toMap(), state.capabilityRevision,
+                                            onClick = { showChangePasswordDialog = true },
+                                        ) { Text("Ganti Password") }
+                                    }
+                                }
+                            }
+                            // Kartu 3 (Collapsed by default): Employee Capability
+                            if (state.policy.editPolicy) {
+                                item {
+                                    val enabledCapCount = state.capabilities.count { capDraft[it.key] ?: it.enabled }
+                                    ClientCard {
+                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { capabilityCardExpanded = !capabilityCardExpanded },
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("Employee Capability (Site Policy)", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = ClientThemeTokens.Navy)
+                                                    Text("$enabledCapCount/${state.capabilities.size} fasilitas aktif", fontSize = 11.5.sp, color = ClientThemeTokens.Muted)
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = Color(0xFFF1F5F9),
+                                                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                                ) {
+                                                    Text(
+                                                        if (capabilityCardExpanded) "▲ Tutup" else "▼ Buka",
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = ClientThemeTokens.Navy,
+                                                    )
+                                                }
+                                            }
+                                            if (capabilityCardExpanded) {
+                                                state.capabilities.forEach { cap ->
+                                                    Surface(
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        color = Color(0xFFF8FAFC),
+                                                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(cap.label, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = ClientThemeTokens.Navy)
+                                                                Text(cap.domain, fontSize = 11.sp, color = ClientThemeTokens.Muted)
+                                                            }
+                                                            Switch(
+                                                                checked = capDraft[cap.key] ?: cap.enabled,
+                                                                enabled = state.canManagePolicies,
+                                                                onCheckedChange = { checked -> capDraft[cap.key] = checked },
+                                                                colors = SwitchDefaults.colors(checkedTrackColor = ClientThemeTokens.Teal),
                                                             )
                                                         }
                                                     }
-                                                    when (res) {
-                                                        is MobileResult.Success -> {
-                                                            val (msg, rev) = res.value
-                                                            notify(msg)
-                                                            state = state.copy(capabilityRevision = rev ?: state.capabilityRevision)
-                                                        }
-                                                        is MobileResult.Failure -> notify(res.error.message, true)
-                                                    }
                                                 }
-                                            },
-                                        ) { Text("Simpan Employee Capability") }
+                                                if (state.canManagePolicies) {
+                                                    Button(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        colors = ButtonDefaults.buttonColors(containerColor = ClientThemeTokens.Teal),
+                                                        onClick = {
+                                                            val siteId = state.site?.id ?: return@Button
+                                                            scope.launch {
+                                                                val res = withContext(Dispatchers.IO) {
+                                                                    runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                                        clientApi.saveCapabilities(
+                                                                            session.accessToken, session.deviceSessionId,
+                                                                            siteId, state.today, capDraft.toMap(), state.capabilityRevision,
+                                                                        )
+                                                                    }
+                                                                }
+                                                                when (res) {
+                                                                    is MobileResult.Success -> {
+                                                                        val (msg, rev) = res.value
+                                                                        notify(msg)
+                                                                        state = state.copy(capabilityRevision = rev ?: state.capabilityRevision)
+                                                                    }
+                                                                    is MobileResult.Failure -> notify(res.error.message, true)
+                                                                }
+                                                            }
+                                                        },
+                                                    ) { Text("Simpan Employee Capability") }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

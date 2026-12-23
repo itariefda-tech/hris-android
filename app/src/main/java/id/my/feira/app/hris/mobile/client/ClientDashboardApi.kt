@@ -219,6 +219,7 @@ class ClientDashboardApi {
     fun decideOvertime(
         accessToken: String,
         deviceSessionId: String,
+        siteId: Int,
         kind: String,
         itemId: Int,
         decision: String,
@@ -227,6 +228,7 @@ class ClientDashboardApi {
         dutyShiftId: Int? = null,
     ): MobileResult<String> {
         val body = JSONObject().apply {
+            if (siteId > 0) put("site_id", siteId)
             put("decision", decision)
             if (!note.isNullOrBlank()) put("note", note.trim())
             if (dutyTargetEmployeeId != null && dutyTargetEmployeeId > 0) put("duty_target_employee_id", dutyTargetEmployeeId)
@@ -545,6 +547,17 @@ class ClientDashboardApi {
         return optString(key).takeIf { it.isNotBlank() && it != "null" }
     }
 
+    private fun parseOvertimeHistoryEntries(arr: JSONArray?): List<ClientOvertimeHistoryEntry> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { idx ->
+            val h = arr.optJSONObject(idx) ?: return@mapNotNull null
+            ClientOvertimeHistoryEntry(
+                action = h.optCleanStr("action") ?: h.optCleanStr("status") ?: "update",
+                createdAt = h.optCleanStr("created_at") ?: "-",
+            )
+        }
+    }
+
     private fun parseOvertimeAuthorization(o: JSONObject): ClientOvertimeItem {
         val actions = o.optJSONObject("allowed_actions")
         val snap = o.optJSONObject("source_snapshot")
@@ -556,15 +569,18 @@ class ClientDashboardApi {
             val id = r.optInt("employee_id", r.optInt("id", 0))
             if (id <= 0) return@mapNotNull null
             val name = r.optString("name", r.optString("employee_name", "-"))
+            val nip = r.optCleanStr("nip")?.let { " ($it)" } ?: ""
             val shift = r.optCleanStr("shift_name")?.let { " · $it" } ?: ""
-            ClientOvertimeDutyOption(id = id, label = "$name$shift")
+            val tm = listOfNotNull(r.optCleanStr("start_time"), r.optCleanStr("end_time")).joinToString("–")
+            val tmPart = if (tm.isNotBlank()) " $tm" else ""
+            ClientOvertimeDutyOption(id = id, label = "$name$nip$shift$tmPart")
         }
         val shiftList = (0 until shiftArr.length()).mapNotNull { idx ->
             val s = shiftArr.optJSONObject(idx) ?: return@mapNotNull null
             val id = s.optInt("id", s.optInt("shift_id", 0))
             if (id <= 0) return@mapNotNull null
             val name = s.optString("name", "Shift")
-            val time = listOfNotNull(s.optCleanStr("start_time"), s.optCleanStr("end_time")).joinToString("-")
+            val time = listOfNotNull(s.optCleanStr("start_time"), s.optCleanStr("end_time")).joinToString("–")
             ClientOvertimeDutyOption(id = id, label = if (time.isNotBlank()) "$name ($time)" else name)
         }
         return ClientOvertimeItem(
@@ -572,25 +588,44 @@ class ClientDashboardApi {
             kind = "authorization",
             employeeName = o.optString("employee_name", o.optString("employee_email", "-")),
             employeeEmail = o.optString("employee_email", ""),
+            employeeNip = o.optCleanStr("employee_nip") ?: "-",
             workDate = o.optString("work_date", "-"),
             authorizationType = o.optString("authorization_type", "hours"),
             approvalTiming = o.optString("approval_timing", "pre_checkout"),
             dutyMode = o.optCleanStr("duty_mode"),
+            dutyModeLabel = o.optCleanStr("duty_mode_label"),
+            dutyShiftName = o.optCleanStr("duty_shift_name"),
+            generatedRosterId = if (o.has("generated_roster_id") && !o.isNull("generated_roster_id")) o.optInt("generated_roster_id").takeIf { it > 0 } else null,
+            replacementEmployeeName = o.optCleanStr("replacement_employee_name"),
+            incidentReference = o.optCleanStr("incident_reference"),
             requestedMinutes = o.optInt("requested_minutes", 0),
-            observedMinutes = o.optInt("observed_minutes", 0),
+            observedMinutes = o.optInt("observed_minutes", o.optInt("actual_minutes", 0)),
             approvedMinutes = if (o.has("approved_minutes") && !o.isNull("approved_minutes")) o.optInt("approved_minutes") else null,
+            liveOvertimeMinutes = o.optInt("live_overtime_minutes", 0),
+            liveOverCapMinutes = o.optInt("live_over_cap_minutes", o.optInt("over_cap_minutes", 0)),
+            liveStatus = o.optCleanStr("live_status"),
+            policyMaxMinutes = if (o.has("policy_max_minutes") && !o.isNull("policy_max_minutes")) o.optInt("policy_max_minutes") else null,
+            exceedsPolicyMax = o.optBoolean("exceeds_policy_max", false),
+            dutyShortfallToleranceMinutes = if (o.has("duty_shortfall_tolerance_minutes") && !o.isNull("duty_shortfall_tolerance_minutes")) o.optInt("duty_shortfall_tolerance_minutes") else 90,
+            dutyMaximumMinutes = if (o.has("duty_maximum_minutes") && !o.isNull("duty_maximum_minutes")) o.optInt("duty_maximum_minutes") else 720,
+            policyVersion = o.optCleanStr("policy_version"),
+            slaHours = o.optInt("sla_hours", 48),
+            isOverdue = o.optBoolean("is_overdue", false),
+            isOvernight = o.optBoolean("is_overnight", false),
+            approvalRoutingActive = actions?.optBoolean("approval_routing_active", false) ?: false,
             status = o.optString("status", "submitted"),
             reason = o.optCleanStr("reason"),
             rejectionReason = o.optCleanStr("rejection_reason") ?: o.optCleanStr("decision_note"),
-            checkinTime = snap?.optCleanStr("checkin_time") ?: o.optCleanStr("checkin_at"),
-            checkoutTime = snap?.optCleanStr("checkout_time") ?: o.optCleanStr("checkout_at"),
-            scheduleStart = snap?.optCleanStr("schedule_start"),
-            scheduleEnd = snap?.optCleanStr("schedule_end"),
+            checkinTime = snap?.optCleanStr("checkin_at") ?: snap?.optCleanStr("checkin_time") ?: o.optCleanStr("checkin_at"),
+            checkoutTime = o.optCleanStr("checkout_at") ?: snap?.optCleanStr("checkout_at") ?: snap?.optCleanStr("checkout_time"),
+            scheduleStart = o.optCleanStr("scheduled_start") ?: snap?.optCleanStr("schedule_start"),
+            scheduleEnd = o.optCleanStr("scheduled_end") ?: snap?.optCleanStr("schedule_end"),
             instructedByName = o.optCleanStr("instructed_by_name"),
             instructedByRole = o.optCleanStr("instructed_by_role"),
             instructionChannel = o.optCleanStr("instruction_channel"),
             canApprove = actions?.optBoolean("approve", false) ?: false,
             canReject = actions?.optBoolean("reject", false) ?: false,
+            history = parseOvertimeHistoryEntries(o.optJSONArray("history")),
             dutyReplacementOptions = repList,
             dutyShiftOptions = shiftList,
         )
@@ -598,18 +633,24 @@ class ClientDashboardApi {
 
     private fun parseOvertimeRequest(o: JSONObject): ClientOvertimeItem {
         val actions = o.optJSONObject("allowed_actions")
+        val calc = o.optJSONObject("calculation")
         return ClientOvertimeItem(
             id = o.optInt("id"),
             kind = "request",
             employeeName = o.optString("employee_name", o.optString("employee_email", "-")),
             employeeEmail = o.optString("employee_email", ""),
+            employeeNip = o.optCleanStr("employee_nip") ?: "-",
             workDate = o.optString("work_date", "-"),
-            authorizationType = "hours",
+            authorizationType = o.optCleanStr("overtime_type") ?: o.optCleanStr("request_type") ?: "hours",
             approvalTiming = "post_checkout",
-            dutyMode = null,
+            dutyMode = o.optCleanStr("duty_mode"),
+            dutyModeLabel = o.optCleanStr("overtime_category_label") ?: o.optCleanStr("overtime_type_label"),
             requestedMinutes = o.optInt("requested_minutes", 0),
             observedMinutes = o.optInt("actual_minutes", o.optInt("requested_minutes", 0)),
             approvedMinutes = if (o.has("approved_minutes") && !o.isNull("approved_minutes")) o.optInt("approved_minutes") else null,
+            timesheetId = if (o.has("timesheet_id") && !o.isNull("timesheet_id")) o.optInt("timesheet_id").takeIf { it > 0 } else null,
+            eligibleMinutes = if (calc != null && calc.has("eligible_minutes") && !calc.isNull("eligible_minutes")) calc.optInt("eligible_minutes") else null,
+            approvalRoutingActive = actions?.optBoolean("approval_routing_active", false) ?: false,
             status = o.optString("status", "submitted"),
             reason = o.optCleanStr("reason"),
             rejectionReason = o.optCleanStr("rejection_reason") ?: o.optCleanStr("decision_note"),
@@ -622,6 +663,7 @@ class ClientDashboardApi {
             instructionChannel = null,
             canApprove = actions?.optBoolean("approve", false) ?: false,
             canReject = actions?.optBoolean("reject", false) ?: false,
+            history = parseOvertimeHistoryEntries(o.optJSONArray("history")),
         )
     }
 }

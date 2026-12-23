@@ -126,18 +126,43 @@ data class ClientOvertimeDutyOption(
     val label: String,
 )
 
+data class ClientOvertimeHistoryEntry(
+    val action: String,
+    val createdAt: String,
+)
+
 data class ClientOvertimeItem(
     val id: Int,
     val kind: String, // "authorization" | "request"
     val employeeName: String,
     val employeeEmail: String,
+    val employeeNip: String = "-",
     val workDate: String,
     val authorizationType: String,
     val approvalTiming: String,
     val dutyMode: String?,
+    val dutyModeLabel: String? = null,
+    val dutyShiftName: String? = null,
+    val generatedRosterId: Int? = null,
+    val replacementEmployeeName: String? = null,
+    val incidentReference: String? = null,
     val requestedMinutes: Int,
     val observedMinutes: Int,
     val approvedMinutes: Int?,
+    val liveOvertimeMinutes: Int = 0,
+    val liveOverCapMinutes: Int = 0,
+    val liveStatus: String? = null,
+    val policyMaxMinutes: Int? = null,
+    val exceedsPolicyMax: Boolean = false,
+    val dutyShortfallToleranceMinutes: Int = 90,
+    val dutyMaximumMinutes: Int = 720,
+    val policyVersion: String? = null,
+    val slaHours: Int = 48,
+    val isOverdue: Boolean = false,
+    val isOvernight: Boolean = false,
+    val timesheetId: Int? = null,
+    val eligibleMinutes: Int? = null,
+    val approvalRoutingActive: Boolean = false,
     val status: String,
     val reason: String?,
     val rejectionReason: String?,
@@ -150,6 +175,7 @@ data class ClientOvertimeItem(
     val instructionChannel: String?,
     val canApprove: Boolean,
     val canReject: Boolean,
+    val history: List<ClientOvertimeHistoryEntry> = emptyList(),
     val dutyReplacementOptions: List<ClientOvertimeDutyOption> = emptyList(),
     val dutyShiftOptions: List<ClientOvertimeDutyOption> = emptyList(),
 )
