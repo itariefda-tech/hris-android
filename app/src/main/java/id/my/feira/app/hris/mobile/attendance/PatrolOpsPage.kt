@@ -3,16 +3,31 @@ package id.my.feira.app.hris.mobile.attendance
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -20,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import id.my.feira.app.hris.mobile.auth.MobileResult
 import id.my.feira.app.hris.mobile.auth.MobileRuntime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -118,6 +134,21 @@ internal fun PatrolOpsPage(
     var checkKeys by remember { mutableStateOf(false) }
     var handoverNote by remember { mutableStateOf("") }
 
+    // Emergency SOS Demo Theater (local only, never submits to server)
+    var sosDemoOpen by remember { mutableStateOf(false) }
+    var sosDemoStep by remember { mutableIntStateOf(1) }
+
+    LaunchedEffect(sosDemoOpen) {
+        if (!sosDemoOpen) return@LaunchedEffect
+        sosDemoStep = 1
+        delay(950)
+        sosDemoStep = 2
+        delay(1150)
+        sosDemoStep = 3
+        delay(1300)
+        sosDemoStep = 4
+    }
+
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
@@ -212,6 +243,22 @@ internal fun PatrolOpsPage(
                 }
             }
         }
+
+        // Emergency SOS Dispatch & Demo Card
+        PatrolEmergencySosCard(
+            demoOpen = sosDemoOpen,
+            demoStep = sosDemoStep,
+            onRealSos = {
+                activeMode = "incident"
+                incType = "emergency"
+                incSeverity = "critical"
+                incEmergency = true
+                feedback = "Mode SOS aktif: lengkapi lokasi & deskripsi untuk mengirim eskalasi."
+                feedbackErr = false
+            },
+            onStartDemo = { sosDemoOpen = true },
+            onCloseDemo = { sosDemoOpen = false; sosDemoStep = 1 },
+        )
 
         // Form Card with 5 DSBEV1 Tabs
         AttendancePanel {
@@ -548,5 +595,181 @@ private fun PatrolKpiChip(label: String, count: Int, accent: Color, modifier: Mo
 private fun PatrolBadge(text: String, color: Color) {
     Surface(shape = RoundedCornerShape(6.dp), color = color.copy(alpha = 0.12f)) {
         Text(text, Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = color)
+    }
+}
+
+@Composable
+private fun PatrolEmergencySosCard(
+    demoOpen: Boolean,
+    demoStep: Int,
+    onRealSos: () -> Unit,
+    onStartDemo: () -> Unit,
+    onCloseDemo: () -> Unit,
+) {
+    val pulseTransition = rememberInfiniteTransition(label = "patrolSosPulse")
+    val pulseFrac by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(animation = tween(1600, easing = LinearEasing), repeatMode = RepeatMode.Restart),
+        label = "patrolSosFrac",
+    )
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color(0xFFFFF5F5),
+        border = BorderStroke(1.dp, Color(0x66EF4444)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text("RESPON DARURAT & OPERASIONAL", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFB91C1C), letterSpacing = 0.8.sp)
+                    Text("Tombol Emergency (SOS)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = AttendanceColors.Navy)
+                    Text("Picu eskalasi cepat ke Danru / rekan jaga atau uji simulasi respon.", fontSize = 11.5.sp, color = AttendanceColors.Muted)
+                }
+                Spacer(Modifier.width(8.dp))
+                PatrolBadge("Danru / Rekan Siaga", Color(0xFFDC2626))
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onRealSos,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626), contentColor = Color.White),
+                ) {
+                    Text("SOS", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
+                }
+                OutlinedButton(
+                    onClick = onStartDemo,
+                    modifier = Modifier.weight(1f).height(42.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White, contentColor = AttendanceColors.Navy),
+                ) {
+                    Text("Simulasi Emergency", fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                }
+            }
+
+            if (demoOpen) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, Color(0x66EF4444)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Surface(shape = RoundedCornerShape(999.dp), color = Color(0x26F59E0B)) {
+                                Text("Mode Simulasi Demo (Tidak tersimpan)", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFB45309))
+                            }
+                            OutlinedButton(onClick = onCloseDemo, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp), modifier = Modifier.height(30.dp)) {
+                                Text("Tutup", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                            }
+                        }
+
+                        // Dark Dispatch Radar
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(148.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF0B1524)),
+                        ) {
+                            Canvas(Modifier.fillMaxSize()) {
+                                val w = size.width
+                                val h = size.height
+                                val sosPt = Offset(w * 0.28f, h * 0.56f)
+                                val posPt = Offset(w * 0.76f, h * 0.34f)
+                                drawLine(
+                                    color = Color(0xFFEF4444),
+                                    start = sosPt,
+                                    end = posPt,
+                                    strokeWidth = 2.4f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), phase = -(pulseFrac * 36f)),
+                                )
+                                drawCircle(Color(0xFFEF4444).copy(alpha = 0.65f * (1f - pulseFrac)), radius = 18.dp.toPx() + 18.dp.toPx() * pulseFrac, center = sosPt)
+                                drawCircle(Color(0xFFEF4444), radius = 16.dp.toPx(), center = sosPt, style = Stroke(width = 2f))
+                                drawCircle(Color(0xFFDC2626), radius = 7.dp.toPx(), center = sosPt)
+                                drawCircle(Color.White, radius = 7.dp.toPx(), center = sosPt, style = Stroke(width = 2f))
+
+                                drawRoundRect(Color(0xFF0F2947), Offset(posPt.x - 28.dp.toPx(), posPt.y - 11.dp.toPx()), Size(56.dp.toPx(), 22.dp.toPx()), CornerRadius(5.dp.toPx(), 5.dp.toPx()))
+                                val frac = when (demoStep) {
+                                    1 -> 0f
+                                    2 -> 0.33f
+                                    3 -> 0.68f
+                                    else -> 0.9f
+                                }
+                                val respPt = Offset(posPt.x + (sosPt.x - posPt.x) * frac, posPt.y + (sosPt.y - posPt.y) * frac)
+                                drawCircle(Color(0xFF0284C7), radius = 8.dp.toPx(), center = respPt)
+                                drawCircle(Color.White, radius = 8.dp.toPx(), center = respPt, style = Stroke(width = 2f))
+                            }
+                            Surface(shape = RoundedCornerShape(6.dp), color = Color(0xD90F172A), modifier = Modifier.align(Alignment.TopStart).padding(7.dp)) {
+                                Text("-6.21378, 106.81891 · ±4m", Modifier.padding(horizontal = 7.dp, vertical = 3.dp), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE2E8F0))
+                            }
+                            Surface(shape = RoundedCornerShape(6.dp), color = Color(0xD90F172A), border = BorderStroke(1.dp, Color(0x88EF4444)), modifier = Modifier.align(Alignment.TopEnd).padding(7.dp)) {
+                                val etaText = if (demoStep >= 4) "Back-up Tiba · Respon 42s" else "Back-up Tiba: 00:${(58 - demoStep * 14).coerceAtLeast(12)}"
+                                Text(etaText, Modifier.padding(horizontal = 7.dp, vertical = 3.dp), fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFCA5A5))
+                            }
+                        }
+
+                        val steps = listOf(
+                            1 to ("GPS Terkunci (±4m)" to "Koordinat & titik pos otomatis terikat anti-manipulasi"),
+                            2 to ("Alert Danru / Rekan Terkirim" to "Notifikasi insiden & room koordinasi langsung terbuka"),
+                            3 to ("Back-up Menuju Lokasi" to "Danru atau rekan terdekat menerima rute tujuan"),
+                            4 to ("Audit & Bukti Siap" to "Log Critical + foto/video tercatat di Timeline Shift"),
+                        )
+                        steps.forEach { (idx, pair) ->
+                            val (title, sub) = pair
+                            val done = idx < demoStep
+                            val active = idx == demoStep
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, when {
+                                    active -> Color(0xFFEF4444)
+                                    done -> Color(0x8810B981)
+                                    else -> Color(0xFFE2E8F0)
+                                }),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(Modifier.padding(9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(
+                                        modifier = Modifier.size(20.dp).clip(CircleShape).background(when {
+                                            done -> Color(0xFF059669)
+                                            active -> Color(0xFFDC2626)
+                                            else -> Color(0xFFE2E8F0)
+                                        }),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(if (done) "✓" else idx.toString(), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = if (done || active) Color.White else AttendanceColors.Navy)
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(title, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AttendanceColors.Navy)
+                                        Text(sub, fontSize = 10.5.sp, color = AttendanceColors.Muted)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (demoStep >= 4) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFFF5F5),
+                                border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Insiden · Critical Escalation", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AttendanceColors.Navy)
+                                    Text("Indikasi panas berlebih pada panel B1; pengamanan area dilakukan & Danru / rekan merespon ke titik.", fontSize = 11.sp, color = AttendanceColors.Navy)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        PatrolBadge("CRITICAL", Color(0xFFDC2626))
+                                        PatrolBadge("EMERGENCY", Color(0xFFDC2626))
+                                        PatrolBadge("Evidence", AttendanceColors.Blue)
+                                        PatrolBadge("GPS ±4m", Color(0xFF059669))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

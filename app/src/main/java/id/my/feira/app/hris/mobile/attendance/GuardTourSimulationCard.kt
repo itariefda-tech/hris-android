@@ -588,6 +588,39 @@ internal fun GuardTourPatrolStage(
     var showSatelit by remember { mutableStateOf(true) }
     var showRadius by remember { mutableStateOf(true) }
     var showSinyal by remember { mutableStateOf(true) }
+    var nightMode by remember { mutableStateOf(false) }
+    var activeScenario by remember { mutableStateOf("normal") } // normal | night | sos
+
+    val effectiveGuards = remember(guards, activeScenario) {
+        if (guards.size >= 2) guards
+        else guards + GuardTourSimGuard("Danru / Rekan", 0.48f, Color(0xFF1E4D6B), Color(0xFF38BDF8))
+    }
+
+    fun selectScenario(key: String) {
+        activeScenario = key
+        manualSelection = false
+        isPlaying = true
+        when (key) {
+            "night" -> {
+                nightMode = true
+                progressPct = 42f
+                walkPhase = 22f
+                selectedIdx = 2.coerceAtMost(max(0, nodes.size - 1))
+            }
+            "sos" -> {
+                nightMode = true
+                progressPct = 44f
+                walkPhase = 23f
+                selectedIdx = 2.coerceAtMost(max(0, nodes.size - 1))
+            }
+            else -> {
+                nightMode = false
+                progressPct = 14f
+                walkPhase = 7f
+                selectedIdx = 1.coerceAtMost(max(0, nodes.size - 1))
+            }
+        }
+    }
 
     LaunchedEffect(isPlaying, speedMultiplier, activeStageTab, nodes.size) {
         if (!isPlaying || activeStageTab != 0 || nodes.isEmpty()) return@LaunchedEffect
@@ -649,9 +682,49 @@ internal fun GuardTourPatrolStage(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Peta Satelit & Drone-View Patroli", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = theme.ink)
-                    Text(subtitleText, fontSize = 11.5.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("Peta Satelit & Drone-View Patroli", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = theme.ink)
+                        Text(subtitleText, fontSize = 11.5.sp, color = theme.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Surface(shape = RoundedCornerShape(999.dp), color = Color(0x1F10B981), border = BorderStroke(1.dp, Color(0x6610B981))) {
+                        Text("Mode Demo Live", modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFF047857))
+                    }
+                }
+
+                // 3 Demo Scenario Buttons (tanpa angka, teks putih saat aktif)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("normal" to "Ronde Normal", "night" to "Patroli Malam", "sos" to "Emergency SOS").forEach { (key, label) ->
+                        val selected = activeScenario == key
+                        val isSos = key == "sos"
+                        val bg = when {
+                            selected && isSos -> Color(0xFFDC2626)
+                            selected -> theme.accent
+                            else -> theme.surfaceMuted
+                        }
+                        val fg = when {
+                            selected -> Color.White
+                            isSos -> Color(0xFFB91C1C)
+                            else -> theme.muted
+                        }
+                        val borderCol = when {
+                            selected && isSos -> Color(0xFFDC2626)
+                            selected -> theme.accent
+                            isSos -> Color(0x66EF4444)
+                            else -> theme.border
+                        }
+                        Surface(
+                            modifier = Modifier.weight(1f).height(34.dp).clip(RoundedCornerShape(10.dp)).clickable { selectScenario(key) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = bg,
+                            border = BorderStroke(1.dp, borderCol),
+                        ) {
+                            Box(Modifier.fillMaxSize().padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+                                Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                 }
 
                 // Layer Chips
@@ -660,6 +733,7 @@ internal fun GuardTourPatrolStage(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     GuardTourLayerChip("Drone", GuardTourUiGlyph.DRONE, showDrone, theme) { showDrone = !showDrone }
+                    GuardTourLayerChip("Malam", GuardTourUiGlyph.MOON, nightMode, theme) { nightMode = !nightMode }
                     GuardTourLayerChip("Satelit", GuardTourUiGlyph.SATELIT, showSatelit, theme) { showSatelit = !showSatelit }
                     GuardTourLayerChip("Radius", GuardTourUiGlyph.RADIUS, showRadius, theme) { showRadius = !showRadius }
                     GuardTourLayerChip("Sinyal", GuardTourUiGlyph.SINYAL, showSinyal, theme) { showSinyal = !showSinyal }
@@ -668,7 +742,7 @@ internal fun GuardTourPatrolStage(
                 // Drone-View Satellite Canvas Stage
                 GuardTourDroneViewport(
                     nodes = nodes,
-                    guards = guards,
+                    guards = effectiveGuards,
                     progressPct = progressPct,
                     walkPhase = walkPhase,
                     isMoving = isPlaying,
@@ -678,6 +752,8 @@ internal fun GuardTourPatrolStage(
                     showSatelit = showSatelit,
                     showRadius = showRadius,
                     showSinyal = showSinyal,
+                    nightMode = nightMode,
+                    scenario = activeScenario,
                     animatorEnabled = animatorEnabled,
                     onSelectCheckpoint = { idx ->
                         manualSelection = true
@@ -776,6 +852,9 @@ internal fun GuardTourPatrolStage(
                     GuardTourLegendItem("Petugas (Drone View)", Color(0xFF0F172A), theme.muted, ringColor = Color(0xFFF59E0B))
                 }
 
+                // Telemetry & Log Ticker Card
+                GuardTourTelemetryCard(scenario = activeScenario, nightMode = nightMode, theme = theme)
+
                 // Mobile-Adapted Checkpoint Inspector Card
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -865,7 +944,7 @@ internal fun GuardTourPatrolStage(
     }
 }
 
-private enum class GuardTourUiGlyph { PLAY, PAUSE, RESET, DRONE, SATELIT, RADIUS, SINYAL, MAP, PHONE }
+private enum class GuardTourUiGlyph { PLAY, PAUSE, RESET, DRONE, MOON, SATELIT, RADIUS, SINYAL, MAP, PHONE }
 
 @Composable
 private fun GuardTourVectorGlyph(
@@ -907,6 +986,17 @@ private fun GuardTourVectorGlyph(
                 drawLine(color, Offset(w * 0.5f, h * 0.72f), Offset(w * 0.5f, h * 0.90f), strokeWidth = sw, cap = StrokeCap.Round)
                 drawLine(color, Offset(w * 0.10f, h * 0.5f), Offset(w * 0.28f, h * 0.5f), strokeWidth = sw, cap = StrokeCap.Round)
                 drawLine(color, Offset(w * 0.72f, h * 0.5f), Offset(w * 0.90f, h * 0.5f), strokeWidth = sw, cap = StrokeCap.Round)
+            }
+            GuardTourUiGlyph.MOON -> {
+                val moon = Path().apply {
+                    moveTo(w * 0.66f, h * 0.18f)
+                    cubicTo(w * 0.36f, h * 0.18f, w * 0.18f, h * 0.42f, w * 0.22f, h * 0.64f)
+                    cubicTo(w * 0.28f, h * 0.84f, w * 0.54f, h * 0.90f, w * 0.78f, h * 0.72f)
+                    cubicTo(w * 0.52f, h * 0.72f, w * 0.42f, h * 0.52f, w * 0.48f, h * 0.34f)
+                    cubicTo(w * 0.52f, h * 0.25f, w * 0.58f, h * 0.20f, w * 0.66f, h * 0.18f)
+                    close()
+                }
+                drawPath(moon, color, style = stroke)
             }
             GuardTourUiGlyph.SATELIT -> {
                 val top = Path().apply {
@@ -1055,6 +1145,8 @@ private fun GuardTourDroneViewport(
     showSatelit: Boolean,
     showRadius: Boolean,
     showSinyal: Boolean,
+    nightMode: Boolean,
+    scenario: String,
     animatorEnabled: Boolean,
     onSelectCheckpoint: (Int) -> Unit,
 ) {
@@ -1125,6 +1217,29 @@ private fun GuardTourDroneViewport(
                     drawRect(Color(0x240D1821))
                 } else {
                     drawRect(Color(0xFFEFF4F2))
+                }
+
+                // Night Patrol dark overlay + streetlamp pools + rotating CCTV beam
+                if (nightMode) {
+                    drawRect(Color(0xA3030A18))
+                    nodes.forEach { cp ->
+                        drawCircle(Color(0x45FDE68A), radius = 34f, center = Offset(cp.normX * w, cp.normY * h))
+                    }
+                    val cctvNode = nodes.getOrNull(4) ?: nodes.lastOrNull()
+                    if (cctvNode != null) {
+                        val cCenter = Offset(cctvNode.normX * w, cctvNode.normY * h)
+                        val sweepDeg = sin(pulseFraction * 2f * PI.toFloat()) * 28f
+                        rotate(degrees = sweepDeg, pivot = cCenter) {
+                            val cctvBeam = Path().apply {
+                                moveTo(cCenter.x, cCenter.y)
+                                lineTo(cCenter.x - 68f, cCenter.y - 22f)
+                                lineTo(cCenter.x - 68f, cCenter.y + 22f)
+                                close()
+                            }
+                            drawPath(cctvBeam, Color(0x3D38BDF8))
+                        }
+                        drawCircle(Color(0xFF38BDF8), radius = 4f, center = cCenter)
+                    }
                 }
 
                 // Subtle GIS coordinate grid
@@ -1287,9 +1402,21 @@ private fun GuardTourDroneViewport(
                     drawCircle(Color(0xFF112437).copy(alpha = opacity * 0.8f), radius = dotR, center = Offset(pos.x, pos.y), style = Stroke(width = 0.7f))
                 }
 
-                // Overhead Nadir Walking Guard Sprites (always visible; Drone toggle controls 1.85x zoom follow!)
+                // Overhead Nadir Walking Guard Sprites + SOS dispatch link
+                val primaryGuardPt = GuardTourSimPoint(primaryPoint.x * w, primaryPoint.y * h, primaryPoint.lat, primaryPoint.lng, primaryPoint.segmentIndex, primaryPoint.headingDeg)
+                var backupGuardPt: Offset? = null
                 guards.forEachIndexed { idx, guard ->
-                    val pt = interpolateGuardTourRoute(nodes, (progressPct + guard.offsetFraction * 100f) % 100f, w, h)
+                    val pt = if (idx > 0 && scenario == "sos") {
+                        val basePt = interpolateGuardTourRoute(nodes, (progressPct + guard.offsetFraction * 100f) % 100f, w, h)
+                        val approach = 0.25f + 0.65f * kotlin.math.abs(sin(walkPhase * 0.14f))
+                        val bx = basePt.x + (primaryGuardPt.x - basePt.x) * approach
+                        val by = basePt.y + (primaryGuardPt.y - basePt.y) * approach
+                        val hdg = (atan2((primaryGuardPt.y - basePt.y).toDouble(), (primaryGuardPt.x - basePt.x).toDouble()) * 180.0 / PI).toFloat()
+                        GuardTourSimPoint(bx, by, primaryPoint.lat, primaryPoint.lng, 0, hdg)
+                    } else {
+                        interpolateGuardTourRoute(nodes, (progressPct + guard.offsetFraction * 100f) % 100f, w, h)
+                    }
+                    if (idx > 0) backupGuardPt = Offset(pt.x, pt.y)
                     val spriteScale = if (showDrone) {
                         if (idx == 0) 0.92f else 0.84f
                     } else {
@@ -1303,11 +1430,29 @@ private fun GuardTourDroneViewport(
                         uniformColor = guard.uniformColor,
                         accentColor = guard.accentColor,
                         isMoving = isMoving,
+                        nightMode = nightMode,
                         scaleFactor = spriteScale,
                         pulseFraction = if (animatorEnabled) pulseFraction else 0.35f,
                         textMeasurer = textMeasurer,
                         canvasW = w,
                     )
+                }
+
+                if (scenario == "sos") {
+                    val sosCenter = Offset(primaryGuardPt.x, primaryGuardPt.y)
+                    val sosScale = if (animatorEnabled) (0.75f + pulseFraction * 0.95f) else 1.2f
+                    val sosAlpha = if (animatorEnabled) (0.65f * (1f - pulseFraction)) else 0.45f
+                    drawCircle(Color(0xFFEF4444).copy(alpha = sosAlpha), radius = 36f * sosScale, center = sosCenter)
+                    drawCircle(Color(0xFFEF4444), radius = 19f, center = sosCenter, style = Stroke(width = 2.2f))
+                    backupGuardPt?.let { bPt ->
+                        drawLine(
+                            color = Color(0xFFEF4444),
+                            start = sosCenter,
+                            end = bPt,
+                            strokeWidth = 2.4f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), phase = -(pulseFraction * 36f)),
+                        )
+                    }
                 }
             }
         }
@@ -1351,11 +1496,42 @@ private fun GuardTourDroneViewport(
             modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
         ) {
             Text(
-                text = if (showSatelit) "DRONE-VIEW" else "TAKTIS",
+                text = when {
+                    scenario == "sos" -> "SOS DISPATCH"
+                    nightMode -> "NIGHT PATROL"
+                    showSatelit -> "DRONE-VIEW"
+                    else -> "TAKTIS"
+                },
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF93C5FD),
+                color = if (scenario == "sos") Color(0xFFFCA5A5) else Color(0xFF93C5FD),
+            )
+        }
+
+        // Bottom-left Live HUD Event Pill
+        val (hudMsg, hudBg, hudFg) = when {
+            scenario == "sos" -> Triple("SOS AKTIF · Danru / Rekan Menuju Lokasi", Color(0xE67F1D1D), Color(0xFFFEE2E2))
+            progressPct < 18f -> Triple("Gate IN · B 1234 XYZ · Tamu Gudang", Color(0xE00F172A), Color(0xFFD1FAE5))
+            progressPct < 36f -> Triple("Handover OK · HT ✓ Senter ✓ Kunci ✓", Color(0xE00F172A), Color(0xFFD1FAE5))
+            progressPct < 62f && nightMode -> Triple("Basement B1 · Offline -> Sync ✓", Color(0xE00F172A), Color(0xFFFEF3C7))
+            nightMode -> Triple("Patroli Malam · Sorot Senter & CCTV Aktif", Color(0xE00F172A), Color(0xFFE0F2FE))
+            else -> Triple("GPS Valid ±4m · QR/NFC Cocok", Color(0xE00F172A), Color(0xFFD1FAE5))
+        }
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = hudBg,
+            border = BorderStroke(1.dp, if (scenario == "sos") Color(0x99EF4444) else Color(0x5510B981)),
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp, end = 88.dp),
+        ) {
+            Text(
+                text = hudMsg,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = hudFg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -1386,6 +1562,7 @@ private fun DrawScope.drawTopDownGuardSprite(
     uniformColor: Color,
     accentColor: Color,
     isMoving: Boolean,
+    nightMode: Boolean,
     scaleFactor: Float,
     pulseFraction: Float,
     textMeasurer: TextMeasurer,
@@ -1408,14 +1585,18 @@ private fun DrawScope.drawTopDownGuardSprite(
     // Overhead rotated security officer
     rotate(degrees = headingDeg, pivot = center) {
         // Forward flashlight / vision cone (+X direction)
+        val coneReach = if (nightMode) 76f * u else 38f * u
+        val coneSpread = if (nightMode) 24f * u else 13.5f * u
         val conePath = Path().apply {
             moveTo(center.x + 9f * u, center.y)
-            lineTo(center.x + 38f * u, center.y - 13.5f * u)
-            lineTo(center.x + 41f * u, center.y)
-            lineTo(center.x + 38f * u, center.y + 13.5f * u)
+            lineTo(center.x + coneReach, center.y - coneSpread)
+            lineTo(center.x + coneReach + 4f * u, center.y)
+            lineTo(center.x + coneReach, center.y + coneSpread)
             close()
         }
-        drawPath(conePath, accentColor.copy(alpha = if (isMoving) 0.24f else 0.12f))
+        val coneColor = if (nightMode) Color(0xFFFEF08A) else accentColor
+        val coneAlpha = if (nightMode) 0.42f else if (isMoving) 0.24f else 0.12f
+        drawPath(conePath, coneColor.copy(alpha = coneAlpha))
 
         // Ground shadow
         drawOval(
@@ -1514,6 +1695,78 @@ private fun DrawScope.drawTopDownGuardSprite(
         style = Stroke(width = 0.8.dp.toPx()),
     )
     drawText(labelMeasure, topLeft = Offset(pillTL.x + 5.dp.toPx(), pillTL.y + 2.dp.toPx()))
+}
+
+private data class GuardTourTelemetrySpec(
+    val badgeLabel: String,
+    val badgeBg: Color,
+    val badgeFg: Color,
+    val slaText: String,
+    val logs: List<Pair<String, String>>,
+)
+
+@Composable
+private fun GuardTourTelemetryCard(
+    scenario: String,
+    nightMode: Boolean,
+    theme: GuardTourSimTheme,
+) {
+    val spec = when (scenario) {
+        "sos" -> GuardTourTelemetrySpec(
+            badgeLabel = "EMERGENCY SOS",
+            badgeBg = Color(0x2EEF4444),
+            badgeFg = Color(0xFFDC2626),
+            slaText = "DISPATCH AKTIF · Respon Back-up < 1 Menit",
+            logs = listOf(
+                "02:14" to "SOS dipicu di CP-03 Panel B1 · GPS terkunci ±4m",
+                "02:14" to "Alert terkirim ke Danru / Rekan + Room Kejadian",
+                "02:15" to "Danru / Rekan bergerak cepat menuju titik SOS",
+            ),
+        )
+        "night" -> GuardTourTelemetrySpec(
+            badgeLabel = "NIGHT PATROL",
+            badgeBg = Color(0x2838BDF8),
+            badgeFg = Color(0xFF0369A1),
+            slaText = "Shift Malam · Sorot Senter & CCTV Aktif",
+            logs = listOf(
+                "01:10" to "Mode Malam aktif · senter & CCTV perimeter nyala",
+                "01:14" to "CP-03 Basement B1: Sinyal offline, data aman di HP",
+                "01:16" to "Keluar basement · Data tersinkron ke server ✓",
+            ),
+        )
+        else -> GuardTourTelemetrySpec(
+            badgeLabel = if (nightMode) "PATROLI MALAM" else "PATROLI NORMAL",
+            badgeBg = Color(0x2610B981),
+            badgeFg = Color(0xFF047857),
+            slaText = "SLA 98% · Anti-Fake GPS Aktif",
+            logs = listOf(
+                "22:00" to "Ronde dimulai dari Pos Utama",
+                "22:04" to "CP-01 Valid GPS ±4m + Gate IN B 1234 XYZ",
+                "22:07" to "Handover Shift OK · HT ✓ Senter ✓ Kunci ✓",
+            ),
+        )
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = theme.surfaceMuted,
+        border = BorderStroke(1.dp, theme.border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(999.dp), color = spec.badgeBg) {
+                    Text(spec.badgeLabel, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = spec.badgeFg)
+                }
+                Text(spec.slaText, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = theme.muted)
+            }
+            spec.logs.forEach { (tm, msg) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tm, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = theme.accent)
+                    Text(msg, fontSize = 11.sp, color = theme.ink)
+                }
+            }
+        }
+    }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
