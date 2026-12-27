@@ -16,9 +16,17 @@ data class ClientDashboardPolicy(
     val editPolicy: Boolean = true,
     val izinKehadiran: Boolean = true,
     val izinOvertime: Boolean = false,
+    val timesheetReview: Boolean = true,
     val reportKehadiran: Boolean = true,
+    val multisiteRollup: Boolean = true,
+    val rosterCoverage: Boolean = true,
+    val attendanceForensics: Boolean = true,
+    val commercialHub: Boolean = true,
+    val executiveScorecard: Boolean = true,
     val patrolOps: Boolean = false,
     val guardTour: Boolean = false,
+    val auditLog: Boolean = true,
+    val manageClientUsers: Boolean = true,
     val payroll: Boolean = false,
 )
 
@@ -59,6 +67,7 @@ data class ClientAttendanceItem(
     val method: String,
     val riskLevel: String,
     val riskScore: Int = 0,
+    val forensicSummary: String = "",
 )
 
 data class ClientAttendanceRangeItem(
@@ -83,7 +92,88 @@ data class ClientContractInfo(
     val contractNo: String,
     val startDate: String,
     val endDate: String,
+    val noticePeriodDays: Int = 30,
     val slaSummary: String,
+)
+
+data class ClientBillingSummaryInfo(
+    val billingType: String = "",
+    val unitCount: Int = 0,
+    val calculatedAmount: Double = 0.0,
+)
+
+data class ClientSiteRollupItem(
+    val id: Int,
+    val name: String,
+    val totalEmployees: Int = 0,
+    val presentToday: Int = 0,
+    val lateToday: Int = 0,
+    val absentToday: Int = 0,
+    val attendanceRate: Int = 0,
+    val isCurrent: Boolean = false,
+)
+
+data class ClientRosterTodayItem(
+    val id: Int,
+    val employeeName: String,
+    val employeeNip: String = "",
+    val shiftName: String = "-",
+    val startTime: String = "",
+    val endTime: String = "",
+    val workMode: String = "-",
+    val status: String = "-",
+)
+
+data class ClientCoverageTodayItem(
+    val id: Int,
+    val absentName: String,
+    val replacementName: String,
+    val shiftName: String = "-",
+    val reasonCode: String = "-",
+    val status: String = "-",
+)
+
+data class ClientLeaveItem(
+    val id: Int,
+    val employeeName: String,
+    val employeeNip: String = "",
+    val leaveType: String = "-",
+    val dateFrom: String = "-",
+    val dateTo: String = "-",
+    val reason: String = "-",
+    val status: String = "-",
+)
+
+data class ClientOvertimeMonthSummary(
+    val approvedMinutes: Int = 0,
+    val pendingMinutes: Int = 0,
+    val approvedCount: Int = 0,
+    val pendingCount: Int = 0,
+)
+
+data class ClientAuditLogItem(
+    val id: Int,
+    val entityType: String = "-",
+    val action: String = "-",
+    val actorEmail: String = "-",
+    val actorRole: String = "-",
+    val summary: String = "-",
+    val createdAt: String = "-",
+)
+
+data class ClientTimesheetItem(
+    val id: Int,
+    val employeeName: String,
+    val employeeNip: String = "-",
+    val periodStart: String,
+    val periodEnd: String,
+    val status: String,
+    val lockedAt: String? = null,
+    val presentDays: Int = 0,
+    val netWorkMinutes: Int = 0,
+    val canApprove: Boolean = false,
+    val canReject: Boolean = false,
+    val approvalRoutingActive: Boolean = false,
 )
 
 data class ClientCapabilityItem(
@@ -115,12 +205,21 @@ data class ClientDashboardState(
     val canManageSite: Boolean = false,
     val canManagePolicies: Boolean = false,
     val canAddEmployees: Boolean = false,
+    val canAddClientUsers: Boolean = true,
+    val advancedReportingEnabled: Boolean = false,
     val kpis: ClientKpis = ClientKpis(),
     val absentEmployees: List<ClientAbsentEmployeeItem> = emptyList(),
     val employees: List<ClientEmployeeItem> = emptyList(),
     val attendanceRecords: List<ClientAttendanceItem> = emptyList(),
     val clientUsers: List<ClientUserItem> = emptyList(),
     val contract: ClientContractInfo? = null,
+    val billingSummary: ClientBillingSummaryInfo? = null,
+    val siteRollup: List<ClientSiteRollupItem> = emptyList(),
+    val siteRosterToday: List<ClientRosterTodayItem> = emptyList(),
+    val siteCoverageToday: List<ClientCoverageTodayItem> = emptyList(),
+    val siteLeaves: List<ClientLeaveItem> = emptyList(),
+    val overtimeMonthSummary: ClientOvertimeMonthSummary = ClientOvertimeMonthSummary(),
+    val clientAuditLogs: List<ClientAuditLogItem> = emptyList(),
     val capabilities: List<ClientCapabilityItem> = emptyList(),
     val capabilityRevision: Int? = null,
 )

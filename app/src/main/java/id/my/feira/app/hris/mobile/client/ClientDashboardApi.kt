@@ -478,6 +478,55 @@ class ClientDashboardApi {
         }
     }
 
+    fun fetchTimesheets(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        statusFilter: String? = null,
+    ): MobileResult<List<ClientTimesheetItem>> {
+        val statusPart = if (!statusFilter.isNullOrBlank()) "&status=${URLEncoder.encode(statusFilter, "UTF-8")}" else ""
+        return requestJson("GET", "/client/timesheets?site_id=$siteId$statusPart", accessToken, deviceSessionId, null).flatMap { root ->
+            val arr = root.optJSONObject("data")?.optJSONArray("items") ?: JSONArray()
+            MobileResult.Success((0 until arr.length()).mapNotNull { i ->
+                val t = arr.optJSONObject(i) ?: return@mapNotNull null
+                val sum = t.optJSONObject("summary") ?: JSONObject()
+                val actions = t.optJSONObject("allowed_actions") ?: JSONObject()
+                ClientTimesheetItem(
+                    id = t.optInt("id"),
+                    employeeName = t.optCleanStr("employee_name") ?: t.optCleanStr("employee_email") ?: "Employee",
+                    employeeNip = t.optCleanStr("employee_nip") ?: "-",
+                    periodStart = t.optString("period_start", "-"),
+                    periodEnd = t.optString("period_end", "-"),
+                    status = t.optString("status", "draft"),
+                    lockedAt = t.optCleanStr("locked_at"),
+                    presentDays = sum.optInt("present_days", sum.optInt("hadir", 0)),
+                    netWorkMinutes = sum.optInt("net_work_minutes", 0),
+                    canApprove = actions.optBoolean("approve", false),
+                    canReject = actions.optBoolean("reject", false),
+                    approvalRoutingActive = actions.optBoolean("approval_routing_active", false),
+                )
+            })
+        }
+    }
+
+    fun decideTimesheet(
+        accessToken: String,
+        deviceSessionId: String,
+        siteId: Int,
+        timesheetId: Int,
+        decision: String,
+        note: String? = null,
+    ): MobileResult<String> {
+        val body = JSONObject().apply {
+            if (siteId > 0) put("site_id", siteId)
+            if (!note.isNullOrBlank()) put("note", note.trim())
+        }
+        return requestJson("POST", "/client/timesheets/$timesheetId/$decision", accessToken, deviceSessionId, body).flatMap { root ->
+            val data = root.optJSONObject("data") ?: JSONObject()
+            MobileResult.Success(data.optString("message").ifBlank { "Keputusan timesheet disimpan." })
+        }
+    }
+
     private fun requestBinaryGet(
         path: String,
         accessToken: String,
@@ -621,14 +670,24 @@ class ClientDashboardApi {
                 editPolicy = policyObj.optBoolean("edit_policy", true),
                 izinKehadiran = policyObj.optBoolean("izin_kehadiran", true),
                 izinOvertime = policyObj.optBoolean("izin_overtime", false),
+                timesheetReview = policyObj.optBoolean("timesheet_review", true),
                 reportKehadiran = true,
+                multisiteRollup = policyObj.optBoolean("multisite_rollup", true),
+                rosterCoverage = policyObj.optBoolean("roster_coverage", true),
+                attendanceForensics = policyObj.optBoolean("attendance_forensics", true),
+                commercialHub = policyObj.optBoolean("commercial_hub", true),
+                executiveScorecard = policyObj.optBoolean("executive_scorecard", true),
                 patrolOps = policyObj.optBoolean("patrol_ops", false),
                 guardTour = policyObj.optBoolean("guard_tour", false),
+                auditLog = policyObj.optBoolean("audit_log", true),
+                manageClientUsers = policyObj.optBoolean("manage_client_users", true),
                 payroll = policyObj.optBoolean("payroll", false),
             ),
             canManageSite = data.optBoolean("can_manage_site", false),
             canManagePolicies = data.optBoolean("can_manage_policies", false),
             canAddEmployees = data.optBoolean("can_add_employees", false),
+            canAddClientUsers = data.optBoolean("can_add_client_users", true),
+            advancedReportingEnabled = data.optBoolean("advanced_reporting_enabled", false),
             kpis = ClientKpis(
                 totalEmployees = kpiObj.optInt("total_employees"),
                 presentToday = kpiObj.optInt("present_today"),
@@ -649,9 +708,30 @@ class ClientDashboardApi {
                     contractNo = it.optString("contract_no", "-"),
                     startDate = it.optString("start_date", "-"),
                     endDate = it.optString("end_date", "-"),
+                    noticePeriodDays = it.optInt("notice_period_days", 30),
                     slaSummary = it.optString("sla_summary", ""),
                 )
             },
+            billingSummary = data.optJSONObject("billing_summary")?.let {
+                ClientBillingSummaryInfo(
+                    billingType = it.optString("billing_type", ""),
+                    unitCount = it.optInt("unit_count", 0),
+                    calculatedAmount = it.optDouble("calculated_amount", 0.0),
+                )
+            },
+            siteRollup = parseSiteRollup(data.optJSONArray("site_rollup")),
+            siteRosterToday = parseRosterToday(data.optJSONArray("site_roster_today")),
+            siteCoverageToday = parseCoverageToday(data.optJSONArray("site_coverage_today")),
+            siteLeaves = parseLeaves(data.optJSONArray("site_leaves")),
+            overtimeMonthSummary = data.optJSONObject("overtime_month_summary")?.let {
+                ClientOvertimeMonthSummary(
+                    approvedMinutes = it.optInt("approved_minutes", 0),
+                    pendingMinutes = it.optInt("pending_minutes", 0),
+                    approvedCount = it.optInt("approved_count", 0),
+                    pendingCount = it.optInt("pending_count", 0),
+                )
+            } ?: ClientOvertimeMonthSummary(),
+            clientAuditLogs = parseAuditLogs(data.optJSONArray("client_audit_logs")),
             capabilities = parseCapabilities(data.optJSONArray("capability_catalog"), capValues),
             capabilityRevision = if (capEffObj.has("revision") && !capEffObj.isNull("revision")) capEffObj.optInt("revision") else null,
         )
@@ -713,6 +793,89 @@ class ClientDashboardApi {
                 method = o.optString("method", "-"),
                 riskLevel = o.optString("risk_level", "low"),
                 riskScore = o.optInt("risk_score", 0),
+                forensicSummary = o.optCleanStr("forensic_summary") ?: "",
+            )
+        }
+    }
+
+    private fun parseSiteRollup(arr: JSONArray?): List<ClientSiteRollupItem> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ClientSiteRollupItem(
+                id = o.optInt("id"),
+                name = o.optString("name", "-"),
+                totalEmployees = o.optInt("total_employees", 0),
+                presentToday = o.optInt("present_today", 0),
+                lateToday = o.optInt("late_today", 0),
+                absentToday = o.optInt("absent_today", 0),
+                attendanceRate = o.optInt("attendance_rate", 0),
+                isCurrent = o.optBoolean("is_current", false),
+            )
+        }
+    }
+
+    private fun parseRosterToday(arr: JSONArray?): List<ClientRosterTodayItem> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ClientRosterTodayItem(
+                id = o.optInt("id"),
+                employeeName = o.optString("employee_name", "-"),
+                employeeNip = o.optString("employee_nip", ""),
+                shiftName = o.optString("shift_name", "-"),
+                startTime = o.optString("start_time", ""),
+                endTime = o.optString("end_time", ""),
+                workMode = o.optString("work_mode", "-"),
+                status = o.optString("status", "-"),
+            )
+        }
+    }
+
+    private fun parseCoverageToday(arr: JSONArray?): List<ClientCoverageTodayItem> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ClientCoverageTodayItem(
+                id = o.optInt("id"),
+                absentName = o.optString("absent_name", "-"),
+                replacementName = o.optString("replacement_name", "-"),
+                shiftName = o.optString("shift_name", "-"),
+                reasonCode = o.optString("reason_code", "-"),
+                status = o.optString("status", "-"),
+            )
+        }
+    }
+
+    private fun parseLeaves(arr: JSONArray?): List<ClientLeaveItem> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ClientLeaveItem(
+                id = o.optInt("id"),
+                employeeName = o.optString("employee_name", "-"),
+                employeeNip = o.optString("employee_nip", ""),
+                leaveType = o.optString("leave_type", "-"),
+                dateFrom = o.optString("date_from", "-"),
+                dateTo = o.optString("date_to", "-"),
+                reason = o.optString("reason", "-"),
+                status = o.optString("status", "-"),
+            )
+        }
+    }
+
+    private fun parseAuditLogs(arr: JSONArray?): List<ClientAuditLogItem> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            ClientAuditLogItem(
+                id = o.optInt("id"),
+                entityType = o.optString("entity_type", "-"),
+                action = o.optString("action", "-"),
+                actorEmail = o.optString("actor_email", "-"),
+                actorRole = o.optString("actor_role", "-"),
+                summary = o.optString("summary", "-"),
+                createdAt = o.optString("created_at", "-"),
             )
         }
     }

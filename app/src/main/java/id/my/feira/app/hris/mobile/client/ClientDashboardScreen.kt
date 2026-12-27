@@ -151,9 +151,14 @@ fun ClientDashboardScreen(
     var rangeItems by remember { mutableStateOf<List<ClientAttendanceRangeItem>>(emptyList()) }
     var rangeLoading by remember { mutableStateOf(false) }
     val capDraft = remember { mutableStateMapOf<String, Boolean>() }
-    var approvalStage by remember { mutableStateOf("overtime") } // "overtime" | "izin"
+    var approvalStage by remember { mutableStateOf("overtime") } // "overtime" | "timesheet" | "izin"
     var izinSubTab by remember { mutableStateOf("all") }
     var capabilityCardExpanded by remember { mutableStateOf(false) }
+    var timesheetItems by remember(selectedSiteId) { mutableStateOf<List<ClientTimesheetItem>>(emptyList()) }
+    var timesheetLoading by remember(selectedSiteId) { mutableStateOf(false) }
+    var timesheetDecisionTarget by remember { mutableStateOf<Pair<ClientTimesheetItem, String>?>(null) }
+    var timesheetDecisionNote by remember { mutableStateOf("") }
+    var timesheetDecisionBusy by remember { mutableStateOf(false) }
 
     var lang by remember { mutableStateOf(ClientPrefs.getLanguage(context)) }
     var themeOverride by remember { mutableStateOf(ClientPrefs.getTheme(context)) }
@@ -386,7 +391,7 @@ fun ClientDashboardScreen(
     val tabs = remember(state.policy, strings) {
         buildList {
             add(0 to strings.navHome)
-            if (state.policy.izinOvertime || state.policy.izinKehadiran) {
+            if (state.policy.izinOvertime || state.policy.izinKehadiran || state.policy.timesheetReview) {
                 add(1 to strings.navApproval)
             }
             add(2 to strings.navEmployees)
@@ -992,14 +997,53 @@ fun ClientDashboardScreen(
                                     }
                                 }
                             }
-                            state.contract?.let { c ->
+                            if (state.policy.commercialHub && (state.contract != null || state.billingSummary != null)) {
                                 item {
                                     ClientCard {
-                                        Text("Kontrak & SLA Client", fontWeight = FontWeight.Bold, color = palette.ink)
+                                        Text("Kontrak, SLA & Estimasi Tagihan", fontWeight = FontWeight.Bold, color = palette.ink)
                                         Spacer(Modifier.height(6.dp))
-                                        InfoRow("No. Kontrak", c.contractNo)
-                                        InfoRow("Periode", "${c.startDate} s/d ${c.endDate}")
-                                        if (c.slaSummary.isNotBlank()) InfoRow("SLA", c.slaSummary)
+                                        state.contract?.let { c ->
+                                            InfoRow("No. Kontrak", c.contractNo)
+                                            InfoRow("Periode", "${c.startDate} s/d ${c.endDate} (Notice ${c.noticePeriodDays}h)")
+                                            if (c.slaSummary.isNotBlank()) InfoRow("SLA", c.slaSummary)
+                                        }
+                                        state.billingSummary?.let { b ->
+                                            InfoRow(
+                                                "Estimasi Pro-Forma",
+                                                "Rp ${String.format(Locale("id", "ID"), "%,.0f", b.calculatedAmount)} (${b.unitCount} unit)",
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (state.policy.multisiteRollup && state.siteRollup.size > 1) {
+                                item {
+                                    ClientCard {
+                                        Text("Ringkasan Lintas Site (${state.siteRollup.size} site)", fontWeight = FontWeight.Bold, color = palette.ink)
+                                        Spacer(Modifier.height(6.dp))
+                                        state.siteRollup.forEach { sr ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable(enabled = !sr.isCurrent) {
+                                                        selectedSiteId = sr.id
+                                                        load(sr.id)
+                                                    }
+                                                    .padding(vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(sr.name, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = palette.ink)
+                                                    Text(
+                                                        "Hadir ${sr.presentToday}/${sr.totalEmployees} (${sr.attendanceRate}%) · Telat ${sr.lateToday} · Absen ${sr.absentToday}",
+                                                        fontSize = 11.sp,
+                                                        color = palette.muted,
+                                                    )
+                                                }
+                                                StatusTag(if (sr.isCurrent) "Aktif" else "Buka", sr.isCurrent)
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1013,9 +1057,17 @@ fun ClientDashboardScreen(
                                         StatusTag("Employee Capability", state.policy.editPolicy)
                                         StatusTag("Info Hadir", state.policy.izinKehadiran)
                                         StatusTag("Overtime", state.policy.izinOvertime)
+                                        StatusTag("Timesheet", state.policy.timesheetReview)
                                         StatusTag("Report Hadir", true)
+                                        StatusTag("Multi-Site", state.policy.multisiteRollup)
+                                        StatusTag("Roster", state.policy.rosterCoverage)
+                                        StatusTag("Forensik", state.policy.attendanceForensics)
+                                        StatusTag("Kontrak/Billing", state.policy.commercialHub)
+                                        StatusTag("Scorecard", state.policy.executiveScorecard)
                                         StatusTag("Patrol Ops", state.policy.patrolOps)
                                         StatusTag("Guard Tour", state.policy.guardTour)
+                                        StatusTag("Audit Log", state.policy.auditLog)
+                                        StatusTag("Tambah User", state.policy.manageClientUsers)
                                         StatusTag("Payroll", state.policy.payroll)
                                     }
                                 }
@@ -1026,13 +1078,14 @@ fun ClientDashboardScreen(
                             item {
                                 SectionHeader("Approval Client", "Persetujuan overtime & fasilitas izin")
                             }
-                            // 2 main toggle buttons sharing the same stage (Teal Level 1)
+                            // Main stage toggle buttons (Overtime, Timesheet, Izin)
                             item {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(
-                                        "overtime" to if (state.kpis.overtimePending > 0) "Overtime (${state.kpis.overtimePending})" else "Overtime",
-                                        "izin" to "Izin Approval",
-                                    ).forEach { (key, label) ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    buildList {
+                                        add("overtime" to if (state.kpis.overtimePending > 0) "Overtime (${state.kpis.overtimePending})" else "Overtime")
+                                        if (state.policy.timesheetReview) add("timesheet" to "Timesheet")
+                                        if (state.policy.izinKehadiran) add("izin" to "Izin (${state.siteLeaves.size})")
+                                    }.forEach { (key, label) ->
                                         val active = approvalStage == key
                                         Surface(
                                             onClick = { approvalStage = key },
@@ -1045,7 +1098,7 @@ fun ClientDashboardScreen(
                                                 Text(
                                                     label,
                                                     fontWeight = FontWeight.Bold,
-                                                    fontSize = 12.5.sp,
+                                                    fontSize = 12.sp,
                                                     color = if (active) Color.White else palette.ink,
                                                 )
                                             }
@@ -1056,6 +1109,18 @@ fun ClientDashboardScreen(
 
                             if (approvalStage == "overtime") {
                                 if (state.policy.izinOvertime) {
+                                    item {
+                                        ClientCard {
+                                            val appHrs = String.format(Locale.US, "%.1f", state.overtimeMonthSummary.approvedMinutes / 60.0)
+                                            val pendHrs = String.format(Locale.US, "%.1f", state.overtimeMonthSummary.pendingMinutes / 60.0)
+                                            Text("Tracker Lembur Bulan Berjalan", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.ink)
+                                            Text(
+                                                "Disetujui: $appHrs jam (${state.overtimeMonthSummary.approvedCount} req) • Menunggu: $pendHrs jam (${state.overtimeMonthSummary.pendingCount} req)",
+                                                fontSize = 11.5.sp,
+                                                color = palette.muted,
+                                            )
+                                        }
+                                    }
                                     item {
                                         ClientOvertimeApprovalCard(
                                             accountReference = snapshot.accountReference,
@@ -1079,60 +1144,111 @@ fun ClientDashboardScreen(
                                         }
                                     }
                                 }
+                            } else if (approvalStage == "timesheet") {
+                                val currentSiteId = state.site?.id ?: 0
+                                item {
+                                    LaunchedEffect(approvalStage, currentSiteId) {
+                                        if (currentSiteId > 0 && !timesheetLoading) {
+                                            timesheetLoading = true
+                                            val res = withContext(Dispatchers.IO) {
+                                                runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                    clientApi.fetchTimesheets(session.accessToken, session.deviceSessionId, currentSiteId)
+                                                }
+                                            }
+                                            if (res is MobileResult.Success) timesheetItems = res.value
+                                            timesheetLoading = false
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Review Timesheet Periode", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.ink)
+                                        OutlinedButton(
+                                            enabled = !timesheetLoading && currentSiteId > 0,
+                                            onClick = {
+                                                scope.launch {
+                                                    timesheetLoading = true
+                                                    val res = withContext(Dispatchers.IO) {
+                                                        runtime.auth.authorized(snapshot.accountReference) { session ->
+                                                            clientApi.fetchTimesheets(session.accessToken, session.deviceSessionId, currentSiteId)
+                                                        }
+                                                    }
+                                                    when (res) {
+                                                        is MobileResult.Success -> timesheetItems = res.value
+                                                        is MobileResult.Failure -> notify(res.error.message, true)
+                                                    }
+                                                    timesheetLoading = false
+                                                }
+                                            },
+                                        ) { Text(if (timesheetLoading) "..." else "Refresh", fontSize = 11.5.sp) }
+                                    }
+                                }
+                                if (timesheetItems.isEmpty()) {
+                                    item {
+                                        ClientCard {
+                                            Text(if (timesheetLoading) "Memuat timesheet..." else "Belum ada timesheet untuk site ini.", fontSize = 12.sp, color = palette.muted)
+                                        }
+                                    }
+                                } else {
+                                    items(timesheetItems, key = { "ts-${it.id}" }) { ts ->
+                                        ClientCard {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(ts.employeeName, fontWeight = FontWeight.Bold, color = palette.ink)
+                                                    Text("${ts.periodStart} s/d ${ts.periodEnd} • ${ts.presentDays} hari (${String.format(Locale.US, "%.1f", ts.netWorkMinutes / 60.0)} jam)", fontSize = 11.5.sp, color = palette.muted)
+                                                }
+                                                StatusTag(ts.status.uppercase(), ts.status.equals("approved", true))
+                                            }
+                                            if (ts.approvalRoutingActive) {
+                                                Text("Diproses melalui Approval Routing", fontSize = 11.sp, color = palette.muted)
+                                            } else if (ts.canApprove || ts.canReject) {
+                                                Spacer(Modifier.height(6.dp))
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    if (ts.canApprove) {
+                                                        Button(
+                                                            onClick = { timesheetDecisionTarget = ts to "approve"; timesheetDecisionNote = "" },
+                                                            colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
+                                                        ) { Text("Approve", fontSize = 12.sp) }
+                                                    }
+                                                    if (ts.canReject) {
+                                                        OutlinedButton(
+                                                            onClick = { timesheetDecisionTarget = ts to "reject"; timesheetDecisionNote = "" },
+                                                        ) { Text("Reject", fontSize = 12.sp) }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             } else {
                                 item {
                                     ClientCard {
-                                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Row(
                                                 Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text("Approval Izin / Cuti", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.ink)
-                                                StatusTag("Mock · Delegasi Client", true)
+                                                Text("Daftar Izin, Sakit & Cuti", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.ink)
+                                                StatusTag("${state.siteLeaves.size} pengajuan", true)
                                             }
-                                            // Level 2 Sub-buttons (Navy): semua fasilitas izin yang tersedia
-                                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                izinFacilities.forEach { (key, label) ->
-                                                    val active = izinSubTab == key
+                                            if (state.siteLeaves.isEmpty()) {
+                                                Text("Belum ada pengajuan izin/sakit/cuti pada site ini.", fontSize = 12.sp, color = palette.muted)
+                                            } else {
+                                                state.siteLeaves.take(20).forEach { lv ->
                                                     Surface(
-                                                        onClick = { izinSubTab = key },
-                                                        shape = RoundedCornerShape(9.dp),
-                                                        color = if (active) ClientThemeTokens.Navy else palette.surfaceAlt,
-                                                        border = BorderStroke(1.dp, if (active) ClientThemeTokens.Navy else palette.border),
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = palette.surfaceAlt,
+                                                        border = BorderStroke(1.dp, palette.border),
+                                                        modifier = Modifier.fillMaxWidth(),
                                                     ) {
-                                                        Text(
-                                                            label,
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                                            fontSize = 11.5.sp,
-                                                            fontWeight = FontWeight.Bold,
-                                                            color = if (active) Color.White else palette.ink,
-                                                        )
+                                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                                Text(lv.employeeName, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = palette.ink)
+                                                                StatusTag(lv.status.uppercase(), lv.status.equals("approved", true))
+                                                            }
+                                                            Text("${lv.leaveType.uppercase()} • ${lv.dateFrom} s/d ${lv.dateTo}", fontSize = 11.sp, color = palette.muted)
+                                                            if (lv.reason.isNotBlank()) Text(lv.reason, fontSize = 11.5.sp, color = palette.ink)
+                                                        }
                                                     }
-                                                }
-                                            }
-                                            val activeFacilityLabel = izinFacilities.firstOrNull { it.first == izinSubTab }?.second ?: "Semua"
-                                            Surface(
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = palette.surfaceAlt,
-                                                border = BorderStroke(1.dp, palette.border),
-                                                modifier = Modifier.fillMaxWidth(),
-                                            ) {
-                                                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Text(
-                                                        "Kategori: $activeFacilityLabel",
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 12.5.sp,
-                                                        color = palette.ink,
-                                                    )
-                                                    Text(
-                                                        if (state.policy.izinKehadiran)
-                                                            "Siap menerima delegasi approval izin dari Admin ke Client PIC (bukan Danru/Admin) saat kebijakan delegasi aktif. Saat ini masih berstatus mock/preview."
-                                                        else
-                                                            "Fasilitas Izin Kehadiran belum diaktifkan pada Policy Dashboard Client.",
-                                                        fontSize = 12.sp,
-                                                        color = palette.muted,
-                                                    )
                                                 }
                                             }
                                         }
@@ -1240,6 +1356,9 @@ fun ClientDashboardScreen(
                                                     fontSize = 12.sp,
                                                     color = palette.muted,
                                                 )
+                                                if (state.policy.attendanceForensics && rec.forensicSummary.isNotBlank()) {
+                                                    Text(rec.forensicSummary, fontSize = 11.sp, color = palette.teal)
+                                                }
                                             }
                                         }
                                     }
@@ -1404,6 +1523,28 @@ fun ClientDashboardScreen(
                                             },
                                         ) {
                                             Text(if (csvExporting) "Mengunduh..." else strings.downloadShareCsv)
+                                        }
+                                    }
+                                }
+                            }
+                            if (state.policy.rosterCoverage) {
+                                item {
+                                    ClientCard {
+                                        Text("Roster & Penggantian Hari Ini (${state.siteRosterToday.size})", fontWeight = FontWeight.Bold, color = palette.ink)
+                                        Spacer(Modifier.height(6.dp))
+                                        if (state.siteRosterToday.isEmpty()) {
+                                            Text("Belum ada roster terjadwal hari ini.", fontSize = 12.sp, color = palette.muted)
+                                        } else {
+                                            state.siteRosterToday.take(20).forEach { r ->
+                                                InfoRow(r.employeeName, "${r.shiftName} (${r.startTime}-${r.endTime}) · ${r.workMode}")
+                                            }
+                                        }
+                                        if (state.siteCoverageToday.isNotEmpty()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text("Penggantian Tugas (${state.siteCoverageToday.size})", fontWeight = FontWeight.Bold, fontSize = 12.5.sp, color = palette.ink)
+                                            state.siteCoverageToday.forEach { c ->
+                                                InfoRow("${c.absentName} → ${c.replacementName}", c.status)
+                                            }
                                         }
                                     }
                                 }
@@ -1823,7 +1964,7 @@ fun ClientDashboardScreen(
                                                 Text("Pengaturan User & Role", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.ink)
                                                 Text("${state.clientUsers.size} user client terdaftar (maks. 2)", fontSize = 11.5.sp, color = palette.muted)
                                             }
-                                            if (isClientAdmin) {
+                                            if (state.canAddClientUsers) {
                                                 Button(
                                                     onClick = { showAddUserDialog = true },
                                                     colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
@@ -1953,6 +2094,24 @@ fun ClientDashboardScreen(
                                     }
                                 }
                             }
+                            if (isClientAdmin && state.policy.auditLog) {
+                                item {
+                                    ClientCard {
+                                        Text("Audit Log Aktivitas (${state.clientAuditLogs.size})", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.ink)
+                                        Spacer(Modifier.height(6.dp))
+                                        if (state.clientAuditLogs.isEmpty()) {
+                                            Text("Belum ada catatan audit pada client ini.", fontSize = 12.sp, color = palette.muted)
+                                        } else {
+                                            state.clientAuditLogs.take(15).forEach { log ->
+                                                Column(Modifier.padding(vertical = 4.dp)) {
+                                                    Text("${log.action} • ${log.actorEmail}", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = palette.ink)
+                                                    Text("${log.summary} (${log.createdAt})", fontSize = 11.sp, color = palette.muted)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             // Kartu 3 (Collapsed by default): Employee Capability
                             if (state.policy.editPolicy) {
                                 item {
@@ -2049,6 +2208,64 @@ fun ClientDashboardScreen(
         }
     }
     }
+    }
+
+    timesheetDecisionTarget?.let { (ts, decision) ->
+        AlertDialog(
+            onDismissRequest = { if (!timesheetDecisionBusy) timesheetDecisionTarget = null },
+            title = { Text(if (decision == "approve") "Setujui Timesheet" else "Tolak Timesheet") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${ts.employeeName} • ${ts.periodStart} s/d ${ts.periodEnd}", fontSize = 12.5.sp)
+                    OutlinedTextField(
+                        value = timesheetDecisionNote,
+                        onValueChange = { timesheetDecisionNote = it },
+                        label = { Text(if (decision == "reject") "Alasan penolakan (wajib)" else "Catatan (opsional)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !timesheetDecisionBusy,
+                    onClick = {
+                        if (decision == "reject" && timesheetDecisionNote.isBlank()) {
+                            notify("Alasan penolakan timesheet wajib diisi.", true)
+                            return@Button
+                        }
+                        val siteId = state.site?.id ?: return@Button
+                        scope.launch {
+                            timesheetDecisionBusy = true
+                            val res = withContext(Dispatchers.IO) {
+                                runtime.auth.authorized(snapshot.accountReference) { session ->
+                                    clientApi.decideTimesheet(
+                                        session.accessToken, session.deviceSessionId,
+                                        siteId, ts.id, decision, timesheetDecisionNote,
+                                    )
+                                }
+                            }
+                            timesheetDecisionBusy = false
+                            when (res) {
+                                is MobileResult.Success -> {
+                                    notify(res.value)
+                                    timesheetDecisionTarget = null
+                                    val refreshed = withContext(Dispatchers.IO) {
+                                        runtime.auth.authorized(snapshot.accountReference) { session ->
+                                            clientApi.fetchTimesheets(session.accessToken, session.deviceSessionId, siteId)
+                                        }
+                                    }
+                                    if (refreshed is MobileResult.Success) timesheetItems = refreshed.value
+                                }
+                                is MobileResult.Failure -> notify(res.error.message, true)
+                            }
+                        }
+                    },
+                ) { Text(if (timesheetDecisionBusy) "..." else "Konfirmasi") }
+            },
+            dismissButton = {
+                TextButton(enabled = !timesheetDecisionBusy, onClick = { timesheetDecisionTarget = null }) { Text("Batal") }
+            },
+        )
     }
 
     if (showPicPhotoDialog) {
