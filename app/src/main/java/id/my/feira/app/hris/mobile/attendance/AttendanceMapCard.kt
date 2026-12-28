@@ -55,7 +55,7 @@ internal fun AttendanceLeafletMap(
     modifier: Modifier = Modifier,
 ) {
     val baseOrigin = remember {
-        BuildConfig.HRIS_BASE_URL.trim().ifBlank { "https://app.feira.my.id" }.trimEnd('/') + "/"
+        BuildConfig.HRIS_BASE_URL.trim().ifBlank { "https://app.groupmitraindonesia.co.id" }.trimEnd('/') + "/"
     }
     val html = remember(
         gpsLatitude,
